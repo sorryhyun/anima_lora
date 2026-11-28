@@ -77,7 +77,7 @@ label's line count against the crop's shape, kana / hanja, long spaceless runs).
 reader's read and confidence (the mean probability of its tokens). The ``lowest logprob``
 sort orders a row by the log of that confidence where it has a read, else by v4's logprob
 (hito); a row whose read matches its box as it stands (whitespace-blind) comes after every
-row whose read does not: both under the training target (``normalize_target``: curly quotes,
+row whose read does not: both under the training target (``training_target``: curly quotes,
 NFKC, dashes …; ``♥`` / ``♡`` and ``..`` / ``…`` stay apart), whitespace deleted, built with the
 page (``mark_read_match``); a box edited on the page compares by NFKC alone. Where they differ,
 the read line marks the read's own characters (highlight) and the box text it lacks (red
@@ -85,11 +85,9 @@ strike), aligned whitespace-blind with NFKC and curly quotes folded; it follows 
 edited. The ``sure but disagrees`` sort lists only the rows whose read does
 not match the box, highest confidence first (a sure read against the label: a likely label
 error). Re-read with each new
-run so that sort follows the latest reader. The ``… / ♡ only last`` checkbox puts behind the
-rest the rows whose read differs from the box only in their dot runs (every run, ``..`` / ``…``
-/ ``……`` / ``・・・``, read as one ``…`` on both sides) and hearts (``♥`` / ``❤`` read as
-``♡``): ``ko_read.py`` stores the guarded read, whose ``normalize_read`` folds both, so a
-``……`` or ``♥`` label never matches.
+run so that sort follows the latest reader. ``ko_read.py`` stores the read in the training-target form (``……`` and ``♥`` as the
+reader wrote them); reads from before it did hold ``…`` and ``♡`` alone (``ko_read.py --fill
+--refold`` re-reads those rows).
 
 ``doujin_sfx``: the doujin gate's SFX rows (``assets/sfx_labels_sincos_597.tsv``,
 ``kind_hand == sfx``, ``unchecked`` included) on the frozen 12 % crops
@@ -157,7 +155,7 @@ from project.ocr_reader.core.paths import (
     REPO,
     SWAPRELAX,
 )
-from project.ocr_reader.core.textnorm import exact_key
+from project.ocr_reader.core.textnorm import exact_key, training_target
 
 DOUJIN_LABELS = ASSETS / "sfx_labels_sincos_597.tsv"
 DOUJIN_FROZEN = EVAL_DATA / "sincos"
@@ -245,7 +243,6 @@ header .pager { margin:0; }
     <option value="sub">sub only</option><option value="both">main + sub</option>
     <option value="part">partly visible text</option></select></label>
   <label><input type="checkbox" id="donelast"> reviewed last</label>
-  <label title="rows whose read differs from the box only in dot runs (…… vs …) or hearts (♥ vs ♡) go behind the rest"><input type="checkbox" id="dotslast"> … / ♡ only last</label>
   <span class="stats" id="stats"></span>
   <span class="stats">edits save as you type · Enter or \n = line break · Tab = ok, next row</span>
   <button id="export">Export TSV</button>
@@ -365,12 +362,6 @@ minIn.onchange = sortSel.onchange = hasSel.onchange = resort;
 doneLast.onchange = () => {
   try { localStorage.setItem(KEY + ":donelast", doneLast.checked ? "1" : "0"); } catch (e) {}
   resort(); };
-// … / ♡ only last: rows whose read differs from the box only in dot runs or hearts go behind the rest
-const dotsLast = $("dotslast");
-try { dotsLast.checked = localStorage.getItem(KEY + ":dotslast") === "1"; } catch (e) {}
-dotsLast.onchange = () => {
-  try { localStorage.setItem(KEY + ":dotslast", dotsLast.checked ? "1" : "0"); } catch (e) {}
-  resort(); };
 
 function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function marked(t, n) {
@@ -389,14 +380,6 @@ function readMatches(x, s, box) {
   if (x.agree) return true;
   box = box ?? boxNow(s + ":" + x.id, x);
   return box === x.text ? !!x.rm : bare(x.rd) === bare(box);
-}
-// every dot run (after bare: . ・ …, ‥ and ． already NFKC'd) as one …, a lone ・ kept;
-// every heart as ♡
-const dotFold = t => t.replace(/[.・…]{2,}|…/g, "…").replace(/\uFE0F/g, "").replace(/[♥❤]/g, "♡");
-// the read differs from the box, but only in its dot runs and hearts (ko_read's guard folds both)
-function dotsOnly(x, s) {
-  if (!x.rd || readMatches(x, s)) return false;
-  return dotFold(bare(x.rd)) === dotFold(bare(boxNow(s + ":" + x.id, x)));
 }
 // one character as the diff compares it: NFKC (… kept) and curly quotes → straight
 const foldCh = c => c === "…" ? c : c.normalize("NFKC").replace(/[“”„‟″]/g, '"').replace(/[‘’‚‛′]/g, "'");
@@ -470,7 +453,6 @@ function rows() {
   else if (hv) r = r.filter(x => { const m = !!boxNow(s + ":" + x.id, x).trim();
     const b = !!subOf(s + ":" + x.id, x).trim();
     return hv === "main" ? m && !b : hv === "sub" ? !m && b : m && b; });
-  if (dotsLast.checked) r = r.filter(x => !dotsOnly(x, s)).concat(r.filter(x => dotsOnly(x, s)));
   if (doneLast.checked) r = r.filter(x => !store[s + ":" + x.id]).concat(r.filter(x => store[s + ":" + x.id]));
   return (order = r);
 }
@@ -667,13 +649,13 @@ def suspicion(t: str, w: int, h: int, lang: str = "ko") -> tuple[float, str]:
 
 def mark_read_match(data: dict[str, list[dict]]) -> None:
     """``rm`` = 1 on a row whose read equals its box under the training target
-    (``normalize_target`` on both, whitespace deleted): the match the ``lowest logprob`` and
+    (``training_target`` on both, whitespace deleted): the match the ``lowest logprob`` and
     ``sure but disagrees`` sorts use while the box is unedited."""
     for rows in data.values():
         for x in rows:
             if x.get("rd"):
-                same = "".join(normalize_target(x["rd"]).split()) == "".join(
-                    normalize_target(x["text"]).split()
+                same = "".join(training_target(x["rd"]).split()) == "".join(
+                    training_target(x["text"]).split()
                 )
                 x["rm"] = int(same)
 

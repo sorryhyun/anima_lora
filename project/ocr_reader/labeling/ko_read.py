@@ -9,16 +9,20 @@ the label text outside the read (``'<head>|<tail>'``) when the read sits inside 
 
 The reader is anime_tools' default (v8_preview; ``--version v7`` for the opt-in v7);
 ``--adapter_dir output/ocr/<run>/best`` reads with a local run.
-Each crop is read under ``OCR:``; ``why`` says what the guard made of the decode:
+Each crop is read under ``OCR:``; anime_tools' ``guard`` is the reject test only, and the
+stored read is the raw decode in the training-target form (``textnorm.training_target``:
+``……`` and ``♥`` kept as the reader wrote them; ``guard``'s ``normalize_read`` folds every dot
+run to ``…`` and every heart to ``♡``). ``why`` says what the guard made of the decode:
 ``""`` (kept), ``length`` (longer than ``length_cap`` for the crop: the read is kept, the
 cap's 16 px glyph is larger than much of the KO lettering), ``runaway`` / ``empty`` (``read
 = ""``, ``conf = NaN``). ``--fill <reads.parquet>`` re-reads only an earlier file's empty
-rows. ``--procs N`` runs N readers on the card at once (one daemon job: N shard processes,
+rows; with ``--refold``, its rows whose read holds ``…`` or ``♡`` (the reads stored before the
+raw form was kept). ``--procs N`` runs N readers on the card at once (one daemon job: N shard processes,
 every N-th crop each, merged into ``--out``); one reader leaves the card half idle.
 
     ANIMA_MANGA109S_ROOT=... make daemon-run ARGS="--stall-timeout 600 \\
         project/ocr_reader/labeling/ko_read.py --out <reads.parquet> \\
-        [--adapter_dir output/ocr/<run>/best] [--fill <reads.parquet>] [--procs 2]"
+        [--adapter_dir output/ocr/<run>/best] [--fill <reads.parquet> [--refold]] [--procs 2]"
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ import pandas as pd
 
 from library.env import resolve_under_home
 from project.ocr_reader.core import manga109 as m109
+from project.ocr_reader.core.textnorm import training_target
 
 KOZH = ("gelnote_ko", "swaprelax_v5")
 HITO = ("hito_v4_ja", "hito_v4_ko")
@@ -104,6 +109,11 @@ def main():
         type=Path,
         help="an earlier reads file: re-read only its empty rows",
     )
+    ap.add_argument(
+        "--refold",
+        action="store_true",
+        help="with --fill: re-read its rows whose read holds … or ♡ instead",
+    )
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--device", default="cuda")
     a = ap.parse_args()
@@ -118,7 +128,8 @@ def main():
         for c, v in (("task", "OCR:"), ("why", "")):
             if c not in df:
                 df[c] = [v if r else "" for r in df.read.fillna("")]
-        todo = df.index[df.read.fillna("") == ""]
+        r = df.read.fillna("")
+        todo = df.index[r.str.contains("[…♡]") if a.refold else r == ""]
     else:
         df = rows(d, a.sources, resolve_under_home(a.mainsub))
         df["read"], df["conf"], df["task"], df["why"] = "", float("nan"), "", ""
@@ -172,7 +183,7 @@ def main():
             if is_runaway(norm)
             else "length"
         )
-        keep = text or (norm if why == "length" else "")
+        keep = training_target(raw) if text or why == "length" else ""
         df.loc[i, ["read", "conf", "task", "why"]] = [
             keep,
             conf if keep else float("nan"),
