@@ -85,7 +85,11 @@ strike), aligned whitespace-blind with NFKC and curly quotes folded; it follows 
 edited. The ``sure but disagrees`` sort lists only the rows whose read does
 not match the box, highest confidence first (a sure read against the label: a likely label
 error). Re-read with each new
-run so that sort follows the latest reader.
+run so that sort follows the latest reader. The ``… / ♡ only last`` checkbox puts behind the
+rest the rows whose read differs from the box only in their dot runs (every run, ``..`` / ``…``
+/ ``……`` / ``・・・``, read as one ``…`` on both sides) and hearts (``♥`` / ``❤`` read as
+``♡``): ``ko_read.py`` stores the guarded read, whose ``normalize_read`` folds both, so a
+``……`` or ``♥`` label never matches.
 
 ``doujin_sfx``: the doujin gate's SFX rows (``assets/sfx_labels_sincos_597.tsv``,
 ``kind_hand == sfx``, ``unchecked`` included) on the frozen 12 % crops
@@ -241,6 +245,7 @@ header .pager { margin:0; }
     <option value="sub">sub only</option><option value="both">main + sub</option>
     <option value="part">partly visible text</option></select></label>
   <label><input type="checkbox" id="donelast"> reviewed last</label>
+  <label title="rows whose read differs from the box only in dot runs (…… vs …) or hearts (♥ vs ♡) go behind the rest"><input type="checkbox" id="dotslast"> … / ♡ only last</label>
   <span class="stats" id="stats"></span>
   <span class="stats">edits save as you type · Enter or \n = line break · Tab = ok, next row</span>
   <button id="export">Export TSV</button>
@@ -360,6 +365,12 @@ minIn.onchange = sortSel.onchange = hasSel.onchange = resort;
 doneLast.onchange = () => {
   try { localStorage.setItem(KEY + ":donelast", doneLast.checked ? "1" : "0"); } catch (e) {}
   resort(); };
+// … / ♡ only last: rows whose read differs from the box only in dot runs or hearts go behind the rest
+const dotsLast = $("dotslast");
+try { dotsLast.checked = localStorage.getItem(KEY + ":dotslast") === "1"; } catch (e) {}
+dotsLast.onchange = () => {
+  try { localStorage.setItem(KEY + ":dotslast", dotsLast.checked ? "1" : "0"); } catch (e) {}
+  resort(); };
 
 function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function marked(t, n) {
@@ -378,6 +389,14 @@ function readMatches(x, s, box) {
   if (x.agree) return true;
   box = box ?? boxNow(s + ":" + x.id, x);
   return box === x.text ? !!x.rm : bare(x.rd) === bare(box);
+}
+// every dot run (after bare: . ・ …, ‥ and ． already NFKC'd) as one …, a lone ・ kept;
+// every heart as ♡
+const dotFold = t => t.replace(/[.・…]{2,}|…/g, "…").replace(/\uFE0F/g, "").replace(/[♥❤]/g, "♡");
+// the read differs from the box, but only in its dot runs and hearts (ko_read's guard folds both)
+function dotsOnly(x, s) {
+  if (!x.rd || readMatches(x, s)) return false;
+  return dotFold(bare(x.rd)) === dotFold(bare(boxNow(s + ":" + x.id, x)));
 }
 // one character as the diff compares it: NFKC (… kept) and curly quotes → straight
 const foldCh = c => c === "…" ? c : c.normalize("NFKC").replace(/[“”„‟″]/g, '"').replace(/[‘’‚‛′]/g, "'");
@@ -451,6 +470,7 @@ function rows() {
   else if (hv) r = r.filter(x => { const m = !!boxNow(s + ":" + x.id, x).trim();
     const b = !!subOf(s + ":" + x.id, x).trim();
     return hv === "main" ? m && !b : hv === "sub" ? !m && b : m && b; });
+  if (dotsLast.checked) r = r.filter(x => !dotsOnly(x, s)).concat(r.filter(x => dotsOnly(x, s)));
   if (doneLast.checked) r = r.filter(x => !store[s + ":" + x.id]).concat(r.filter(x => store[s + ":" + x.id]));
   return (order = r);
 }

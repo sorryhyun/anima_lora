@@ -191,10 +191,8 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 1. Copy it to `assets/review_<MMDD><letter>.tsv`, run `labeling/apply_review.py <tsv>` with
    `ANIMA_MANGA109S_ROOT` exported (earlier edits show as "stale": already applied), then move it
    to `_archive/ocr_reader/assets_applied_exports/`. The user deletes the Downloads file.
-2. Check the crops of a small export and report suspected typos with paste-ready text. Fix only
-   on the user's word.
-3. Retrain only when asked.
-4. Rebuild the page:
+2. Retrain only when asked.
+3. Rebuild the page:
 
    ```
    python project/ocr_reader/labeling/review_page.py --out ~/ko_label_review \
