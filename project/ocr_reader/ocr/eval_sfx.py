@@ -23,7 +23,7 @@ PP-OCRv6. The hand-typed SFX rows are the gate.
 Metrics as ``eval_manga109``:
 exact (NFKC + whitespace-blind; the ``JOIN_SEP`` space between repeated blocks
 is therefore free), lb (``linebreak_blind``: spacing counts, line breaks do not; a
-label's space is a break or ``JOIN_SEP``), sim, runaway. Writes ``reports/eval/ocr_eval_sfx_<name>.md`` +
+label's space is a break or ``JOIN_SEP``), sim. Writes ``reports/eval/ocr_eval_sfx_<name>.md`` +
 ``output/ocr/eval/sfx_<name>.jsonl``.
 """
 

@@ -22,7 +22,7 @@ chunks; a rerun skips the ids already written.
 ``manifest_sfxp_kozh.parquet`` (``gelnote_ko`` / ``gelnote_zh`` / ``swaprelax_v5``) and
 ``manifest_pseudo_hito_v4.parquet`` (source ``hito_v4_ja`` / ``hito_v4_ko`` by the id's
 side), one JSON line per crop, ``{source, id, read}``; a rerun skips the (source, id) pairs
-already written. ``review_page.py --hayai_kozh`` takes this file.
+already written.
 """
 
 from __future__ import annotations

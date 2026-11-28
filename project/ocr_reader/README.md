@@ -141,8 +141,7 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 - Never label from `animetext-ocr`, and never train on AnimeText rows or pseudo rows derived from
   them (CC-BY-NC-SA; a shipped reader is built without them).
 - `swaprelax_v5` was audited by agents and the user read every gelnote KO row: neither set is
-  "unreviewed".
-- Which sources give `OCR2:` negatives is the user's call (§ Sources).
+  "unreviewed".- Which sources give `OCR2:` negatives is the user's call (§ Sources).
 - Mains waiting on a line-break proposal stay out of training; agents do not fill them. A
   reader's breaks fill the ones that pass `linebreak_read.py`'s gate (§ Proposals).
 - Merged blocks go.
@@ -163,10 +162,8 @@ python project/ocr_reader/labeling/m109_mainsub.py \
   next export; drop the row from a later export if it carries the old text again.
 - From every export, filter `3261138_279400` and the stale `軍神か……` edit
   (`Nekodama_007_0004b534` → `…`).
-- A `mainsub_*` row shows hayai's read (one string, no line breaks); the `hayai disagrees` sort
-  lists the rows whose main it does not match, largest distance first. A row already in
-  `assets/m109_mainsub.tsv` shows the applied main and sub and starts reviewed. The page shows no
-  proposal text.
+- A row already in `assets/m109_mainsub.tsv` shows the applied main and sub and starts reviewed.
+  The page shows no proposal text.
 - The `has` filter lists rows by what the boxes hold (main only, sub only, both, partly visible
   text). The default `suspicion` sort puts `trim`, then partly visible text, first.
 - The `linebreak suspicious` sort lists the waiting mains, the box holding the reader's breaks:
@@ -196,26 +193,25 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 
    ```
    python project/ocr_reader/labeling/review_page.py --out ~/ko_label_review \
-       --flags output/ocr/eval/ko_reads_v8_preview.parquet \
+       --flags output/ocr/eval/ko_reads_mainsub_1128_1413.parquet \
                output/ocr/eval/mainsub_det_reads_v8_preview.parquet \
-       --doujin_reads output/ocr/eval/sfx_mainsub_1127_2337_cap4_ocr.jsonl \
-       --k3_reads output/ocr/eval/k3_mainsub_1127_2337.jsonl \
+       --doujin_reads output/ocr/eval/sfx_mainsub_1128_1413_cap4_ocr.jsonl \
+       --k3_reads output/ocr/eval/k3_mainsub_1128_1413.jsonl \
        --ruby output/ocr/furigana/ruby_all_read_u3p12.jsonl --ruby_fix output/ocr/furigana/agent \
-       --mainsub output/ocr/mainsub/m109_mainsub.jsonl --hayai output/ocr/hayai/hayai27_det.jsonl \
-       --hayai_kozh output/ocr/hayai/hayai27_kozh_hito.jsonl --anima_lowconf --reader_split
+       --mainsub output/ocr/mainsub/m109_mainsub.jsonl --anima_lowconf --reader_split
    ```
 
    The `--flags` (`labeling/ko_read.py`; the second file `--sources mainsub_det --procs 2`),
-   `--doujin_reads` and `--k3_reads` files are v8_preview's reads (`mainsub_1127_2337`); a new
-   reader swaps them.
+   `--doujin_reads` and `--k3_reads` files are `mainsub_1128_1413` ep3's reads, except the
+   mainsub_det file, which is v8_preview's (`mainsub_1127_2337`); the page names every `--flags`
+   reader. A new reader swaps them.
 
 ### Agent passes
 
 - Three Sonnet agents per batch of ~32 rows run `labeling/label_agent.md`, each in its own
   `output/ocr/<source>/agents/b<NN>_a<k>/` folder (`batch.tsv` in, `out.tsv` out) and with no
   shared script: agents sharing a scratchpad overwrote each other's files.
-- The page puts the majority main in the box where two agree and lists every agent's read; the
-  `agents unsure` sort puts the non-unanimous rows first, Hangul first.
+- The page puts the majority main in the box where two agree and lists every agent's read.
 - `labeling/anima_agents_apply.py` writes every row where two agents agree with status `agent`;
   split rows stay on the page. A touched `agent` row exports as the user's `ok` / edit.
 - Agents miss hand-lettered Korean SFX most, and split sub lines by label line or by printed

@@ -23,7 +23,7 @@ Metrics, per language:
 - **cer**: Levenshtein over the exact keys / label length.
 - **kana leak**: the prediction carries kana and the label does not (KO / ZH
   read as Japanese).
-- sim / runaway as ``eval_manga109``.
+- sim as ``eval_manga109``.
 
 The JA ``ー`` put-back (``eval_manga109.normalize_ja``) is not applied: it is a
 PP-OCRv6 repair for kana text. n = 50 per language puts the binomial SE near
@@ -46,7 +46,7 @@ import pandas as pd
 from project.ocr_reader.core import textnorm
 from project.ocr_reader.core.paths import ASSETS, EVAL_DATA, EVAL_OUT, EVAL_REPORTS
 from project.ocr_reader.core.readers import MAX_NEW_TOKENS, READERS
-from project.ocr_reader.core.scoring import is_runaway, sim
+from project.ocr_reader.core.scoring import sim
 
 LABELS = ASSETS / "k3_gelnote.tsv"
 FROZEN = EVAL_DATA / "k3_gelnote"
@@ -101,7 +101,6 @@ def score(df: pd.DataFrame, preds: list[str]) -> pd.DataFrame:
                 cer=levenshtein(pk, gk) / max(1, len(gk)),
                 kana_leak=has_kana(p) and not has_kana(r.text),
                 sim=sim(p, r.text),
-                runaway=is_runaway(p),
             )
         )
     return pd.concat([df.reset_index(drop=True), pd.DataFrame(rows)], axis=1)
@@ -111,14 +110,14 @@ def summary(scored: pd.DataFrame, name: str, wall: float) -> str:
     md = [
         f"# OCR eval — `{name}` on K3 gelnote (`{LABELS.name}`)\n",
         f"Reader wall {wall:.0f} s for {len(scored)} crops.\n",
-        "| lang | n | exact | lb | spaced | cer | sim | kana leak | runaway |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| lang | n | exact | lb | spaced | cer | sim | kana leak |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for lang, g in scored.groupby("lang"):
         md.append(
             f"| {lang} | {len(g)} | {int(g.exact.sum())} ({100 * g.exact.mean():.0f} %) | "
             f"{int(g.lb.sum())} | {int(g.spaced.sum())} | {g.cer.mean():.3f} | {g.sim.mean():.3f} | "
-            f"{int(g.kana_leak.sum())} | {int(g.runaway.sum())} |"
+            f"{int(g.kana_leak.sum())} |"
         )
     zh = scored[(scored.lang == "zh") & (scored.zh_script != "")]
     if len(zh):

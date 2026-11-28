@@ -14,8 +14,7 @@ Metrics per ``kind`` (``sfx`` = COO test crops, ``speech`` = the matched
   small kana all count);
 * **sim** — ``scoring.sim`` (NFKC, punctuation / symbols / spaces
   gone, ``SequenceMatcher`` ratio) after ``scoring.normalize_ja`` (vendored)
-  on the prediction (vertical if the crop is);
-* **runaway** — ``is_runaway`` count (the VL failure class).
+  on the prediction (vertical if the crop is).
 
 Writes ``reports/eval/ocr_eval_<name>.md`` (summary table + worst 25 SFX lines)
 and ``output/ocr/eval/<name>_<split>.jsonl`` (every prediction).

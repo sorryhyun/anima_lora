@@ -3,7 +3,7 @@
 * :func:`exact_key` — :func:`textnorm.exact_key` (NFKC, whitespace-blind, glyph folds);
 * :func:`linebreak_blind` — :func:`textnorm.linebreak_blind` (``lb``: spacing counts, line
   breaks do not);
-* :func:`norm` / :func:`sim` / :func:`is_runaway` — similarity and runaway keys;
+* :func:`norm` / :func:`sim` — the similarity key;
 * :func:`normalize_ja` — the ``ー`` put-back (see its section);
 * :func:`score` / :func:`summary` — a Manga109-manifest frame + reads → scored rows and the
   report table.
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import defaultdict
 from difflib import SequenceMatcher
 
 import pandas as pd
@@ -44,24 +43,6 @@ def norm(s: str) -> str:
 def sim(a: str, b: str) -> float:
     a, b = norm(a), norm(b)
     return SequenceMatcher(None, a, b).ratio() if a or b else 1.0
-
-
-def is_runaway(text: str, *, ngram_repeats: int = 3, run: int = 8) -> bool:
-    """A decode runaway: ``ぉぉぉ…``×100, ``ふくっ``×100.
-
-    A glyph run of ``run`` or more, or any 3-gram occurring ``ngram_repeats``
-    or more times. ``ぱんぱん`` (one repeat) and ``おおおん`` pass.
-    """
-    t = "".join(text.split())
-    if re.search(r"(.)\1{%d,}" % (run - 1), t):
-        return True
-    if len(t) >= 9:
-        grams = defaultdict(int)
-        for i in range(len(t) - 2):
-            grams[t[i : i + 3]] += 1
-        if max(grams.values()) >= ngram_repeats:
-            return True
-    return False
 
 
 # --------------------------------------------------------------------------- ja normaliser
@@ -156,7 +137,6 @@ def score(df: pd.DataFrame, preds: list[str]) -> pd.DataFrame:
                 exact=exact_key(pn) == exact_key(r.text),
                 lb=linebreak_blind(pn, r.text),
                 sim=sim(pn, r.text),
-                runaway=is_runaway(p),
             )
         )
     return pd.concat([df.reset_index(drop=True), pd.DataFrame(rows)], axis=1)
@@ -166,14 +146,14 @@ def summary(scored: pd.DataFrame, name: str, split: str, wall: float) -> str:
     lines = [
         f"# OCR eval — `{name}` on Manga109-s `{split}` (official COO split ∩ Manga109-s)\n",
         f"Reader wall {wall:.0f} s for {len(scored)} crops ({len(scored) / max(wall, 1e-9):.1f} crops/s).\n",
-        "| kind | n | exact | exact % | lb | sim (mean) | sim ≥ 0.8 | runaway |",
-        "|---|---|---|---|---|---|---|---|",
+        "| kind | n | exact | exact % | lb | sim (mean) | sim ≥ 0.8 |",
+        "|---|---|---|---|---|---|---|",
     ]
     for k, g in scored.groupby("kind"):
         lines.append(
             f"| {k} | {len(g)} | {int(g.exact.sum())} | {100 * g.exact.mean():.1f} | "
             f"{int(g.lb.sum())} | "
-            f"{g.sim.mean():.3f} | {100 * (g.sim >= 0.8).mean():.1f} % | {int(g.runaway.sum())} |"
+            f"{g.sim.mean():.3f} | {100 * (g.sim >= 0.8).mean():.1f} % |"
         )
     sfx = scored[scored.kind == "sfx"]
     if len(sfx):

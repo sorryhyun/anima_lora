@@ -24,7 +24,7 @@ would pass ``--token_budget`` (3,072 by default), so a large crop trains alone;
 short batch's loss is scaled by crops / ``--bs``. Defaults: bs 4 × 4, no gradient
 checkpointing (``--grad_ckpt`` turns it on). Batches are left-padded (loss on the last K logits); the
 per-epoch val generation is left-padded, greedy, ``use_cache=True``, no
-repetition guard — the runaway count is reported like the stock row.
+repetition guard.
 
 ``--train_tower`` additionally trains the vision tower (466 M) + the
 projector (26 M) in full: the bf16 weights stay in place for the
@@ -384,7 +384,6 @@ def val_metrics(scored: pd.DataFrame) -> dict:
     for k, g in scored.groupby("metric" if "metric" in scored else "kind"):
         m[f"{k}_exact"] = float(g.exact.mean())
         m[f"{k}_sim"] = float(g.sim.mean())
-        m[f"{k}_runaway"] = int(g.runaway.sum())
     return m
 
 

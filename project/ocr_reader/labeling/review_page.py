@@ -47,24 +47,6 @@ hito rows also show the twin crop (the other edition's lettering of the same reg
 its v4 read, and the read's mean token logprob (``prelabel_v4lp.jsonl``); they sort lowest
 logprob first by default (the ``--flags`` reader's, where the row has one, else v4's).
 
-``--hayai`` (``hayai_read.py``'s reads of every detector box, hayai-ocr v2.7 Supernova): a
-``mainsub_*`` row shows the read under its meta line, and the ``hayai disagrees`` sort lists
-the rows whose main the read does not match (whitespace-blind, with ``exact_key``'s folds; a
-read equal to main + sub counts as a match; a main of one kana, or one kana two or three times,
-compares with hiragana = katakana and small = large: ``へへへ`` / ``ヘヘヘ``, ``ぁ`` / ``あ``),
-largest distance first. hayai reads a crop as
-one string with no line breaks, so it says nothing about a row's breaks.
-``--hayai_kozh`` (``hayai_read.py --set kozh hito``): the same read and sort on the
-``gelnote_ko`` / ``swaprelax_v5`` / ``hito_v4_*`` rows, against the label. hayai often slips
-kana or hanja into a Hangul line (and Hangul into a JA one): a read holding a script the
-label does not (``hyx``) goes behind the others in the ``hayai disagrees`` sorts. The
-``hayai near miss`` sort lists the disagreeing rows smallest distance first. The ``hayai:
-likely label errors first`` sort orders them by ``hayai_kind`` (the read is the label plus a
-dakuten, the label reordered, or the label plus text the sub lacks, first; the read short of
-the label's marks or characters, or the sub alone, last), rows with partly visible text after
-the rest of their group, then smallest distance first. The distance takes small kana = large
-and a run of dashes / waves, or of dots, as one (``loose_key``).
-
 A row whose main label is over the training cap (``crop_dataset.MAX_TARGET_CHARS``, which
 drops it) is not listed or counted (``mark_over_cap``); it stays in the page's data, so
 a state it holds still exports. The gates (``doujin_sfx``, ``k3_*``) are not capped. Every other row is
@@ -108,8 +90,7 @@ rows back to the TSV (``ok`` / edit → ``checked``, drop → ``skip``), line br
 of the Anima training set at or under its score cut, the main box holding the read as a first
 pass, the meta line the read's score and det. With ``--anima_agents`` (``label_agent.md``'s
 ``*/out.tsv``, three agents per batch) the main box holds the agents' majority read where two
-agree, the meta line every agent's read and confidence, and the ``agents unsure`` sort lists the
-rows the agents were not unanimous and sure on, Hangul first. The ``lowest logprob`` sort (their
+agree, the meta line every agent's read and confidence. The ``lowest logprob`` sort (their
 default) orders them by the log of the v7 score. ``apply_review.py`` writes them to ``assets/anima_mainsub.tsv`` (the
 ``m109_mainsub.tsv`` columns); a row applied there starts reviewed.
 
@@ -128,8 +109,6 @@ import argparse
 import json
 import os
 import re
-import unicodedata
-from difflib import SequenceMatcher
 from pathlib import Path
 
 import pandas as pd
@@ -155,7 +134,7 @@ from project.ocr_reader.core.paths import (
     REPO,
     SWAPRELAX,
 )
-from project.ocr_reader.core.textnorm import exact_key, training_target
+from project.ocr_reader.core.textnorm import training_target
 
 DOUJIN_LABELS = ASSETS / "sfx_labels_sincos_597.tsv"
 DOUJIN_FROZEN = EVAL_DATA / "sincos"
@@ -233,10 +212,6 @@ header .pager { margin:0; }
     <option value="lb">linebreak suspicious: proposed breaks, most doubtful first (mainsub)</option>
     <option value="furi">furigana: rows with a ruby proposal (mainsub)</option>
     <option value="furisus">furigana suspicious: most doubtful ruby first (mainsub)</option>
-    <option value="hy">hayai disagrees with the main, largest distance first</option>
-    <option value="hyn">hayai near miss: disagrees, smallest distance first</option>
-    <option value="hyl">hayai: likely label errors first (added mark / reordered / missing text), then near misses</option>
-    <option value="ag">agents unsure: Hangul first, then most disagreement (anima_lowconf)</option>
     <option value="ks">hayai only first, by asked glyph, surest read first (reader_split)</option>
     <option value="id">id</option><option value="todo">unreviewed first</option></select></label>
   <label>has <select id="has"><option value="">all</option><option value="main">main only</option>
@@ -437,12 +412,6 @@ function rows() {
   else if (k === "lb") r = r.filter(x => x.lbs != null).sort((a, b) => b.lbs - a.lbs || a.id.localeCompare(b.id));
   else if (k === "furi") r = r.filter(x => x.rb).sort((a, b) => a.id.localeCompare(b.id));
   else if (k === "furisus") r = r.filter(x => x.rb).sort((a, b) => b.rsus - a.rsus || a.id.localeCompare(b.id));
-  else if (k === "hy") r = r.filter(x => x.hyd > 0).sort((a, b) => (a.hyx || 0) - (b.hyx || 0) || b.hyd - a.hyd || a.id.localeCompare(b.id));
-  else if (k === "hyn") r = r.filter(x => x.hyd > 0).sort((a, b) => (a.hyx || 0) - (b.hyx || 0) || a.hyd - b.hyd || a.id.localeCompare(b.id));
-  else if (k === "hyl") r = r.filter(x => x.hyd > 0).sort((a, b) => (a.hyx || 0) - (b.hyx || 0) || (b.hyk ?? 1) - (a.hyk ?? 1)
-    || (a.part > 0) - (b.part > 0) || a.hyd - b.hyd || a.id.localeCompare(b.id));
-  else if (k === "ag") r = r.filter(x => x.unc > 0).sort((a, b) => (b.hg || 0) - (a.hg || 0)
-    || b.unc - a.unc || (a.sc ?? 1) - (b.sc ?? 1) || a.id.localeCompare(b.id));
   else if (k === "ks") r = r.filter(x => x.ks).sort((a, b) => a.ks[0] - b.ks[0]
     || a.ks[1].localeCompare(b.ks[1]) || a.ks[2] - b.ks[2] || a.id.localeCompare(b.id));
   else if (k === "id") r = r.slice().sort((a, b) => a.id.localeCompare(b.id));
@@ -486,8 +455,7 @@ function render() {
         ${x.page ? `· <a href="${url(x.page)}" target="_blank">page</a>` : ""} box ${x.box.join(",")}</div>
       <div class="orig">${marked(x.text, +minIn.value || 0)}</div>
       ${x.note ? `<div class="meta">${esc(x.note)}</div>` : ""}
-      ${x.rd != null ? `<div class="meta">__READER__${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: <span class="rdl">${readLine(x, s, boxNow(key, x))}</span>${x.edge ? " · edge " + esc(x.edge) : ""}</div>` : ""}
-      ${x.hy != null ? `<div class="meta">hayai v2.7${x.hyd ? ` (${x.hyd.toFixed(2)}${x.hyx ? ", script slip" : ""})` : ""}: ${esc(x.hy || "—")}</div>` : ""}
+      ${x.rd != null ? `<div class="meta">${esc(x.rn || "__READER__")}${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: <span class="rdl">${readLine(x, s, boxNow(key, x))}</span>${x.edge ? " · edge " + esc(x.edge) : ""}</div>` : ""}
       ${x.twin_img ? `<div class="twin"><img loading="lazy" src="${x.twin_img}"><div class="meta">twin (${esc(x.twin_lang)}) v4: ${esc(x.twin || "—").replace(/\n/g, " ⏎ ")}</div></div>` : ""}
       ${x.ms ? `<div class="meta">main (OCR:) · the largest text</div>` : ""}
       <textarea class="mainta" rows="${Math.max(2, x.text.split("\n").length + 1)}"></textarea>
@@ -663,7 +631,8 @@ def mark_read_match(data: dict[str, list[dict]]) -> None:
 def read_fields(f) -> dict:
     """The flags row's read, confidence and edge text (``rd = None``: no read), whether
     the read came from the ``SFX:`` pass (``rsfx``; the page pre-checks the row's SFX box)
-    and ``ko_read.py``'s guard note (``rwhy``: ``length`` / ``runaway`` / ``empty``)."""
+    , ``ko_read.py``'s note (``rwhy``: ``length`` / ``empty``) and the
+    reader that read it (``rn``)."""
     if f is None:
         return dict(rd=None, conf=0.0, edge="", rsfx=False, rwhy="")
     return dict(
@@ -673,27 +642,11 @@ def read_fields(f) -> dict:
         edge=f.edge if f.edge else "",
         rsfx=getattr(f, "task", "") == "SFX:",
         rwhy=getattr(f, "why", "") or "",
+        rn=str(getattr(f, "reader", "") or ""),
     )
 
 
-KANA_HANJA = re.compile(r"[ぁ-ゖァ-ヺ一-鿿]")
-
-
-def hayai_fields(hk: dict, src: str, rid: str, text: str) -> dict:
-    """``hy`` / ``hyd`` for a kozh or hito row from ``--hayai_kozh``'s reads, or nothing."""
-    read = hk.get((src, rid))
-    if read is None:
-        return {}
-    alien = HANGUL if src == "hito_v4_ja" else KANA_HANJA
-    hyx = int(bool(alien.search(read)) and not alien.search(text))
-    hyd = hayai_distance(read, text, "")
-    out = dict(hy=read, hyd=hyd, hyx=hyx)
-    if hyd:
-        out["hyk"] = hayai_kind(read, text, "")
-    return out
-
-
-def hito_rows(d: Path, flags: dict, hk: dict) -> dict[str, list[dict]]:
+def hito_rows(d: Path, flags: dict) -> dict[str, list[dict]]:
     """``manifest_pseudo_hito_v4`` as two sources (``hito_v4_ja`` / ``hito_v4_ko``), each
     row with its twin crop, the twin's v4 read and the read's logprob, and the flags
     reader's read when ``flags`` holds the row."""
@@ -732,7 +685,6 @@ def hito_rows(d: Path, flags: dict, hk: dict) -> dict[str, list[dict]]:
                 len=len(r.text.replace("\n", "").replace(" ", "")),
                 status="",
                 **read_fields(flags.get((f"hito_v4_{side}", r.id))),
-                **hayai_fields(hk, f"hito_v4_{side}", r.id, r.text),
                 lp=lp,
                 twin=reads.get((rid, twin_side), {}).get("read"),
                 twin_lang=twin_side,
@@ -925,7 +877,7 @@ def doujin_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 conf=round(float(x["sim"]), 3) if x else 0.0,
                 edge="",
                 rsfx=False,
-                rwhy="runaway" if x and x.get("runaway") else "",
+                rwhy="",
                 agree=bool(
                     x and x["exact"]
                 ),  # eval_sfx's exact (its folds): lowest logprob last
@@ -982,7 +934,7 @@ def k3_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 conf=round(float(x["sim"]), 3) if x else 0.0,
                 edge="",
                 rsfx=False,
-                rwhy="runaway" if x and x.get("runaway") else "",
+                rwhy="",
                 agree=bool(x and x["exact"]),  # eval_k3's exact: lowest logprob last
                 gate="skip",
                 img=(K3_FROZEN / r.path).as_uri(),
@@ -995,118 +947,6 @@ def k3_rows(reads_path: Path | None) -> dict[str, list[dict]]:
         flush=True,
     )
     return out
-
-
-def hayai_reads(path: Path | None) -> dict[str, dict]:
-    """``hayai_read.py``'s JSON lines by box id (``<book>_<page>_<n>``)."""
-    if path is None or not path.exists():
-        return {}
-    return {x["id"]: x for x in map(json.loads, open(path, encoding="utf-8"))}
-
-
-_SMALL_KANA = str.maketrans(
-    "ぁぃぅぇぉゃゅょゎゕゖァィゥェォャュョヮヵヶ",
-    "あいうえおやゆよわかけアイウエオヤユヨワカケ",
-)
-_KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
-_NOT_KANA_LINE = re.compile(r"[^\sぁ-ゖァ-ヺー〜~!?！？・…‥.っッ゛゜\u3099\u309a]")
-
-
-def kana_fold(s: str) -> str:
-    """Katakana → hiragana, small kana → large."""
-    s = s.translate(_SMALL_KANA)
-    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
-
-
-def short_kana(main: str) -> bool:
-    """A main of one kana, or the same kana two or three times (``へへへ``, ``あぁ…``):
-    ``っ`` / ``ー`` / punctuation do not count, nothing but kana and those."""
-    if _NOT_KANA_LINE.search(main):
-        return False
-    core = [c for c in exact_key(main) if _KANA.match(c) and c not in "っッ"]
-    return 1 <= len(core) <= 3 and len({kana_fold(c) for c in core}) == 1
-
-
-_LOOSE = [
-    (re.compile(r"[ー―─—‐－~〜-]+"), "ー"),
-    (re.compile(r"…+"), "…"),
-    (re.compile(r"!+"), "!"),
-    (re.compile(r"\?+"), "?"),
-    (re.compile(r"。"), ""),
-]
-
-
-def loose_key(s: str) -> str:
-    """``exact_key`` with small kana = large (``ォ`` / ``オ``; ``っ`` stays), a run of
-    dashes and waves as one ``ー`` (a drawn long sound reads as either), a run of dots,
-    ``!`` or ``?`` as one; ``。`` dropped."""
-    s = exact_key(s).translate(_SMALL_KANA)
-    for rx, to in _LOOSE:
-        s = rx.sub(to, s)
-    return s
-
-
-def hayai_distance(read: str, main: str, sub: str) -> float:
-    """0 where hayai's read is the main, or the main and the sub's items in either order
-    (whitespace-blind, :func:`loose_key`'s folds; :func:`kana_fold` on both when the main
-    is :func:`short_kana`: a lone へ / ヘ looks the same in the crop); else 1 − the
-    similarity to the main."""
-    h, m, s = loose_key(read), loose_key(main), loose_key(sub)
-    if short_kana(main):
-        h, m, s = kana_fold(h), kana_fold(m), kana_fold(s)
-    if h in (m, m + s, s + m):
-        return 0.0
-    return round(1.0 - SequenceMatcher(None, h, m, autojunk=False).ratio(), 3) or 0.001
-
-
-def _marks(s: str) -> tuple[str, int]:
-    """``s`` with its dakuten / handakuten taken off, and how many letters held one as a
-    composed glyph (``ゔ``, ``じ``, ``ぱ``). A mark NFC leaves standing (``あ゙``, a voiced
-    vowel drawn for a scream) does not count: hayai adds those where the crop has none."""
-    marks = "\u3099\u309a"
-    bare = "".join(c for c in unicodedata.normalize("NFD", s) if c not in marks)
-    n = sum(
-        c not in marks and unicodedata.normalize("NFD", c)[-1] in marks
-        for c in unicodedata.normalize("NFC", s)
-    )
-    return unicodedata.normalize("NFC", bare), n
-
-
-def _subseq(a: str, b: str) -> bool:
-    """``a`` is ``b`` with characters left out."""
-    it = iter(b)
-    return len(a) < len(b) and all(c in it for c in a)
-
-
-def hayai_kind(read: str, main: str, sub: str) -> int:
-    """Where a disagreeing hayai read points (the ``hayai: likely label errors first`` sort):
-    2 = at the label (the read is the label plus a dakuten / handakuten, the label's
-    characters reordered, or the label plus text the empty sub lacks), 0 = at hayai (the
-    read is the label short of a mark or of characters, or is the sub alone: a misread or
-    text the box cuts), 1 = neither."""
-    h, m, s = loose_key(read), loose_key(main), loose_key(sub)
-    if not h or not m:
-        return 1
-    (hb, hn), (mb, mn) = _marks(h), _marks(m)
-    if hb == mb:
-        return 2 if hn > mn else 0 if hn < mn else 1
-    if len(m) > 1 and sorted(h) == sorted(m):
-        return 2
-    # text the label lacks: new characters (not hayai repeating the label), and not a
-    # runaway read
-    extra = h.replace(m, "", 1)
-    if (
-        not s
-        and len(m) > 1
-        and m in h
-        and len(extra) >= 2
-        and set(extra) - set(m)
-        and len(h) <= 3 * len(m) + 10
-    ):
-        return 2
-    if _subseq(h, m) or (s and (h == s or h in s)):
-        return 0
-    return 1
 
 
 def agent_votes(d: Path | None) -> dict[str, list[dict]]:
@@ -1162,13 +1002,9 @@ def anima_rows(
         main, sub, extra = x["read"], "", {}
         note = f"v7 read: {x['read']!r} · score {x['score']:.3f} · det {x['det']:.2f}"
         if vs := votes.get(x["id"]):
-            m, sb, unc = vote(vs)
+            m, sb, _ = vote(vs)
             if m is not None:
                 main, sub = m, sb
-            extra["unc"] = round(unc, 2)
-            extra["hg"] = int(
-                bool(HANGUL.search(x["read"] + "".join(v["main"] for v in vs)))
-            )
             note += " · agents: " + " / ".join(
                 f"{v['main'] or '∅'!r} ({v['conf']})" for v in vs
             )
@@ -1270,14 +1106,12 @@ def mainsub_rows(
     d: Path,
     path: Path | None,
     ruby: list[dict] | None = None,
-    hayai: dict[str, dict] | None = None,
     applied: dict | None = None,
     flags: dict | None = None,
 ) -> dict[str, list[dict]]:
     """``m109_mainsub.py``'s crops, one source each, every row. A row in
     ``m109_mainsub.tsv`` (``applied["ms"]``) shows the applied main and sub, not the
-    proposal (``ap`` = its status; the page counts it reviewed), and hayai is measured
-    against them; an applied drop has no hayai distance. A crop holding
+    proposal (``ap`` = its status; the page counts it reviewed). A crop holding
     ``<text>`` boxes the furigana source holds (``sp``) takes their ruby reads (the
     agent's where it reviewed the row) as the head of its sub proposal; with one such box,
     ``fk`` points the page at that furigana row's sub box state.
@@ -1354,15 +1188,6 @@ def mainsub_rows(
                 extra["ap"] = ap[0]
                 if ap[0] != "drop":
                     main, sub = ap[1], ap[2]
-            if (
-                (hy := (hayai or {}).get(x["id"]))
-                and hy["read"] is not None
-                and extra.get("ap") != "drop"
-            ):
-                extra["hy"] = hy["read"]
-                extra["hyd"] = hayai_distance(hy["read"], extra.get("raw", main), sub)
-                if extra["hyd"]:
-                    extra["hyk"] = hayai_kind(hy["read"], extra.get("raw", main), sub)
             if (f := (flags or {}).get((src, x["id"]))) is not None:
                 extra.update(read_fields(f))
             rows.append(
@@ -1535,18 +1360,6 @@ def main():
         "their sub replaces the furigana prefill, the verdict leads the meta line",
     )
     ap.add_argument(
-        "--hayai",
-        type=Path,
-        help="hayai_read.py's output/ocr/hayai/<name>.jsonl: hayai's read per detector "
-        "box (shown on the mainsub rows)",
-    )
-    ap.add_argument(
-        "--hayai_kozh",
-        type=Path,
-        help="hayai_read.py --set kozh hito's output/ocr/hayai/<name>.jsonl: hayai's "
-        "read per gelnote / swaprelax / hito crop (shown on those rows)",
-    )
-    ap.add_argument(
         "--mainsub",
         type=Path,
         help="m109_mainsub.py's output/ocr/mainsub/m109_mainsub.jsonl: the Manga109 "
@@ -1594,18 +1407,15 @@ def main():
     sw = (
         pd.read_parquet(d / "manifest_pseudo_swaprelax_v5.parquet").set_index("id").path
     )
-    flags, reader = {}, "reader"
+    flags, readers = {}, []
     for p in a.flags or []:
         fl = pd.read_parquet(p)
         # flags from before ko_read.py named the reader are v6's
-        reader = str(fl.reader.iloc[0]) if "reader" in fl else "v6"
+        name = str(fl.reader.iloc[0]) if "reader" in fl else "v6"
+        readers += [name] if name not in readers else []
         for f in fl.itertuples():
             flags[(f.source, f.id)] = f
-    hk = {}
-    if a.hayai_kozh:
-        for x in map(json.loads, open(a.hayai_kozh, encoding="utf-8")):
-            if x["read"] is not None:
-                hk[(x["source"], x["id"])] = x["read"]
+    reader = " / ".join(readers) or "reader"
     data = {}
     for src in ("gelnote_ko", "swaprelax_v5"):
         out = []
@@ -1632,7 +1442,6 @@ def main():
                     len=len(r.text.replace("\n", "").replace(" ", "")),
                     status=status,
                     **read_fields(f),
-                    **hayai_fields(hk, src, r.id, r.text),
                     img=(d / r.path).as_uri(),
                     page=Path(page).as_uri(),
                     box=[int(v) for v in box],
@@ -1640,15 +1449,14 @@ def main():
             )
         data[src] = out
         print(f"[review] {src}: {len(out)} rows", flush=True)
-    data.update(hito_rows(d, flags, hk))
+    data.update(hito_rows(d, flags))
     data.update(doujin_rows(a.doujin_reads))
     data.update(k3_rows(a.k3_reads))
     # the furigana rows are not a source of their own: they head the mainsub sub
     # proposals (and their earlier sub edits carry over through ``fk``)
     fur = furigana_rows(d, a.ruby, a.ruby_fix).get("furigana")
-    hayai = hayai_reads(a.hayai)
     applied = applied_state()
-    data.update(mainsub_rows(d, a.mainsub, fur, hayai, applied, flags))
+    data.update(mainsub_rows(d, a.mainsub, fur, applied, flags))
     data.update(anima_rows(a.anima_lowconf, applied, a.anima_agents))
     data.update(reader_split_rows(a.reader_split, applied, a.reader_split_min_conf))
     if a.ref_n:

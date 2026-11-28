@@ -11,7 +11,7 @@ generated from one, carries an `exact` on the older key, which counts `・・・
 script re-derives `exact` for every stored jsonl from its own `pred_norm` + `text`
 columns (the expression `scoring.score` uses), so the whole table lands on one key
 without re-running a model. `sim` is untouched (it strips punctuation and symbols,
-so the fold never reached it) and so is `runaway`.
+so the fold never reached it).
 
 `--write` regenerates each `reports/eval/ocr_eval*.md` from the re-scored rows; the
 default prints the table and leaves the record alone.

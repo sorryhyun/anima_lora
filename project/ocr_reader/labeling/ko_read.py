@@ -9,13 +9,11 @@ the label text outside the read (``'<head>|<tail>'``) when the read sits inside 
 
 The reader is anime_tools' default (v8_preview; ``--version v7`` for the opt-in v7);
 ``--adapter_dir output/ocr/<run>/best`` reads with a local run.
-Each crop is read under ``OCR:``; anime_tools' ``guard`` is the reject test only, and the
-stored read is the raw decode in the training-target form (``textnorm.training_target``:
-``……`` and ``♥`` kept as the reader wrote them; ``guard``'s ``normalize_read`` folds every dot
-run to ``…`` and every heart to ``♡``). ``why`` says what the guard made of the decode:
-``""`` (kept), ``length`` (longer than ``length_cap`` for the crop: the read is kept, the
-cap's 16 px glyph is larger than much of the KO lettering), ``runaway`` / ``empty`` (``read
-= ""``, ``conf = NaN``). ``--fill <reads.parquet>`` re-reads only an earlier file's empty
+Each crop is read under ``OCR:`` and every decode is stored, in the training-target form
+(``textnorm.training_target``: ``……`` and ``♥`` kept as the reader wrote them). ``why`` notes
+``length`` (longer than ``length_cap`` for the crop, the cap's 16 px glyph being larger than much
+of the KO lettering) or ``empty`` (``read = ""``, ``conf = NaN``); a repeat is not judged, since
+a label can repeat (``오라`` × 10). ``--fill <reads.parquet>`` re-reads only an earlier file's empty
 rows; with ``--refold``, its rows whose read holds ``…`` or ``♡`` (the reads stored before the
 raw form was kept). ``--procs N`` runs N readers on the card at once (one daemon job: N shard processes,
 every N-th crop each, merged into ``--out``); one reader leaves the card half idle.
@@ -147,8 +145,8 @@ def main():
     from anime_tools.ocr.reader import (
         PROMPT,
         OcrReader,
-        guard,
-        is_runaway,
+        is_latin,
+        length_cap,
         normalize_read,
     )
 
@@ -173,17 +171,16 @@ def main():
                 yield i, raw, conf, (int(c.shape[1]), int(c.shape[0]))
 
     for i, raw, conf, (w, h) in read(todo):
-        text, norm = guard(raw, w, h), normalize_read(raw)
+        norm = normalize_read(raw)
+        n = sum(not ch.isspace() for ch in norm)
         why = (
-            ""
-            if text
-            else "empty"
+            "empty"
             if not norm
-            else "runaway"
-            if is_runaway(norm)
             else "length"
+            if n > length_cap(w, h, latin=is_latin(norm))
+            else ""
         )
-        keep = training_target(raw) if text or why == "length" else ""
+        keep = training_target(raw) if norm else ""
         df.loc[i, ["read", "conf", "task", "why"]] = [
             keep,
             conf if keep else float("nan"),
