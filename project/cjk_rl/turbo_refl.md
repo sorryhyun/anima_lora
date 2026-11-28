@@ -3,7 +3,8 @@
 A note on the method the line runs on (written 2026-11-25, brought up to the sentence stage
 2026-11-26): what it is, what has been measured, the conditions it seems to need, and what is
 still open. How a run goes in detail is in [README.md](README.md); the runs are in
-[plan.md](plan.md) and [reports/](reports). The name is the user's.
+[reports/README.md](reports/README.md), what comes next in [plan.md](plan.md). The name is
+the user's.
 
 ## The method
 

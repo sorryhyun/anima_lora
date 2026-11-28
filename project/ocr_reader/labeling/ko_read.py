@@ -4,8 +4,7 @@ confidence: the KO ``OCR:`` crops of ``manifest_sfxp_kozh.parquet`` (gelnote_ko,
 swaprelax_v5) and the hito v4 self-labels (``manifest_pseudo_hito_v4.parquet``, as
 ``hito_v4_ja`` / ``hito_v4_ko``), and with ``--sources mainsub_det`` the Manga109 det crops
 of ``m109_mainsub.py`` (``--mainsub``; the label is the proposed main). The output is the review page's ``--flags`` file
-(``review_page.py``: the read line, and the ``lowest logprob`` sort on ``conf``); ``edge`` is
-the label text outside the read (``'<head>|<tail>'``) when the read sits inside the label.
+(``review_page.py``: the read line, and the ``lowest logprob`` sort on ``conf``).
 
 The reader is anime_tools' default (v8_preview; ``--version v7`` for the opt-in v7);
 ``--adapter_dir output/ocr/<run>/best`` reads with a local run.
@@ -65,14 +64,6 @@ def rows(d: Path, sources: list[str], mainsub: Path) -> pd.DataFrame:
         )
     cols = ["source", "id", "text", "path"]
     return pd.concat([p[cols] for p in parts], ignore_index=True)
-
-
-def edge(label: str, read: str) -> str | None:
-    """Label text outside the read (``'<head>|<tail>'``) when the read sits inside it."""
-    b, r = "".join(label.split()), "".join(read.split())
-    if len(r) < 2 or b == r or (i := b.find(r)) < 0:
-        return None
-    return f"{b[:i]}|{b[i + len(r) :]}"
 
 
 def main():
@@ -188,7 +179,6 @@ def main():
             why,
         ]
     print(f"[read] why: {df.loc[todo].why.value_counts().to_dict()}", flush=True)
-    df["edge"] = [edge(t, r or "") for t, r in zip(df.text, df.read.fillna(""))]
     df["reader"] = name
     a.out.parent.mkdir(parents=True, exist_ok=True)
     if a.shard:
@@ -228,7 +218,7 @@ def run_shards(a, df: pd.DataFrame, todo, name: str) -> None:
         sys.exit(f"[read] shard exit codes {rcs}")
     for o in outs:
         part = pd.read_parquet(o)
-        for c in ("read", "conf", "task", "why", "edge"):
+        for c in ("read", "conf", "task", "why"):
             df.loc[part.index, c] = part[c]
     df["reader"] = name
     print(f"[read] why: {df.loc[todo].why.value_counts().to_dict()}", flush=True)

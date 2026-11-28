@@ -36,6 +36,11 @@ def _mod():
         # curly double quotes → ASCII (TARGET_NORM 6)
         ("”ここ”って", '"ここ"って'),
         ("“그래”", '"그래"'),
+        # curly single quotes → ', fullwidth parens / apostrophe → ASCII (TARGET_NORM 14)
+        ("‘그래’", "'그래'"),
+        ("Don’t", "Don't"),
+        ("（小声）", "(小声)"),
+        ("＇ん", "'ん"),
         # lone jamo stay the typed compatibility form; syllables untouched
         ("ㅋㅋㅋ 큭", "ㅋㅋㅋ 큭"),
         ("\u110f\u110f\u1112", "ㅋㅋㅎ"),

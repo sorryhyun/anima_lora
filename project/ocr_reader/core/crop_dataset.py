@@ -46,7 +46,7 @@ def cap_targets(out: pd.DataFrame, what: str) -> pd.DataFrame:
     return out[~long]
 
 
-TARGET_NORM = 13
+TARGET_NORM = 14
 """The version of :func:`normalize_target`, stamped on each run; bump it when a fold
 changes (the folds: ``core/textnorm.py``)."""
 
@@ -345,6 +345,7 @@ def load_mainsub(
     neg_share: float = 0.2,
     limit: int | None = None,
     seed: int = 0,
+    hito_ko: bool = False,
 ) -> pd.DataFrame:
     """The main / sub mix (README § main / sub): ``OCR:`` reads the main text of a
     crop, ``OCR2:`` the rest (furigana, smaller lettering), one item per line.
@@ -364,6 +365,10 @@ def load_mainsub(
       (``ruby_raw``), a fixed share trains (:func:`ruby_sub_out`).
     * KO / ZH (``manifest_sfxp_kozh``, train only): ``OCR:`` = the label; ``OCR2:`` =
       ``assets/sub_labels.tsv``'s sub, else ``assets/kozh_sfx.tsv``'s SFX text.
+    * ``hito_ko`` (train only; the trainer turns it on): the ``hito_v4_ko`` rows of
+      ``manifest_pseudo_hito_v4`` (ids ending ``_ko``), every one, on the hito crops as
+      cut (a wider margin than the kozh crops): ``OCR:`` = the label, no ``OCR2:`` row
+      (no one checked these crops for sub text). ``metric`` ``main_kozh``.
     * Anima (``assets/anima_mainsub.tsv``, train only; the review page's ``anima_lowconf``
       rows as applied, ``drop`` out): ``OCR:`` = the main, ``""`` a negative;
       ``OCR2:`` = the sub, ``""`` a negative that goes in with the reviewed Manga109 ones.
@@ -566,6 +571,27 @@ def load_mainsub(
                     neg_group="kozh",
                 )
             )
+    n_hito = 0
+    if split == "train" and hito_ko:
+        hito = pd.read_parquet(d / "manifest_pseudo_hito_v4.parquet")
+        hito = hito[hito.id.str.endswith("_ko")]
+        for r in hito.itertuples():
+            recs.append(
+                dict(
+                    book=r.book,
+                    page=r.page,
+                    id=r.id,
+                    orient=r.orient,
+                    w=r.w,
+                    h=r.h,
+                    path=r.path,  # absolute: the hito crop as cut
+                    text=r.text,
+                    task=OCR_TASK,
+                    kind="main_kozh",
+                    source="hito_v4_ko",
+                )
+            )
+        n_hito = len(hito)
     df = pd.DataFrame(recs)
     df = cap_targets(df, f"mainsub {split}")
     no_sub = (
@@ -603,7 +629,7 @@ def load_mainsub(
         f"[data] mainsub {split}: reviewed {n_rev}, dropped {n_drop}, unreviewed trim "
         f"out {n_trim}, unreviewed empty main out {n_empty}, unreviewed "
         f"waiting break main out {n_wait}, held break main out {n_held}, unreviewed ruby sub out {n_ruby}, "
-        f"anima_lowconf crops {n_anima}, empty sub out "
+        f"anima_lowconf crops {n_anima}, hito_v4_ko rows {n_hito}, empty sub out "
         f"{int(no_sub.sum())}; {out.groupby(['task', 'metric']).size().to_dict()}",
         flush=True,
     )

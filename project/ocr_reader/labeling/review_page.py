@@ -297,13 +297,15 @@ function changed(k, x) {
   const op = k in subs ? subs[k] : (st && st !== "drop" ? subOf(k, x) : null);
   return op != null && norm(op) !== norm(APPLIED.subs[k] || "");
 }
-// rows m109_mainsub.tsv holds (x.ap) start reviewed as applied; these states are re-derived on
-// every load (ap: 1), so a later apply shows through, and a touch of the row replaces them
+// rows m109_mainsub.tsv holds (x.ap) and rows manifest_reviewed.tsv lists (an agent pass's
+// applied rows) start reviewed as applied; these states are re-derived on every load (ap: 1),
+// so a later apply shows through, and a touch of the row replaces them
 (() => {
+  const RV = new Set(APPLIED.rv || []);
   for (const k of Object.keys(store)) if (store[k] && store[k].ap) delete store[k];
   for (const [s, rows] of Object.entries(DATA)) for (const x of rows) {
     const k = s + ":" + x.id;
-    if (x.ap && !store[k]) store[k] = {status: x.ap === "drop" ? "drop" : "ok", text: null, ap: 1};
+    if ((x.ap || RV.has(k)) && !store[k]) store[k] = {status: x.ap === "drop" ? "drop" : "ok", text: null, ap: 1};
   }
   save();
 })();
@@ -455,7 +457,7 @@ function render() {
         ${x.page ? `· <a href="${url(x.page)}" target="_blank">page</a>` : ""} box ${x.box.join(",")}</div>
       <div class="orig">${marked(x.text, +minIn.value || 0)}</div>
       ${x.note ? `<div class="meta">${esc(x.note)}</div>` : ""}
-      ${x.rd != null ? `<div class="meta">${esc(x.rn || "__READER__")}${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: <span class="rdl">${readLine(x, s, boxNow(key, x))}</span>${x.edge ? " · edge " + esc(x.edge) : ""}</div>` : ""}
+      ${x.rd != null ? `<div class="meta">${esc(x.rn || "__READER__")}${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: <span class="rdl">${readLine(x, s, boxNow(key, x))}</span></div>` : ""}
       ${x.twin_img ? `<div class="twin"><img loading="lazy" src="${x.twin_img}"><div class="meta">twin (${esc(x.twin_lang)}) v4: ${esc(x.twin || "—").replace(/\n/g, " ⏎ ")}</div></div>` : ""}
       ${x.ms ? `<div class="meta">main (OCR:) · the largest text</div>` : ""}
       <textarea class="mainta" rows="${Math.max(2, x.text.split("\n").length + 1)}"></textarea>
@@ -622,24 +624,23 @@ def mark_read_match(data: dict[str, list[dict]]) -> None:
     for rows in data.values():
         for x in rows:
             if x.get("rd"):
-                same = "".join(training_target(x["rd"]).split()) == "".join(
+                same = x["rd"] == x["text"] or "".join(training_target(x["rd"]).split()) == "".join(
                     training_target(x["text"]).split()
                 )
                 x["rm"] = int(same)
 
 
 def read_fields(f) -> dict:
-    """The flags row's read, confidence and edge text (``rd = None``: no read), whether
+    """The flags row's read and confidence (``rd = None``: no read), whether
     the read came from the ``SFX:`` pass (``rsfx``; the page pre-checks the row's SFX box)
     , ``ko_read.py``'s note (``rwhy``: ``length`` / ``empty``) and the
     reader that read it (``rn``)."""
     if f is None:
-        return dict(rd=None, conf=0.0, edge="", rsfx=False, rwhy="")
+        return dict(rd=None, conf=0.0, rsfx=False, rwhy="")
     return dict(
         rd=f.read,
         # 6 places: most reads sit above 0.999, where 3 places tie them all at 1.0
         conf=round(float(f.conf), 6) if f.conf == f.conf else 0.0,
-        edge=f.edge if f.edge else "",
         rsfx=getattr(f, "task", "") == "SFX:",
         rwhy=getattr(f, "why", "") or "",
         rn=str(getattr(f, "reader", "") or ""),
@@ -875,7 +876,6 @@ def doujin_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 note=note,
                 rd=x["pred"] if x else None,
                 conf=round(float(x["sim"]), 3) if x else 0.0,
-                edge="",
                 rsfx=False,
                 rwhy="",
                 agree=bool(
@@ -932,7 +932,6 @@ def k3_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 note=note,
                 rd=x["pred"] if x else None,
                 conf=round(float(x["sim"]), 3) if x else 0.0,
-                edge="",
                 rsfx=False,
                 rwhy="",
                 agree=bool(x and x["exact"]),  # eval_k3's exact: lowest logprob last
@@ -1120,7 +1119,19 @@ def mainsub_rows(
     if path is None or not path.exists():
         return {}
     base = d.parent
-    rel = lambda p: os.path.relpath(p, base)  # noqa: E731
+    rdir: dict[str, str] = {}
+
+    def rel(p) -> str:  # relpath per folder, not per row (it resolves both paths each call)
+        h, t = os.path.split(os.fspath(p))
+        if h not in rdir:
+            rdir[h] = os.path.relpath(h, base)
+        return os.path.join(rdir[h], t)
+
+    def prel(book: str, page: int) -> str:  # page_path's folder per book, relative once
+        if (k := "\0" + book) not in rdir:
+            rdir[k] = os.path.relpath(m109.page_path(book, 1).parent, base)
+        return os.path.join(rdir[k], f"{page:03d}.jpg")
+
     rb = {r["id"]: r for r in ruby or []}
     lb = linebreak_proposals(d)
     filled = filled_breaks()
@@ -1209,8 +1220,8 @@ def mainsub_rows(
                     sub=sub,
                     part=len(x["part"]),
                     ms=1,
-                    img=rel(d / x["path"]),
-                    page=rel(m109.page_path(x["book"], int(x["page"]))),
+                    img=rel(f"{d}/{x['path']}"),
+                    page=prel(x["book"], int(x["page"])),
                     box=x["box"],
                     **extra,
                 )
@@ -1280,6 +1291,10 @@ def applied_state() -> dict:
         out["marks"] = sorted(set(m.source + ":" + m.id))
     if (s := rd("sub_labels.tsv")) is not None:
         out["subs"] = {f"{r.source}:{r.id}": un(r.sub) for r in s.itertuples()}
+    # rows of the manifest sources an agent pass already wrote (``manifest_reviewed.tsv``:
+    # source, id, by): they start reviewed on the page
+    if (rv := rd("manifest_reviewed.tsv")) is not None:
+        out["rv"] = sorted(set(rv.source + ":" + rv.id))
     for name in ("m109_mainsub.tsv", "anima_mainsub.tsv", "reader_split_mainsub.tsv"):
         if (ms := rd(name)) is not None:
             out["ms"].update(
@@ -1326,8 +1341,8 @@ def main():
         "--flags",
         type=Path,
         nargs="+",
-        help="ko_read.py's reads (one or more files, one reader): a read, confidence and "
-        "edge text per row (the reader's name from its `reader` column)",
+        help="ko_read.py's reads (one or more files, one reader): a read and confidence "
+        "per row (the reader's name from its `reader` column)",
     )
     ap.add_argument(
         "--ref_n",

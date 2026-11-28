@@ -63,6 +63,7 @@ earlier versions of this file: `_archive/ocr_reader/` (local).
 |---|---|---|---|
 | Manga109 detector crops (`mainsub_det`: `manifest_sfxp_det_all`, labels `output/ocr/mainsub/m109_mainsub[_val].jsonl`) | train, val | main | sub; `""` on a row reviewed `ok` with an empty sub, and on an SFX-only crop (one SFX, no other annotated text whole or partly inside) |
 | KO / ZH (`manifest_sfxp_kozh`) | train | the label | `assets/sub_labels.tsv`, else `assets/kozh_sfx.tsv`; `""` on a `swaprelax_v5` crop with neither |
+| hito v4 KO self-labels (`hito_v4_ko`: `manifest_pseudo_hito_v4`, ids ending `_ko`, the hito crops as cut) | train, in the trainer by default (`--no_hito_ko` leaves it out) | the label, every row | none |
 | Anima low-confidence reads (`anima_lowconf`: `assets/anima_mainsub.tsv`, crops under `ANIMA_LOWCONF_ROOT`) | train | the reviewed main (`""` = no text) | the reviewed sub; `""` when empty, with the reviewed Manga109 negatives |
 
 Not in the set: the COO polygons the detector misses, the `<text>`-box crops
@@ -162,7 +163,9 @@ python project/ocr_reader/labeling/m109_mainsub.py \
   next export; drop the row from a later export if it carries the old text again.
 - From every export, filter `3261138_279400` and the stale `軍神か……` edit
   (`Nekodama_007_0004b534` → `…`).
-- A row already in `assets/m109_mainsub.tsv` shows the applied main and sub and starts reviewed.
+- A row already in `assets/m109_mainsub.tsv` shows the applied main and sub and starts reviewed;
+  so does a manifest-source row listed in `assets/manifest_reviewed.tsv` (`source`, `id`, `by`:
+  the rows an agent pass applied).
   The page shows no proposal text.
 - The `has` filter lists rows by what the boxes hold (main only, sub only, both, partly visible
   text). The default `suspicion` sort puts `trim`, then partly visible text, first.
@@ -211,6 +214,8 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 - Three Sonnet agents per batch of ~32 rows run `labeling/label_agent.md`, each in its own
   `output/ocr/<source>/agents/b<NN>_a<k>/` folder (`batch.tsv` in, `out.tsv` out) and with no
   shared script: agents sharing a scratchpad overwrote each other's files.
+- A simple check (which of the label and a reader's read the crop shows) runs one Sonnet agent
+  per batch, with no vote (the user, 2026-11-28).
 - The page puts the majority main in the box where two agree and lists every agent's read.
 - `labeling/anima_agents_apply.py` writes every row where two agents agree with status `agent`;
   split rows stay on the page. A touched `agent` row exports as the user's `ok` / edit.
@@ -221,7 +226,7 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 
 One fold (`core/textnorm.py`, `fold_glyphs`) feeds the training target, the scoring keys and
 `anime_tools`' read form, so the reader never learns a spelling the pipeline discards. The current
-version is `TARGET_NORM = 13`.
+version is `TARGET_NORM = 14`.
 
 - Training target (`training_target`): keeps line breaks as `\n` and keeps `♥` (filled) and `♡`
   (outline) apart; `♡` and `💢` are LM tokens of their own (`core/vocab_ext.py`).
@@ -231,14 +236,18 @@ version is `TARGET_NORM = 13`.
 Decided folds, in order:
 
 1. Spacing dakuten `゛` / `゜` → the combining marks, before NFKC.
-2. NFKC (fullwidth `！？．～` → ASCII, halfwidth kana composed, `‼` → `!!`).
+2. NFKC (fullwidth `！？．～（）＇` → ASCII, halfwidth kana composed, `‼` → `!!`).
 3. A lone Hangul conjoining jamo → the compatibility jamo (`ㅋㅋ`, not `ᄏᄏ`).
 4. Symbols: `❤` → `♥` (key: every heart → `♡`); `〜` / `〰` → `~`; `─` / `—` → `―`; curly
-   quotes → `"`; `◯` / `〇` → `○`; `☓✕✖╳✗✘` → `×`. Latin `O` / `x` / `X` stay.
+   double quotes → `"`, curly single quotes `‘’‚‛` → `'`; `◯` / `〇` → `○`; `☓✕✖╳✗✘` → `×`.
+   Latin `O` / `x` / `X` stay.
 5. In a string holding Hangul, every dash → `-`.
 6. Dots: a `・` run → `…` per three dots, at least one (`・・・・・` → `……`); a lone `・` stays.
    `...` / `…` / `……` stay as labelled in the target; `.` runs stay (Korean keeps `..` / `...`
    apart from `…`). Japanese speech labels take `ellipsis_fold` (`core/labels.py`).
+   A dot run on a line of its own (alone, or before `?` / `!`) is labelled `…` whatever its dots
+   (`했으니까\n…`, `…?`), not `...` (the user, 2026-11-28); inside a line the dots are typed as
+   lettered (`레..레슨`).
 7. Drawn-out lines: outside a Hangul string, a run of `ー` / `―` / hyphens (any mix, any count) →
    one `ー`, Chinese included; a `~` run → one `~`. A hyphen run touching an ASCII letter or digit
    stays one `-` (`747-400D`); in a Hangul string a `ー` / `-` run is one `-` and a lone `ー`

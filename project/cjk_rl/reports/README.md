@@ -1,15 +1,17 @@
 # Reports — the runs done
 
-Every run and probe of the line with its report, moved here from `plan.md` on 2026-11-28.
-The sentence stage's reports are in this folder, the GRPO and glyph stages' in
-`../archive/reports/`. What is running and what comes next is in [plan.md](../plan.md).
+Every run and probe of the line with its report (moved here from `plan.md` and the line's
+README on 2026-11-28): the runs in order, the report files, and what the reports say. The
+sentence stage's reports are in this folder, the GRPO and glyph stages' in
+`../archive/reports/`. What comes next is in [plan.md](../plan.md); how the method works is
+in the line's [README](../README.md).
 
 ## Runs
 
 Items 1 – 6 and their reports and configs are in `../archive/`. Solo is of 256 held-out pages
 (16 glyphs, 4 read scenes, 4 seeds), the start rows first;
-items 4 and 6 are of 2 624 (164 glyphs). The GRPO stage's runs (11-13) are in the line's
-[README](../README.md), under its archive table.
+items 4 and 6 are of 2 624 (164 glyphs). The GRPO stage's runs (11-13) are in the
+archive table below.
 
 | item | what | run | report | number | verdict |
 |---|---|---|---|---|---|
@@ -70,6 +72,92 @@ items 4 and 6 are of 2 624 (164 glyphs). The GRPO stage's runs (11-13) are in th
   learned, 9 past their glyph, 12 a reader's problem) are in the report.
 - Item 6's full sheets (g2a's 6-step rows against g2b's 16-step rows, 164 files, sent 11-26):
   no read recorded beyond kmix's ten.
+
+## Reports
+
+### This folder (the sentence stage)
+
+| report | runs | what |
+|---|---|---|
+| [sent_prep](sent_prep_2026_11_26.md) | `wread_1126_1207`, `tswap_1126_1209` | kana strings on kmix's rows; a render's text swapped at a step; the quote's characters and the labels |
+| [multi_read](multi_read_2026_11_26.md) | `wmulti_1126_1252`, `enmulti_1126_1258`, `tread_1126_1306` | a clause of two or three short strings: no kana pair page of 288 with both read |
+| [sentm](sentm_2026_11_26.md) | `sentm_1126_1331` | the sentence micro arm on the string's cross-entropy: val positions hit 0.345 → 0.331; pages wide where labels stand in columns |
+| [layout_hold](layout_hold_2026_11_27.md) | `lhold_1127_1851` | a (scene, seed) holds the bubble's place across strings; the bubble is set by σ 0.75 |
+| [sentw](sentw_2026_11_26.md) | `sgrad_*`, `aloc_1126_1501`, `sentw_1126_1528` | the window loss and its micro arm: val positions hit 0.345 → 0.422; passed |
+| [sent_scale](sent_scale_2026_11_26.md) | `qbreak_1126_1751`, `bgrad*_1126_18*`, `bplace_1126_1840` | before the run at scale: line breaks in the quote, a break row's gradient, a page's own wrap as label (17 pages of 480) |
+| [reader_v8](reader_v8_2026_11_28.md) | `sread_1128_1110`, `bplace_1128_1110`, `sgrad_1128_1116` | the line under v8_preview: val positions hit 0.340 → 0.391 (v7 0.345 → 0.391); ニ read 二 on 44 of 47 lone crops; 24 break pages kept of 480; a row's renders agree at 0.013 with hayai's term and 0.010 without |
+| [layout_screen](layout_screen_2026_11_28.md) | `lscreen_1128_1206` | the layout bank's screen: a scene's four picked cells read the check strings at 0.520, all 256 cells at 0.459 |
+| [sents](sents_2026_11_26.md) | `sents_1126_1856`, `bplace_1126_2131` | the run at scale: val positions hit 0.345 → 0.391 (sentw 0.422), kana alone 351 → 361; its rows as a pack; the break-place probe on them, stopped |
+
+### `../archive/reports/` (the GRPO and glyph stages)
+
+| report | runs | what |
+|---|---|---|
+| [ruler_turbo](../archive/reports/ruler_turbo_2026_11_13.md) | – | the 64-string ruler on base / merged14 / merged14 + v3: the soup loses the string, the turbo is a fair proxy |
+| [p0](../archive/reports/p0_2026_11_13.md) | – | GRPO's P0: sampler (SDE a = 0.7), group spread, cost of one update |
+| [p1](../archive/reports/p1_2026_11_13.md) | – | P1: 300 GRPO groups on the rows change nothing on the ruler |
+| [reward_reader](../archive/reports/reward_reader_2026_11_13.md) | – | the reader beside the update: int8 / fp8 dropped, group-batched read, tuned reader only |
+| [position_read](../archive/reports/position_read_2026_11_25.md) | – | the ruler's reads aligned per bubble: hits by position, substitutions, the EN references |
+| [turbo_read](../archive/reports/turbo_read_2026_11_25.md) | – | fresh renders on `m15v11`: the ruler at four seeds, a kanji grid |
+| [glyph_g0](../archive/reports/glyph_g0_2026_11_25.md) | – | the tagless frame with and without `speech bubble`, the terms' spread, the pixel head against the VAE |
+| [glyph_scenes](../archive/reports/glyph_scenes_2026_11_25.md) | – | the scene pool picked by render (25 of 128), every glyph on four scenes |
+| [gd_g0d](../archive/reports/gd_g0d_2026_11_25.md) | `g0d_1125_1119` | G-D's path built and checked: memory, seconds, the row gradient's size and direction |
+| [g1micro](../archive/reports/g1micro_2026_11_25.md) | `g1micro_1125_1148` | 16 rows, 8 steps: solo 59 → 132 of 256 |
+| [reader_pair](../archive/reports/reader_pair_2026_11_25.md) | `hayai_1125_1234` | hayai v2.7 beside the tuned reader on g1micro's pages: solo 60 → 125 |
+| [hayai_g0](../archive/reports/hayai_g0_2026_11_25.md) | `g0h_1125_1243` | hayai's cross-entropy on G1's path: the two row gradients' sizes and cosine |
+| [g1long](../archive/reports/g1long_2026_11_25.md) | `g1long_1125_1335`, `sign_1125_1504` | 16 rows, 24 steps: solo 59 → 136 → 175 → 199; the rows on the base model in a sign prompt |
+| [reader_room](../archive/reports/reader_room_2026_11_25.md) | `room_*`, `lone_1125_2200`, `time{a,b,c}_*` | the reader side of a group timed; `skip_lone_read`; `reader_compile`: a group 3.25 → 2.90 s |
+| [row_line](../archive/reports/row_line_2026_11_25.md) | `line_1125_1517`, `line_1125_1527` | a step against a walk on noise; the rows at twice their displacement (122) and at the others' mean displacement (112) |
+| [g1shared](../archive/reports/g1shared_2026_11_25.md) | `g1shared_1125_1538` | from the shared start: solo 112 → 148 → 156 at 0, 4, 8 steps |
+| [g2a](../archive/reports/g2a_2026_11_25.md) | `g2a_1125_1642` | the 164 kana, 6 steps from the shared start: solo 743 → 1 322 → 1 686 → 1 785 of 2 624 |
+| [plain](../archive/reports/plain_2026_11_25.md) | `plain_1125_2249`, `en{plain,bubble}_1125_2258` | g2a's rows with no bubble tag: 22 → 93 of 256; EN words 71 (bubble 104) |
+| [pscreen](../archive/reports/pscreen_2026_11_25.md) | `pscreen_1125_2306` | 160 scenes by their EN count with no bubble tag: 0.205 of renders |
+| [mix](../archive/reports/mix_2026_11_26.md) | `mix_1125_2338` | 16 rows trained in both frames: under g2a's in both (plain 202 / 238, bubble 297 / 329 of 512) |
+| [g2b](../archive/reports/g2b_2026_11_26.md) | `g2b_1126_0058`, `split_1126_0910` | the kana from jp_v1's rows, 16 guarded steps: solo 743 → 1 716; 2 002 crops the two readers split on |
+
+## What the reports say
+
+The glyph stage:
+
+- 16 rows read alone on 59 of 256 held-out pages before and on 136, 175 and 199 after 8, 16
+  and 24 steps ([g1long](../archive/reports/g1long_2026_11_25.md)). On the base model in a sign prompt
+  (8 renders) the trained rows letter one clean glyph.
+- A step's direction is mostly noise, and the noise costs little; twice the step loses. A
+  trained row keeps its length and its neighbours and turns about 15°; part of the turn is
+  common to all rows, and that part alone lifts a row that spent no render
+  ([row_line](../archive/reports/row_line_2026_11_25.md)).
+- From the shared start a row needs 4 – 6 steps fewer, and a row that already reads can be
+  pushed past its glyph by the fixed step ([g1shared](../archive/reports/g1shared_2026_11_25.md)).
+- The 164 kana rows read alone on 0.28 of held-out pages before, 0.50 at the shared start and
+  0.68 after 6 steps ([g2a](../archive/reports/g2a_2026_11_25.md)); from jp_v1's rows with no shared
+  start, 0.65 after 16 guarded steps, and a few (え, っ, の) do not start
+  ([g2b](../archive/reports/g2b_2026_11_26.md)).
+- Without the `speech bubble` tag the rows read at about EN's level, and the model letters
+  EN on a fifth of plain pages ([plain](../archive/reports/plain_2026_11_25.md),
+  [pscreen](../archive/reports/pscreen_2026_11_25.md), [mix](../archive/reports/mix_2026_11_26.md)).
+
+The sentence stage:
+
+- kmix's rows already carry into short strings, and the read falls with length; most of what
+  a page letters is set in the step σ 0.75 → 0.5 ([sent_prep](sent_prep_2026_11_26.md)).
+- A clause of two strings draws one bubble with the two strings' kana mixed, in EN as well
+  ([multi_read](multi_read_2026_11_26.md)).
+- The string's cross-entropy through two steps moves nothing; string pages come out wide where
+  the labels stand in columns ([sentm](sentm_2026_11_26.md)).
+- A glyph's cross-entropy on its own attention window moves the read of strings
+  ([sentw](sentw_2026_11_26.md)).
+- A line break in the quote does not move the wrap, and the reader's line break gives a break
+  row no shared direction ([sent_scale](sent_scale_2026_11_26.md)).
+- A (scene, seed) holds a page's bubble across strings, and the last two steps' text does
+  not move it ([layout_hold](layout_hold_2026_11_27.md)).
+- At 64 renders a row the window loss lifts the read of strings less than the micro arm did
+  and leaves the kana alone where they were; the row budget ends the run before the strings
+  do ([sents](sents_2026_11_26.md)).
+- Under v8_preview the run at scale's rows read as they did under v7, a lone ニ is still 二
+  to the reader, and hayai's term adds no agreement to a row's window gradient
+  ([reader_v8](reader_v8_2026_11_28.md)).
+- A cell's read of long strings is its own on strings it was not picked on, inside a scene
+  as well ([layout_screen](layout_screen_2026_11_28.md)).
 
 ## Records with no report of their own
 

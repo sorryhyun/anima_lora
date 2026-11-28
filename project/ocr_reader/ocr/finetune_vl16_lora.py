@@ -473,6 +473,11 @@ def main():
         "reads the main text, OCR2: the sub; best by val main exact",
     )
     ap.add_argument(
+        "--no_hito_ko",
+        action="store_true",
+        help="--mainsub: leave the hito_v4_ko OCR: rows out (the set before 2026-11-28)",
+    )
+    ap.add_argument(
         "--neg_share", type=float, default=0.2, help="max negative share per prompt"
     )
     ap.add_argument(
@@ -818,7 +823,11 @@ def main():
 
     if a.mainsub:
         tr_df = cd.load_mainsub(
-            "train", neg_share=a.neg_share, limit=a.max_train, seed=a.seed
+            "train",
+            neg_share=a.neg_share,
+            limit=a.max_train,
+            seed=a.seed,
+            hito_ko=not a.no_hito_ko,
         )
         va_df = cd.load_mainsub(
             "val", neg_share=a.neg_share, limit=a.val_limit, seed=a.seed

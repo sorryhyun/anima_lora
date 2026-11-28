@@ -11,13 +11,15 @@ Folds, in order:
    (U+3099 / U+309A) *before* NFKC. NFKC decomposes the spacing forms to
    ``U+0020 + combining``, so a whitespace-collapsing normalizer would turn ``あ゛っ``
    into ``あ ゙っ``.
-2. **NFKC** — fullwidth ``！？．～`` → ASCII, ``･`` → ``・``, halfwidth kana
+2. **NFKC** — fullwidth ``！？．～（）＇`` → ASCII, ``･`` → ``・``, halfwidth kana
    composed, ``‼`` → ``!!``.
 3. **Hangul jamo** — a lone conjoining jamo after NFKC (``ᄏ`` U+110F, NFKC's image of the
    typed ``ㅋ``) → the compatibility jamo (``ㅋ`` U+314B), :data:`JAMO_FOLD`.
 4. **Symbol table** (:data:`HEART_FOLD`) — hearts ``♥`` / ``❤`` (+ U+FE0F) → ``♡``; wave
    dashes ``〜`` / ``〰`` → ``~``; long dashes ``─`` (U+2500) / ``—`` (U+2014) → ``―``
-   (U+2015), which fold 7 then rewrites; curly double quotes ``“`` / ``”`` → ``"``; circles
+   (U+2015), which fold 7 then rewrites; curly double quotes ``“`` / ``”`` / ``„`` / ``‟`` →
+   ``"`` and curly single quotes ``‘`` / ``’`` / ``‚`` / ``‛`` → ``'`` (fullwidth ``（）＇＂``
+   are ASCII already, fold 2); circles
    ``◯`` / ``〇`` → ``○`` and crosses ``☓`` / ``✕`` / ``✖`` / ``╳`` / ``✗`` / ``✘`` → ``×``
    (one drawn shape, one spelling). Latin ``O`` / ``x`` / ``X`` stay. ``anime_tools``'
    ``normalize_read`` folds the same (``SHAPE_FOLD``).
@@ -76,6 +78,12 @@ HEART_FOLD = str.maketrans(
         "—": "―",
         "“": '"',
         "”": '"',
+        "„": '"',
+        "‟": '"',
+        "‘": "'",
+        "’": "'",
+        "‚": "'",
+        "‛": "'",
         "◯": "○",  # every drawn circle → ○, every cross → ×
         "〇": "○",
         **{c: "×" for c in "☓✕✖╳✗✘"},

@@ -15,6 +15,7 @@ asserts it against ``books.txt``.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import xml.etree.ElementTree as ET
@@ -31,6 +32,7 @@ COO_SPLIT_URL = (
 SPLITS = ("train", "val", "test")
 
 
+@functools.cache  # page_path calls it per row; .env and the env do not change in a run
 def manga109s_root() -> Path:
     """``ANIMA_MANGA109S_ROOT`` (the daemon forwards only ``ANIMA_``-prefixed env
     to its jobs — ``anima_daemon.config.CAPTURED_ENV_PREFIXES``); bare
