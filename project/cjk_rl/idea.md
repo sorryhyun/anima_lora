@@ -1,9 +1,11 @@
 # Idea — a layout bank for the sentence loop
 
-Status: PROPOSED (2026-11-27). One forward probe has run
-([reports/layout_hold_2026_11_27.md](reports/layout_hold_2026_11_27.md)); nothing is trained
-and nothing is queued. It waits on the reader's retrain, as the line does
-([plan.md](plan.md), Next). The user (11-27): "아이디어 자체는 좋은거같아".
+Status: step 1 ran (2026-11-28), nothing is trained. The forward probe
+([reports/layout_hold_2026_11_27.md](reports/layout_hold_2026_11_27.md)) and the screen
+([reports/layout_screen_2026_11_28.md](reports/layout_screen_2026_11_28.md), on v8_preview)
+are done; the micro arm of step 2 is planned and not queued ([plan.md](plan.md), Next). The
+user (11-27): "아이디어 자체는 좋은거같아"; (11-28) "마이크로 arm은 일단 plan으로만
+달아놓자".
 
 ## The idea
 
@@ -63,7 +65,8 @@ there.
 
 1. The screen (forward only): the 16 training scenes × seeds × long strings, a cell's room by
    SAM3's box and its read of the strings. Checked on a second set of strings, since a cell
-   picked on its own count reads too well on it.
+   picked on its own count reads too well on it. Ran as `lscreen_1128_1206`: by the read
+   of four strings, checked on four others, four cells a scene; SAM3's box left for step 3.
 2. A micro arm of `sentw_1126_1528`'s size on the screened cells, against the same recipe on
    the same number of unscreened seeds. Read on val strings at unscreened seeds, the 5 – 8 bin
    and the tall labels apart from the rest. Level with the control is no adoption.

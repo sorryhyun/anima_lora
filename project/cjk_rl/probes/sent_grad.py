@@ -26,7 +26,11 @@ cross-attention gives (``src/loc.py``: blocks 13 – 15, the steps σ 0.75 and 0
 peak inside the picked box, a square of ``window`` glyph sides), summed over the
 positions. A page with no box has no such part. With ``wall = true`` a fourth,
 ``wall_*``: the same sum over every glyph of the string that has a row, the row's own
-or not (what one backward a render would give every row).
+or not (what one backward a render would give every row). With ``split = true`` (it
+needs ``win`` and ``hayai_weight``) the window loss's two readers are backed apart on the
+same render: ``wint_*`` the tuned reader's cross-entropy alone, ``winh_*`` hayai's alone
+at weight 1, and ``win_*`` their sum at ``hayai_weight``; the cosines between the three
+on a render and hayai's weighted norm over the tuned reader's are printed by part.
 
 Per kind and part, pooled over the rows: the mean cosine between two renders of one row
 from different groups (``across``) and from the same group (``within``), the median norm,
@@ -76,7 +80,12 @@ def main() -> None:
     n_groups = 2 if a.smoke else cfg["groups_a_row"]
     want_own = bool(cfg.get("own"))
     want_win = bool(cfg.get("win") or cfg.get("wall"))
-    EXTRA = tuple(f"{t}{p}" for t in TAGS if cfg.get(t[:-1]) for p in PARTS)
+    split = bool(cfg.get("split"))
+    assert not split or (cfg.get("win") and cfg.get("hayai_weight")), (
+        "split: win, hayai"
+    )
+    on = [t for t in TAGS if cfg.get(t[:-1])] + (["wint_", "winh_"] if split else [])
+    EXTRA = tuple(f"{t}{p}" for t in on for p in PARTS)
     rows = list(cfg["keys"])[: 1 if a.smoke else None]
     pool = json.loads((T.REPO / cfg["strings_file"]).read_text("utf-8"))["train"]
     pool = pool[cfg["skip"] :]
@@ -164,6 +173,7 @@ def main() -> None:
                     side = loc.glyph_side(rb, len(au), cfg["window"])
                     cs = loc.centres(m, rb, H // loc.TOK_PX, W // loc.TOK_PX)["raw"]
                     g_at = {}  # a glyph position -> the image's cotangent of its window
+                    g_t, g_h = {}, {}  # with ``split``: the tuned reader's, hayai's
                     for p in upos if cfg.get("wall") else pos:
                         # a graph a window, freed at once: the readers' graphs of a
                         # whole string do not fit beside the last step's
@@ -173,13 +183,27 @@ def main() -> None:
                         u, tk, htk = au[p], [], []
                         rdr.ce([w01[0]], bgrs, [win], [u], tokens=tk)
                         seen = s1.own_ce(tk[0], [(0, len(u))], [0])
-                        if hy is not None:
-                            hy.ce([w01[0]], [win], [u], tokens=htk)
-                            seen = seen + hw * s1.own_ce(htk[0], [(0, len(u))], [0])
-                        g_at[p] = torch.autograd.grad(seen, leaf3)[0]
+                        if split:  # a leaf a reader; the sum is linear in the two
+                            g_t[p] = torch.autograd.grad(seen, leaf3)[0]
+                            leaf4 = img.clone().requires_grad_(True)
+                            h01 = (gd.ste_clamp(leaf4, -1.0, 1.0) + 1) / 2
+                            hy.ce([h01[0]], [win], [u], tokens=htk)
+                            more = s1.own_ce(htk[0], [(0, len(u))], [0])
+                            g_h[p] = torch.autograd.grad(more, leaf4)[0]
+                            g_at[p] = g_t[p] + hw * g_h[p]
+                            del more, h01, leaf4
+                        else:
+                            if hy is not None:
+                                hy.ce([w01[0]], [win], [u], tokens=htk)
+                                seen = seen + hw * s1.own_ce(htk[0], [(0, len(u))], [0])
+                            g_at[p] = torch.autograd.grad(seen, leaf3)[0]
                         del seen, tk, htk, w01, leaf3
                     if cfg.get("win"):
                         g_more["win_"] = sum(g_at[p] for p in pos)
+                    if split:
+                        g_more["wint_"] = sum(g_t[p] for p in pos)
+                        g_more["winh_"] = sum(g_h[p] for p in pos)
+                    del g_t, g_h
                     if cfg.get("wall"):
                         g_more["wall_"] = sum(g_at.values())
                     del g_at
@@ -276,6 +300,50 @@ def main() -> None:
                     f"{cell['cos_whole']}, its norm over that one's {cell['norm_over_whole']}",
                     flush=True,
                 )
+        if split and kind == "string":  # the two readers' parts on the same render
+            hw = cfg["hayai_weight"]
+            for part in PARTS:
+                xs = [
+                    r
+                    for r in recs
+                    if r["kind"] == kind and r[f"wint_{part}"] is not None
+                ]
+
+                def cos(a, b, ys):
+                    c = [
+                        float(torch.dot(unit(r[a + part]), unit(r[b + part])))
+                        for r in ys
+                    ]
+                    return round(sum(c) / len(c), 4)
+
+                cell = {
+                    "renders": len(xs),
+                    "tuned_hayai": cos("wint_", "winh_", xs),
+                    "tuned_sum": cos("wint_", "win_", xs),
+                    "hayai_sum": cos("winh_", "win_", xs),
+                    "hayai_w_norm_over_tuned": med(
+                        [
+                            float(
+                                hw
+                                * r[f"winh_{part}"].norm()
+                                / r[f"wint_{part}"].norm().clamp_min(1e-30)
+                            )
+                            for r in xs
+                        ]
+                    ),
+                    "tuned_sum_by_row": {
+                        k: cos("wint_", "win_", [r for r in xs if r["key"] == k])
+                        for k in rows
+                        if any(r["key"] == k for r in xs)
+                    },
+                    "tuned_hayai_by_row": {
+                        k: cos("wint_", "winh_", [r for r in xs if r["key"] == k])
+                        for k in rows
+                        if any(r["key"] == k for r in xs)
+                    },
+                }
+                out[f"split/{part}"] = cell
+                print(f"  split / {part}: {cell}", flush=True)
         xs = [r for r in recs if r["kind"] == kind]
         c = [float(torch.dot(unit(r["last"]), unit(r["prev"]))) for r in xs]
         out[f"{kind}/last_prev_cos"] = round(sum(c) / len(c), 4)

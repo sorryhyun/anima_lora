@@ -3,10 +3,12 @@
 
 For ``src/s1.py``. Source: the reader's main labels (``OCR:`` rows of
 ``project/ocr_reader/core/crop_dataset.py::load_mainsub``, metric ``main``), as the
-reader's rule normalises them (``normalize_target``, ``TARGET_NORM = 11``: a ``・`` run
-arrives as ``…`` per three dots, ``・・・・・`` → ``……``). ``sent_strings_s1126`` was built
-on norm 10, ``・`` runs as labelled; a draw on norm 11 cannot rebuild it. A label
-becomes a string when, with its line breaks taken out,
+reader's rule normalises them (``normalize_target``, ``TARGET_NORM = 13``: a ``・`` run
+arrives as ``…`` per three dots, ``・・・・・`` → ``……``; a drawn-out line as one ``ー``, a
+``~`` run as one ``~``). ``sent_strings_s1126`` was built on norm 10, ``・`` runs and
+``ー`` runs as labelled, and cannot be rebuilt; ``sent_strings_s1126_n13`` is the same
+seed on norm 13 (2026-11-28). A label becomes a string when, with its line breaks taken
+out,
 
 - it holds no space, at least one kana and ``--lengths`` glyphs (a dot run one glyph,
   ``s1.units``);

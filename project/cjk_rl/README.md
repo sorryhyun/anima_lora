@@ -7,7 +7,7 @@ string, in order, at its length, with no invented dialogue around it.
 
 The method (the reader's loss carried by gradient through the turbo's last steps to the rows,
 which the base model then reads) is written up in [turbo_refl.md](turbo_refl.md). The next step
-and the runs done are in [plan.md](plan.md). [idea.md](idea.md) is a proposal for the sentence
+is in [plan.md](plan.md), the runs done in [reports/README.md](reports/README.md). [idea.md](idea.md) is a proposal for the sentence
 stage: a bank of (scene, seed) pairs whose layout has room for the string.
 
 ## Stages
@@ -16,7 +16,7 @@ stage: a bank of (scene, seed) pairs whose layout has room for the string.
 |---|---|---|---|
 | GRPO (arm R) | 11-13 | jp_v1's rows by GRPO on sentence captions | failed: 300 groups change nothing on the ruler ([p1](archive/reports/p1_2026_11_13.md)) |
 | glyph | 11-25 – 26 | one glyph a caption, the 164 kana | done: solo of 2 624 held-out pages 743 → 1 716 (g2b) / 1 785 (g2a); the kana rows `kmix_1126_1158` |
-| sentence | 11-26 – | kana strings from the reader's labels, from kmix's rows | the window loss's micro arm passed; the run at scale `sents_1126_1856` submitted 11-26 |
+| sentence | 11-26 – | kana strings from the reader's labels, from kmix's rows | the window loss's micro arm passed; the run at scale `sents_1126_1856` done 11-26; on v8_preview from 11-28, the next arm not picked |
 
 The GRPO stage's proposal (arms A, D, R-credit, the SFX track) is in
 [archive/proposal.md](archive/proposal.md); its arm D became the gradient path below (G-D).
@@ -45,8 +45,8 @@ sentence loop and its read), `src/loc.py` (a glyph's place from attention).
   16 pages a call. One box is picked (`gd.pick`): among boxes read at confidence 0.6 or over,
   the one closest to the asked text; with none at 0.6, the best of the rest.
 - The loss on a page with a box is the tuned reader's cross-entropy on the picked crop plus
-  0.2 times hayai v2.7's on the same crop. A page with no box takes −log of the detector's top
-  text score. There is no page term.
+  0.2 times hayai v2.7's on the same crop (the tuned reader's alone from 11-28). A page with
+  no box takes −log of the detector's top text score. There is no page term.
 - The gradient goes from the loss to the image, through the differentiated steps to the text
   embedding (the earlier steps run with no graph), and through the LLM adapter to the rows.
 - A row's step: a render's row gradient is clipped at 0.12; after 16 renders that hold the row
@@ -64,6 +64,9 @@ sentence loop and its read), `src/loc.py` (a glyph's place from attention).
   - `[back]`: a row whose score over its last 2 steps falls more than `drop` under its best
     2-step score returns to the row it stood at then, with its momentum cleared. With `over`
     a 2-step score is a best only above that share of its renders.
+- The tuned reader is `anime_tools`' default: v7 (`mainsub_1124_1923`) for every run up
+  to 11-26, v8_preview (`mainsub_1127_2337`) from 11-28. A count is compared within one
+  reader's reads.
 - The tuned reader runs on FlashAttention 2 (`reader_attn`, the default from 2026-11-25;
   earlier runs used SDPA), its read and its loss alike, and with `reader_compile` compiled.
   hayai stays on SDPA in fp32: its masks are not FA2's, and FA2 takes no fp32.
@@ -102,7 +105,8 @@ sentence loop and its read), `src/loc.py` (a glyph's place from attention).
   `sent_strings_s1126`, the run at scale's draw, holds the norm 10 labels' `・` runs), lengths
   2 – 12, the ruler's 5-grams and `$CHARACTER_REF_EXCLUDE` held out
   (`probes/sent_strings.py` → a local file the config names). `[draw]` leaves out strings
-  heavy in `ー` / `~`.
+  heavy in `ー` / `~`. `sent_strings_s1126_n13` is the draw on the labels at norm 13
+  (11-28), where a drawn-out line is one `ー` and `[draw]` leaves out 5 strings.
 - The quote holds the string with no line break. The target takes its breaks from the page's
   own read, aligned to the string, so where a render wraps costs nothing.
 - A group is one string on one training scene at `train_seeds` seeds; a string is drawn once
@@ -112,11 +116,19 @@ sentence loop and its read), `src/loc.py` (a glyph's place from attention).
   cotangent goes back through the last step to its input and from there through the step
   before; the two steps' embedding cotangents are summed. One step's graph is alive at a
   time.
+- A glyph is compared by `s1.key()`: a dot run as `…`, either heart as one, a long dash as
+  `ー`, and (from 11-28) a same-shape glyph of another script as its kana (`s1.LOOK`: 二
+  as ニ, 3 as ろ, 그 as ユ …).
 - The loss (`loss = "window"`, `window_rows = "each"`): on a page with a box a row takes its
   own glyph's cross-entropy on the window its quote token's cross-attention points at
   (`src/loc.py`: blocks 8 and 13 – 15 by a hook outside the compiled blocks), a backward a
   row. With `skip_hit` a position the page's read already hits takes no window and no
-  backward. The detector's term on a page with no box stays.
+  backward. The detector's term on a page with no box stays. A glyph named in
+  `hayai_only` takes hayai's term alone on its window, at weight 1.
+- With `[reread]` a config trains nothing and reads another run's saves on its own pages
+  (`sread_1128_1110`).
+- With `[cells]` string n is rendered on cell n mod the cells of a list, a cell a (training
+  scene, seed) of `probes/layout_screen.py`'s `cells.json` (a seed a string).
 - With `max_steps`, a string whose rows are all at the cap is passed over and is no group,
   so a run can end under `groups` and short of its last `save_groups` entry; the rows after
   the last string are then saved and read under the count the run ended at
@@ -167,6 +179,11 @@ The sentence stage:
 - At 64 renders a row the window loss lifts the read of strings less than the micro arm did
   and leaves the kana alone where they were; the row budget ends the run before the strings
   do ([sents](reports/sents_2026_11_26.md)).
+- Under v8_preview the run at scale's rows read as they did under v7, a lone ニ is still 二
+  to the reader, and hayai's term adds no agreement to a row's window gradient
+  ([reader_v8](reports/reader_v8_2026_11_28.md)).
+- A cell's read of long strings is its own on strings it was not picked on, inside a scene
+  as well ([layout_screen](reports/layout_screen_2026_11_28.md)).
 
 ## Rules
 
@@ -194,7 +211,9 @@ The glyph stage (the user's calls, 2026-11-25 – 26):
 - A box read under a confidence of about 0.6 counts as nothing drawn. A page with no box
   takes the detector's own score as its signal to draw.
 - No page term in the loss. No x_3 cache.
-- hayai v2.7's cross-entropy on the same crop at weight 0.2 (two readers for robustness).
+- hayai v2.7's cross-entropy on the same crop at weight 0.2 (two readers for robustness),
+  for the runs up to 11-26. Off from 11-28 (the user, on `sgrad_1128_1116`: "ㅇㅋ hayai는
+  끄자"): a config leaves `hayai_weight` out, and the read then has no hayai count.
 - The shifted start is not read as an arm of its own (`read_shift = true` reads it).
 - A row is guarded by its own training-side count: `taper`, `[back]` with `over` 0.5,
   `near_score` 0.5.
@@ -209,7 +228,9 @@ The sentence stage (the user's calls, 2026-11-26):
 
 ## Files
 
-- [plan.md](plan.md) — the current run, what is open, what is parked, the runs done.
+- [plan.md](plan.md) — where the line stands, what comes next, what is open, what is parked.
+- [reports/README.md](reports/README.md) — every run and probe done, with its report, number
+  and verdict.
 - [issues.md](issues.md) — what was found and is not fixed or planned yet.
 - [turbo_refl.md](turbo_refl.md) — the method as a note: what it is, what has been measured,
   the conditions it seems to need, open points.
@@ -235,6 +256,8 @@ The sentence stage (the user's calls, 2026-11-26):
 | [layout_hold](reports/layout_hold_2026_11_27.md) | `lhold_1127_1851` | a (scene, seed) holds the bubble's place across strings; the bubble is set by σ 0.75 |
 | [sentw](reports/sentw_2026_11_26.md) | `sgrad_*`, `aloc_1126_1501`, `sentw_1126_1528` | the window loss and its micro arm: val positions hit 0.345 → 0.422; passed |
 | [sent_scale](reports/sent_scale_2026_11_26.md) | `qbreak_1126_1751`, `bgrad*_1126_18*`, `bplace_1126_1840` | before the run at scale: line breaks in the quote, a break row's gradient, a page's own wrap as label (17 pages of 480) |
+| [reader_v8](reports/reader_v8_2026_11_28.md) | `sread_1128_1110`, `bplace_1128_1110`, `sgrad_1128_1116` | the line under v8_preview: val positions hit 0.340 → 0.391 (v7 0.345 → 0.391); ニ read 二 on 44 of 47 lone crops; 24 break pages kept of 480; a row's renders agree at 0.013 with hayai's term and 0.010 without |
+| [layout_screen](reports/layout_screen_2026_11_28.md) | `lscreen_1128_1206` | the layout bank's screen: a scene's four picked cells read the check strings at 0.520, all 256 cells at 0.459 |
 | [sents](reports/sents_2026_11_26.md) | `sents_1126_1856`, `bplace_1126_2131` | the run at scale: val positions hit 0.345 → 0.391 (sentw 0.422), kana alone 351 → 361; its rows as a pack; the break-place probe on them, stopped |
 
 ### archive/reports/ (the GRPO and glyph stages)
@@ -281,6 +304,7 @@ The sentence stage (the user's calls, 2026-11-26):
 | `probes/base_sign.py` | a save's rows on another model of the ruler's table, in a prompt of its config (the transfer read) |
 | `probes/row_line.py`, `g2_rows.py` (CPU) | a run's saved rows read with no training (`wread_1126_1207` ran on it); a run's rows sorted into the plan's groups with labelled sheets |
 | `probes/layout_hold.py` | own and swapped-text pages with each page's boxes and bubble kept: what a (scene, seed) and the early steps fix of a layout |
+| `probes/layout_screen.py` | the layout bank's screen: every (training scene, seed) on the same long strings, and the cell lists `s1.py`'s `[cells]` takes |
 | `probes/word_read.py`, `multi_read.py` (CPU), `templ_read.py` | string pages per position; clauses of several strings; pool templates of two dialogue strings |
 | `probes/sent_strings.py` (CPU), `orient_read.py`, `text_swap.py` | the sentence loop's strings from the reader's labels; which way string pages are lettered; a render's text swapped at a step |
 | `probes/sent_grad.py`, `attn_loc.py` | a row's gradient a render by step and by loss; whether a quote token's attention window holds its glyph |

@@ -1,0 +1,78 @@
+# The run at scale's rows read again under v8_preview (src/s1.py, `[reread]`, no
+#   training): sents_1126_1856's config with `[reread]` added, nothing else changed (the
+#   same strings file, read scenes and seeds, so the pages are that run's read pages
+#   rendered again). The reader is anime_tools 0.17.0's default, v8_preview
+#   (mainsub_1127_2337); sents_1126_1856 was read by v7. The glyph key holds the
+#   look-alike fold (s1.LOOK). The user, 11-28: "ㅇㅋ 1234 해보자".
+# Question: what do the start rows (kmix) and the run's end rows read at under the
+#   reader the next run trains and reads with.
+#   - the end rows stay over the start rows by about v7's gap -> the next run starts
+#     from the end rows or from kmix on the user's call, read against these numbers.
+#   - the gap closes or turns -> the run at scale's gain was partly v7's read; the next
+#     run starts from kmix.
+# Records it rests on:
+#   - sents_1126_1856 under v7: val positions hit 0.345 -> 0.391 (start, g5232), the
+#     whole string with marks 9 -> 14 of 288 pages, the kana alone 351 -> 361 of 656.
+#   - the same stored reads counted with the fold: no val or seen position changes; the
+#     kana alone's closest-box hits 392 -> 395 (start), 406 -> 408 (g5232).
+# Not separated by this read: v7 -> v8_preview and a second render of the pages (the
+#   read's repeat: sentw's start read against this run's, in sents' report).
+# Read: `start` against `g5232`, s1's tables (12 val strings a length bin and 12 train
+#   strings not trained on, the read scenes at seeds 0 and 1; the 164 kana alone on
+#   scenes 6 and 45), beside sents_1126_1856's. Blind sheets, a val string a file.
+#   Claude reads the counts; the sheets are the user's.
+# Bars: spread unknown.
+# Cost: two reads of about 10 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12)
+groups = 8000
+save_groups = [4000, 8000]
+train_seed0 = 2000  # lap n of the scenes: train_seed0 + 4n … + 3
+shuffle_seed = 1126
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+hayai_weight = 0.2
+back_steps = 2       # the backward covers σ 0.75 → 0.5 → 0
+loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
+window = 1.3           # glyph sides, as aloc_1126_1501
+window_rows = "each"   # a backward a row
+skip_hit = true        # a position the page's read hits has no window and no backward
+train_seeds = 1        # a seed a string: train_seed0 + n
+max_steps = 4          # 64 renders that backed a row
+near_score = 0.5     # a look-alike position in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders))
+reader_compile = true
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5
+
+[read]
+val_per_bin = 12
+seen = 12
+seeds = [0, 1]
+kana_scenes = [6, 45]
+kana_seeds = [0, 1]
+
+[draw]
+glyphs = "ー~"   # a string where these run longer than run_max or are over share_max of it is left out
+run_max = 2
+share_max = 0.5
+
+[reread]
+run = "sents_1126_1856"
+saves = ["g5232"]

@@ -1,0 +1,48 @@
+# The window loss's two readers backed apart (probes/sent_grad.py, no training):
+#   sgrad_1126_1511 with `wall` true -> absent, `split` absent -> true and `keys` with ニ
+#   and ろ added, nothing else changed (the same eight rows' strings, scenes and seeds).
+#   The reader is v8_preview where sgrad_1126_1511 read with v7. The user, 11-28: "hayai는
+#   안써도 될만큼 성능이 올라온듯? robustness만 확인하면 단독으로 쓸지 말지 결정해도
+#   될거같아", then on this probe "ㅇㅋ 그러자".
+# Question: on a render, is the row gradient of the tuned reader's window term alone the
+#   direction the sum with hayai's gives, and do renders agree on it as much.
+#   - `tuned_sum` near 1 and wint's `across` at win's -> hayai's term adds no direction
+#     at weight 0.2; `hayai_weight` can go on the user's call (ニ and ろ read apart: their
+#     `tuned_hayai`, since the tuned reader reads a lone ニ as 二).
+#   - wint's `across` under win's by more than the spread over rows, or `tuned_sum` low
+#     -> hayai's term carries part of the direction and stays.
+# Records it rests on:
+#   - sgrad_1126_1511 (v7): string / win_sum `across` 0.016 through two steps.
+#   - split_1126_0910's crops read again (output/cjk_rl/reader_split/split_1126_0910/
+#     reread_v8_1128/, local): of 2 002 lone kana, both readers 427, hayai only 819,
+#     v8_preview only 411; ニ read as 二 on 44 of 47.
+# Not separated by this probe: v7 -> v8_preview and the two added rows, against
+#   sgrad_1126_1511's table.
+# Read: the probe's table (win, wint, winh by part) and its `split` lines (the cosines on
+#   a render, hayai's weighted norm over the tuned reader's, by row). Claude reads the
+#   numbers; whether hayai goes is the user's call.
+# Bars: `across` against its spread over the rows (printed); a pair of unit vectors of
+#   1 024 dims has a cosine of sd 0.031.
+# Cost: 120 groups, a string render with three two-step backwards: about 15 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+keys = "っいんうあたなかニろ"   # the parent's eight, and the two rows `hayai_only` names
+win = true    # a string render's other loss: the row's glyph on its attention windows
+split = true  # the window loss's two readers backed apart: wint_ (tuned), winh_ (hayai), win_ (their sum)
+window = 1.3  # glyph sides, as aloc_1126_1501
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local
+skip = 400
+groups_a_row = 6
+seed0 = 3000
+conf_min = 0.6
+clip = 0.12
+hayai_weight = 0.2
+reader_compile = true
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"

@@ -1,0 +1,34 @@
+# The break-place probe on the run at scale's rows, run to its end
+#   (probes/break_place.py, no training): bplace_1126_2131's config under a new name,
+#   nothing changed in it. bplace_1126_2131 was stopped at 36 of 120 strings (5 pages
+#   kept of 144). The reader is v8_preview where bplace_1126_1840 and bplace_1126_2131
+#   read with v7. It is plan.md's step for when the line is taken up ("Next", item 2);
+#   the user, 11-28: "ㅇㅋ 1234 해보자".
+# Question, branches, records and bars: bplace_1126_2131's header.
+# Not separated by this probe: the rows (kmix -> g5232) and the reader (v7 ->
+#   v8_preview) both differ from bplace_1126_1840, so its kept count against 17 of 480
+#   is of the two together; and what bplace_1126_2131's header lists.
+# Read: the kept count beside bplace_1126_1840's, and the probe's two tables. Claude's
+#   read; it sets what is proposed.
+# Cost: about 10 min (more with more kept pages).
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local
+skip = 400          # past the strings sentm / sentw trained on, as bgrad
+lengths = [5, 12]
+strings = 120
+seed0 = 3000
+conf_min = 0.6
+steps = [0, 1, 2]   # σ 1, 0.9, 0.75
+draws = 2
+stand = "〆"   # a row the table holds and no string asks for: the break's place in it
+init = "↵"    # the pack's row the break starts at (not in the table)
+
+[start]
+run = "sents_1126_1856"
+save = "g5232"
+marks = true   # the marks' rows (ー 。 、 ~ … ♥) from the save too

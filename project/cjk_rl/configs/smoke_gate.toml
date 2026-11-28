@@ -1,6 +1,8 @@
-# Smoke of src/s1.py's `skip_hit`, `train_seeds`, `max_steps` and `[draw]` (run with
-#   --smoke): sentw_1126_1528's settings with them on. It checks that the loop runs;
-#   nothing is read from its rows.
+# Smoke of src/s1.py on the settings of the next sentence run (run with --smoke):
+#   sents_1126_1856's settings with the strings drawn again on the reader's current
+#   labels (TARGET_NORM 13) and no hayai term (`hayai_weight` absent; the user,
+#   11-28: "ㅇㅋ hayai는 끄자"). It checks that the loop runs through its end save and
+#   read; nothing is read from its rows.
 
 rows = "seed_1008"
 hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
@@ -8,7 +10,7 @@ kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジ
 frame = "bubble"
 train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
 read_scenes = [6, 12, 45, 15]
-strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12)
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12, on norm 13 labels)
 groups = 400
 save_groups = [200, 400]
 train_seed0 = 2000  # lap n of the scenes: train_seed0 + 4n … + 3
@@ -18,7 +20,6 @@ clip = 0.12   # a render's row-gradient norm, effective units
 accum = 16    # renders a row step
 eta = 0.03    # row norms a step, at full length
 beta = 0.7    # momentum over a row's steps
-hayai_weight = 0.2
 back_steps = 2       # the backward covers σ 0.75 → 0.5 → 0
 loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
 window = 1.3           # glyph sides, as aloc_1126_1501

@@ -8,7 +8,10 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   ``<scene, bubble frame>. Text reads as "<string>".``. Group n takes string n of the
   draw and scene n mod the training scenes; a lap of the scenes draws new seeds
   (``train_seed0 + 4 lap …``). A string is used once. With ``train_seeds`` a group has
-  that many seeds, its own (``train_seed0 + train_seeds n …``).
+  that many seeds, its own (``train_seed0 + train_seeds n …``). With ``[cells]``
+  (``file``, ``set``; it needs ``train_seeds = 1``) string n is rendered on cell n mod
+  the cells of that list, a cell a (training scene, seed) of
+  ``probes/layout_screen.py``'s ``cells.json``.
 - The page's box is picked by its sequence score to the string (``gd.pick``). The tuned
   reader's target is the string with the line breaks of the page's own read of that box
   (:func:`score`): the read is aligned to the string, and a break the read holds after
@@ -34,11 +37,16 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   the row takes that one. The box, the row's score and the detector's term are as
   without it. With ``skip_hit`` a position the page's aligned read hits has no window
   and no backward; a render that leaves a row none is in the row's score and not in
-  its ``accum``, so a row steps on ``accum`` renders that backed it.
+  its ``accum``, so a row steps on ``accum`` renders that backed it. A glyph named in
+  ``hayai_only`` takes hayai's cross-entropy on its window at weight 1 and none of the
+  tuned reader's (a row whose glyph the tuned reader reads as a same-shape glyph of
+  another script: ニ as 二); it needs ``window_rows = "each"`` and ``hayai_weight``.
 - A row's score for the guards (``near_score``, ``taper``, ``[back]``, as in G1): over
   the step's renders, the positions of the row's glyph that the aligned read hits, a
   look-alike (``g1.shape``) counting ``near_score``, over the positions asked, times
-  ``accum``. A small kana is its own glyph.
+  ``accum``. A small kana is its own glyph. A read of a same-shape glyph of another
+  script counts as the kana (:data:`LOOK`: 二 as ニ, 3 as ろ, 그 as ユ …), in the score
+  and in the read's counts by glyph key.
 
 Trained rows: the kana of the config's ``hira`` and ``kata``, and the marks that have a
 row (``ー`` with ``―``, ``。``, ``、``, ``~``, a dot run, ``♥``, ``「``, ``」``). ``!`` and
@@ -75,6 +83,10 @@ The run's settings, question and gate are its config's header. Writes
 
 ``--read_end`` trains nothing: it reads the run's ``rows.pt`` as the save after its last
 group, beside the reads ``records.json`` already holds.
+
+With ``[reread]`` (``run``, ``saves``) the config trains nothing: it reads its start rows
+and then each named save of that run (``rows_<save>.pt``) on its own pages, as arms of
+those names (a finished run's rows under another reader or key).
 """
 
 from __future__ import annotations
@@ -103,6 +115,22 @@ DOT_RUN = re.compile(r"[.．・…‥]{2,}|…")
 BINS = ((2, 4), (5, 8), (9, 12))
 MARKS = ("ー", "。", "、", "~", "…", "♥", "「", "」")  # the marks with a row
 FOLD = {"♥": "♡", "❤": "♡", "〜": "~", "―": "ー", "—": "ー", "─": "ー"}
+# a glyph of another script drawn as a kana is: a read of it is that kana. The strings
+# hold kana and marks only, so the fold acts on the read's side. ``그`` is ユ (a ュ read
+# as ``그`` stays a miss); ー / 一 is not folded (issues.md).
+LOOK = {
+    "二": "ニ",
+    "三": "ミ",
+    "口": "ロ",
+    "工": "エ",
+    "力": "カ",
+    "夕": "タ",
+    "卜": "ト",
+    "八": "ハ",
+    "3": "ろ",
+    "그": "ユ",
+    "ᄏ": "ヲ",  # ㅋ after NFKC
+}
 
 
 def units(s: str) -> list:
@@ -116,12 +144,14 @@ def units(s: str) -> list:
 
 def key(u: str) -> str:
     """A glyph as it is compared: a dot run ``…``, either heart ``♡``, the wave ``~``,
-    a long dash as ``ー`` (the row it is drawn from), else NFKC."""
+    a long dash as ``ー`` (the row it is drawn from), a same-shape glyph of another
+    script as its kana (:data:`LOOK`), else NFKC."""
     if DOT_RUN.fullmatch(u):
         return "…"
     k = unicodedata.normalize("NFKC", u)
     k = k if len(k) == 1 else u
-    return FOLD.get(k, k)
+    k = FOLD.get(k, k)
+    return LOOK.get(k, k)
 
 
 def keys(text: str) -> list:
@@ -244,7 +274,20 @@ def row_map(pol, scene: str, kana: list) -> tuple:
     return at, name
 
 
-def train(pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save) -> dict:
+def cell_list(cfg: dict) -> list | None:
+    """The ``[cells]`` list as ``[(scene, seed)]``, or ``None`` without the table."""
+    spec = cfg.get("cells")
+    if not spec:
+        return None
+    assert int(cfg.get("train_seeds") or 4) == 1, "[cells]: a seed a string"
+    cells = json.loads((T.REPO / spec["file"]).read_text("utf-8"))[spec["set"]]
+    assert {c[0] for c in cells} <= set(cfg["train_scenes"]), "a cell off the scenes"
+    return [(int(c[0]), int(c[1])) for c in cells]
+
+
+def train(
+    pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save, cells=None
+) -> dict:
     """``on_save(groups, rows)`` runs after each group count in ``cfg["save_groups"]``
     and after the last string when the count ends at another number (a string whose
     rows are all at ``max_steps`` is passed over and is no group),
@@ -260,6 +303,8 @@ def train(pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save) -> dic
     each = win and cfg["window_rows"] == "each"
     assert not win or cfg["window_rows"] in ("sum", "each"), cfg["window_rows"]
     skip_hit = bool(cfg.get("skip_hit"))
+    hy_only = {key(c) for c in cfg.get("hayai_only", "")}
+    assert not hy_only or (each and hy is not None), "hayai_only: window, each, hayai"
     assert win or not skip_hit, "skip_hit is the window loss's"
     n_seeds = int(cfg.get("train_seeds") or 4)
     rec = loc.Recorder(pol.anima) if win else None
@@ -376,6 +421,8 @@ def train(pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save) -> dic
         si = scenes[n % len(scenes)]
         first = n_seeds * n if "train_seeds" in cfg else 4 * (n // len(scenes))
         seeds = [cfg["train_seed0"] + first + k for k in range(n_seeds)]
+        if cells:
+            si, seeds = cells[n % len(cells)][0], [cells[n % len(cells)][1]]
         caption = G.framed(sc[si][cfg["frame"]], s)
         au = units(s)
         ak = [key(u) for u in au]
@@ -426,7 +473,8 @@ def train(pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save) -> dic
                 rb = [int(v) for v in r["box"]]
                 side = loc.glyph_side(rb, len(au), cfg["window"])
                 cs = loc.centres(m, rb, H // loc.TOK_PX, W // loc.TOK_PX)["raw"]
-                g_by, loss, aux, n_win = {}, 0.0, 0.0, 0
+                g_by, loss, aux, n_win, n_tuned = {}, 0.0, 0.0, 0, 0
+                hy_w = cfg["hayai_weight"]
                 for c, p in zip(cs, upos):
                     i = at[ak[p]]
                     if i not in live or (skip_hit and hit[p]):
@@ -436,21 +484,26 @@ def train(pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save) -> dic
                     w01 = (gd.ste_clamp(leaf_w, -1.0, 1.0) + 1) / 2
                     wbox = loc.window(c, side, W, H)
                     u, tk, htk = au[p], [], []
-                    rdr.ce([w01[0]], bgrs, [wbox], [u], tokens=tk)
-                    seen = own_ce(tk[0], [(0, len(u))], [0])
-                    if seen is None:  # the tokens' spans unknown: the glyph and EOS
-                        seen = tk[0][0].mean()
-                    loss += float(seen.detach())
+                    seen = None
+                    if ak[p] not in hy_only:
+                        rdr.ce([w01[0]], bgrs, [wbox], [u], tokens=tk)
+                        seen = own_ce(tk[0], [(0, len(u))], [0])
+                        if seen is None:  # the tokens' spans unknown: glyph and EOS
+                            seen = tk[0][0].mean()
+                        loss += float(seen.detach())
+                        n_tuned += 1
                     if hy is not None:
                         hy.ce([w01[0]], [wbox], [u], tokens=htk)
                         more = own_ce(htk[0], [(0, len(u))], [0])
                         aux += float(more.detach())
-                        seen = seen + cfg["hayai_weight"] * more
+                        # a hayai-only row: hayai's term in the tuned reader's place
+                        seen = more if seen is None else seen + hy_w * more
                     g = torch.autograd.grad(seen, leaf_w)[0]
                     g_by[i] = g_by[i] + g if i in g_by else g
                     n_win += 1
                     del seen, tk, htk, w01, leaf_w
-                loss = loss / n_win if n_win else None  # None: every position hit
+                # None: every position hit, or every window a hayai-only row's
+                loss = loss / n_tuned if n_tuned else None
                 aux = aux / n_win if n_win and hy is not None else None
                 if each:
                     cots = [([i], g) for i, g in g_by.items()]
@@ -692,15 +745,22 @@ def main() -> None:
     ]
     out = g1.ROOT / name
     out.mkdir(parents=True, exist_ok=True)
+    rr = cfg.get("reread")
+    assert not (rr and a.read_end), "[reread] reads its own arms"
     if not a.read_end:
         for f in ("log.jsonl", "groups.jsonl"):
             (out / f).unlink(missing_ok=True)
 
     pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
+    cells = cell_list(cfg)
+    if cells and a.smoke:
+        cells = [c for c in cells if c[0] in tr]
     pol.encode(
         [
-            G.framed(sc[tr[n % len(tr)]][frame], s)
-            for n, s in enumerate([] if a.read_end else strings)
+            G.framed(
+                sc[cells[n % len(cells)][0] if cells else tr[n % len(tr)]][frame], s
+            )
+            for n, s in enumerate([] if a.read_end or rr else strings)
         ]
         + [
             G.framed(sc[i][frame], k)
@@ -779,6 +839,19 @@ def main() -> None:
             (out / f"rows_{end}.pt").write_bytes((out / "rows.pt").read_bytes())
         read_arm(end, sv["raw"].to(start))
         info = {"groups": n_end, "steps": sv["steps"], "rows": str(out / "rows.pt")}
+    elif rr:  # another run's saves on this config's pages, no training
+        import torch
+
+        read_arm("start", start)
+        for save in rr["saves"]:
+            sv = torch.load(
+                g1.ROOT / rr["run"] / f"rows_{save}.pt",
+                map_location="cpu",
+                weights_only=False,
+            )
+            assert sv["rows"] == {row_name[i]: i for i in row_name}, "other rows"
+            read_arm(save, sv["raw"].to(start))
+        info = {"reread": rr}
     else:
         read_arm("start", start)
         pol.raw.data.copy_(start)
@@ -794,6 +867,7 @@ def main() -> None:
             at,
             row_name,
             lambda n, rows: read_arm(f"g{n:04d}", rows),
+            cells,
         )["info"]
         print(f"train: {info}", flush=True)
     last = list(tables)[-1]
