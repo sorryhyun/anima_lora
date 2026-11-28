@@ -277,21 +277,34 @@ def waiting_break(x: dict, proposals: dict[str, dict]) -> str | None:
 
 
 def filled_breaks() -> dict[str, str]:
-    """``assets/m109_breaks.tsv`` (source, id, main): mains with the line breaks agents
-    read off the crop, keyed ``<source>:<id>``; the characters are the proposal's."""
-    path = ASSETS / "m109_breaks.tsv"
-    if not path.exists():
-        return {}
-    t = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, quoting=3)
-    return {f"{r.source}:{r.id}": r.main.replace("\\n", "\n") for r in t.itertuples()}
+    """Mains with line breaks no review placed, keyed ``<source>:<id>`` (source, id, main;
+    the characters are the proposal's): ``assets/m109_breaks_reader.tsv``, the reader's
+    breaks on the mains that waited on a proposal (``linebreak_read.py fill --apply``),
+    under ``assets/m109_breaks.tsv``, the breaks agents read off the crop."""
+    out = {}
+    for name in ("m109_breaks_reader.tsv", "m109_breaks.tsv"):
+        path = ASSETS / name
+        if not path.exists():
+            continue
+        t = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, quoting=3)
+        out.update(
+            {f"{r.source}:{r.id}": r.main.replace("\\n", "\n") for r in t.itertuples()}
+        )
+    return out
+
+
+def break_filled(x: dict, filled: dict[str, str]) -> bool:
+    """``x`` has :func:`filled_breaks` on the characters it holds now (a one-line fill
+    included: the crop prints one line)."""
+    t = filled.get(f"{x['source']}:{x['id']}")
+    return bool(t) and "".join(t.split()) == "".join(x["main"].split())
 
 
 def with_breaks(x: dict, filled: dict[str, str]) -> str:
     """A ``m109_mainsub.py`` row's main with its :func:`filled_breaks`; as proposed when
     it has none or the proposal's characters have changed since."""
-    t = filled.get(f"{x['source']}:{x['id']}")
-    if t and "".join(t.split()) == "".join(x["main"].split()):
-        return t
+    if break_filled(x, filled):
+        return filled[f"{x['source']}:{x['id']}"]
     return x["main"]
 
 
@@ -341,9 +354,10 @@ def load_mainsub(
       reads, the agents' fixes, other annotated items), a row reviewed on the page
       (``assets/m109_mainsub.tsv``) as reviewed, a dropped one out. An unreviewed ``trim``
       row (its main a box only partly inside) is out, and so is an unreviewed empty main
-      (such crops show text: a box cut under half, a sign). An unreviewed main with line
-      breaks waiting (:func:`waiting_break`) is out of ``OCR:`` in train, not of ``OCR2:``. An unreviewed main
-      takes its breaks from ``assets/m109_breaks.tsv`` (:func:`with_breaks`). An unreviewed
+      (such crops show text: a box cut under half, a sign). An unreviewed main
+      takes its breaks from :func:`filled_breaks` (:func:`with_breaks`). An unreviewed main
+      with line breaks waiting (:func:`waiting_break`) and none filled is out of ``OCR:`` in
+      train, not of ``OCR2:``. An unreviewed
       main in ``assets/m109_break_held.tsv`` (line breaks no one settled: the agents' held
       rows, and mains joining two ``<text>`` boxes on one line) is out of train ``OCR:`` the
       same way. Of the unreviewed train subs headed by a ruby read no agent fixed
@@ -448,7 +462,11 @@ def load_mainsub(
             h=h,
             path=x["path"],
         )
-        if v is None and waiting_break(x, proposals):
+        if (
+            v is None
+            and waiting_break(x, proposals)
+            and not break_filled(x, filled)
+        ):
             n_wait += 1
         elif v is None and split == "train" and f"{x['source']}:{x['id']}" in held:
             n_held += 1

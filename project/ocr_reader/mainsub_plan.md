@@ -16,12 +16,12 @@ leaves this file; the facts behind each item and the reports are in `_archive/oc
 - The line-break pass on val outside the speech manifest: proposed, not decided.
 - Labels holding text outside a `part` crop (ガ / カ, 下だ！！).
 
-## Waiting on a run
+## Next version
 
-No run yet on the current labels and targets: `TARGET_NORM = 13` (drawn-out lines `ー` / `~`,
-`core/textnorm.py` fold 7), the `subq1127` / `subr1127` sub fixes, and `assets/anima_mainsub.tsv`
-in `load_mainsub`. The local HF build of `load_mainsub` predates them. `anime_tools`'
-`ocr.reader.fold_drawn_lines` (norm 13) sits uncommitted in the sibling checkout, pin unchanged.
+- `mainsub_1127_2337` goes to the Hub as `v8_preview/` (the user, 2026-11-28; report
+  `_archive/ocr_reader/mainsub/reports/mainsub_1127_2337.md`). v8 itself centres on the `OCR2:` sub
+  reads (the user, 2026-11-28). `anime_tools` v0.17.0 reads with `v8_preview` by default (v7 opt-in);
+  the trainer pin is on it.
 
 ## Work not done
 
@@ -31,8 +31,13 @@ in `load_mainsub`. The local HF build of `load_mainsub` predates them. `anime_to
   2,900). `BEMADER_P_047_27` and `ToutaMairimasu_037_11` (furigana untyped) wait for the user.
 - Manga109 test SFX rows v7 misses that `sfxpc_1121_0117` reads (156 against 108), and the 11
   non-empty `OCR2:` answers on the 292 crops. Not read.
-- Mains out of train `OCR:` until reviewed: 8,412 waiting on a line-break proposal, 162 in
-  `assets/m109_break_held.tsv`; 6,833 `mainsub_det` rows left on the `linebreak suspicious` sort.
+- Mains out of train `OCR:` until reviewed: 1,082 waiting on a line-break proposal (the rows
+  `linebreak_read.py` did not pass: readers split 516, a mark column in doubt 502, fewer lines
+  than ink columns 28, a far read 36), all on the `linebreak suspicious` sort; 162 in
+  `assets/m109_break_held.tsv`.
+- `output/ocr/linebreak/reviewed_break_fixes.tsv` (local): 23 reviewed mains whose breaks both
+  readers contradict and Claude read as the readers', in `apply_review.py`'s form. Waits for the
+  user.
 - `reader_split_mainsub.tsv` is not read by training.
 - Label fixes not made: 19 mains of 9–14 characters missing a printed mark
   (`output/ocr/linebreak/agent/speech9/missing_marks.tsv`); the main-in-sub repeat check does not

@@ -34,16 +34,18 @@ hold now: main only, sub only, both, or partly visible text.
 ``apply_review.py`` writes these rows to ``assets/m109_mainsub.tsv``.
 
 Line breaks that missed ``linebreak_auto.py apply``'s gate are not a source of their own:
-a ``mainsub_*`` row whose main is one such ``<text>`` box holds the
-proposed breaks in its main box (the meta line: the label, the column reads), and the
-``linebreak suspicious`` sort lists those rows, largest read distance first. Its ``ok``
+a ``mainsub_*`` row whose main is one such ``<text>`` box, with no breaks filled
+(``crop_dataset.filled_breaks``), holds the proposed breaks in its main box: a reader's
+read of the whole crop (``linebreak_read.py fill``; the meta line: its state, the label,
+the reads, the ink cut). The ``linebreak suspicious`` sort lists those rows, most doubtful
+first (``linebreak_proposals``). Its ``ok``
 goes to ``m109_mainsub.tsv`` (the det crop's main), not the speech manifest.
 ``odd_dots`` and ``dots_suspicious`` are not listed; ``apply_review.py`` still takes their
 rows.
 
 hito rows also show the twin crop (the other edition's lettering of the same region) with
 its v4 read, and the read's mean token logprob (``prelabel_v4lp.jsonl``); they sort lowest
-logprob first by default.
+logprob first by default (the ``--flags`` reader's, where the row has one, else v4's).
 
 ``--hayai`` (``hayai_read.py``'s reads of every detector box, hayai-ocr v2.7 Supernova): a
 ``mainsub_*`` row shows the read under its meta line, and the ``hayai disagrees`` sort lists
@@ -70,25 +72,34 @@ listed; the page filters on the longest spaceless Hangul run (the gelnote
 teacher's dropped spacing passes the whitespace-blind agreement, ``pseudo_label.py``) and
 sorts by it, by "no line break, longest first", or by ``suspicion`` (``suspicion``: the
 label's line count against the crop's shape, kana / hanja, long spaceless runs). With
-``--flags`` (``ko_read.py`` → ``ko_label_fix.py``) every kozh and hito row also shows a
-reader's read and confidence, and the "disagrees" sort lists the rows whose label the read
-does not match (whitespace-blind), lowest confidence first. Re-read with each new run so
-that sort follows the latest reader. The ``…`` sort lists the rows whose box holds Hangul
-and ``…`` (as edited, so a row respelled to ``...`` leaves it), most ``…`` first.
+``--flags`` (``ko_read.py``; several files, one reader) every kozh and hito row, and every
+``mainsub_det`` row the files hold (``ko_read.py --sources mainsub_det``), also shows a
+reader's read and confidence (the mean probability of its tokens). The ``lowest logprob``
+sort orders a row by the log of that confidence where it has a read, else by v4's logprob
+(hito); a row whose read matches its box as it stands (whitespace-blind) comes after every
+row whose read does not: both under the training target (``normalize_target``: curly quotes,
+NFKC, dashes …; ``♥`` / ``♡`` and ``..`` / ``…`` stay apart), whitespace deleted, built with the
+page (``mark_read_match``); a box edited on the page compares by NFKC alone. Where they differ,
+the read line marks the read's own characters (highlight) and the box text it lacks (red
+strike), aligned whitespace-blind with NFKC and curly quotes folded; it follows the box as
+edited. The ``sure but disagrees`` sort lists only the rows whose read does
+not match the box, highest confidence first (a sure read against the label: a likely label
+error). Re-read with each new
+run so that sort follows the latest reader.
 
 ``doujin_sfx``: the doujin gate's SFX rows (``assets/sfx_labels_sincos_597.tsv``,
 ``kind_hand == sfx``, ``unchecked`` included) on the frozen 12 % crops
 (``eval_data/sincos``); the meta line shows the row's label status, its pre-label
 (``text_rec``) and note. ``--doujin_reads`` (``eval_sfx.py``'s
 ``output/ocr/eval/sfx_<name>.jsonl``) adds that reader's read; its "confidence" is
-``eval_sfx``'s sim to the label, and "disagrees" leaves out the rows ``eval_sfx`` scores
-exact (its heart / shape folds). ``apply_review.py`` writes these rows back to the TSV.
+``eval_sfx``'s sim to the label, which the ``lowest logprob`` sort orders by (the rows
+``eval_sfx`` scores exact, its heart / shape folds, last). ``apply_review.py`` writes these rows back to the TSV.
 
 ``k3_ko`` / ``k3_zh``: the KO / ZH gate (``assets/k3_gelnote.tsv``, ``skip`` rows included)
 on its frozen crops (``eval_data/k3_gelnote``); the meta line shows the row's status, its
 ``zh_script``, the label note and the gelbooru translation. ``--k3_reads`` (``eval_k3.py``'s
-``output/ocr/eval/k3_<name>.jsonl``) adds that reader's read, its sim as confidence;
-"disagrees" leaves out the rows ``eval_k3`` scores exact. ``apply_review.py`` writes these
+``output/ocr/eval/k3_<name>.jsonl``) adds that reader's read, its sim as confidence
+(the ``lowest logprob`` sort's key, as for ``doujin_sfx``). ``apply_review.py`` writes these
 rows back to the TSV (``ok`` / edit → ``checked``, drop → ``skip``), line breaks kept.
 
 ``anima_lowconf`` (``--anima_lowconf``, ``anima_lowconf.py``'s ``rows.jsonl``): the v7 reads
@@ -96,8 +107,8 @@ of the Anima training set at or under its score cut, the main box holding the re
 pass, the meta line the read's score and det. With ``--anima_agents`` (``label_agent.md``'s
 ``*/out.tsv``, three agents per batch) the main box holds the agents' majority read where two
 agree, the meta line every agent's read and confidence, and the ``agents unsure`` sort lists the
-rows the agents were not unanimous and sure on, Hangul first. The ``v7 score`` sort lists them
-lowest score first. ``apply_review.py`` writes them to ``assets/anima_mainsub.tsv`` (the
+rows the agents were not unanimous and sure on, Hangul first. The ``lowest logprob`` sort (their
+default) orders them by the log of the v7 score. ``apply_review.py`` writes them to ``assets/anima_mainsub.tsv`` (the
 ``m109_mainsub.tsv`` columns); a row applied there starts reviewed.
 
 ``reader_split`` (``--reader_split``, cjk_rl's ``split_1126_0910``): kana render crops one
@@ -124,6 +135,8 @@ import pandas as pd
 from project.ocr_reader.core import manga109 as m109
 from project.ocr_reader.core.crop_dataset import (
     MAX_TARGET_CHARS,
+    LINEBREAK_JSONL,
+    break_filled,
     break_proposals,
     filled_breaks,
     normalize_target,
@@ -192,6 +205,8 @@ main { padding:12px 16px 80px; max-width:1200px; margin:0 auto; }
 .meta a { color:var(--mute); }
 .orig { font-size:14px; margin:2px 0 6px; white-space:pre-wrap; }
 .orig mark { background:var(--hl); color:inherit; border-radius:2px; }
+.rdl mark { background:var(--hl); color:var(--ink); border-radius:2px; }
+.rdl del { color:var(--drop); }
 textarea { width:100%; font:inherit; font-size:17px; padding:6px 8px; border:1px solid var(--line);
            border-radius:4px; background:var(--card); color:var(--ink); resize:vertical; }
 .btns { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
@@ -209,18 +224,16 @@ header .pager { margin:0; }
   <label>source <select id="src"></select></label>
   <label>min run <input id="minrun" type="number" min="0" max="20"></label>
   <label>sort <select id="sort"><option value="sus">suspicion</option>
-    <option value="lp">lowest logprob first (hito)</option>
+    <option value="lp">lowest logprob first (__READER__ read, else v4)</option>
+    <option value="hd">__READER__ sure but disagrees: read ≠ box, highest logprob first</option>
     <option value="nolf">no line break, longest first</option>
-    <option value="dis">__READER__ disagrees, lowest confidence first</option>
     <option value="run">longest run first</option>
-    <option value="ell">한글 + …: most … first</option>
-    <option value="lb">linebreak suspicious: proposed breaks, largest read distance first (mainsub)</option>
+    <option value="lb">linebreak suspicious: proposed breaks, most doubtful first (mainsub)</option>
     <option value="furi">furigana: rows with a ruby proposal (mainsub)</option>
     <option value="furisus">furigana suspicious: most doubtful ruby first (mainsub)</option>
     <option value="hy">hayai disagrees with the main, largest distance first</option>
     <option value="hyn">hayai near miss: disagrees, smallest distance first</option>
     <option value="hyl">hayai: likely label errors first (added mark / reordered / missing text), then near misses</option>
-    <option value="sc">v7 score, lowest first (anima_lowconf)</option>
     <option value="ag">agents unsure: Hangul first, then most disagreement (anima_lowconf)</option>
     <option value="ks">hayai only first, by asked glyph, surest read first (reader_split)</option>
     <option value="id">id</option><option value="todo">unreviewed first</option></select></label>
@@ -239,7 +252,7 @@ const DATA = __DATA__;
 const MIN_DEFAULT = __MINRUN__;
 const SORT_DEFAULT = {"gelnote_ko": "nolf", "swaprelax_v5": "sus", "hito_v4_ja": "lp", "hito_v4_ko": "lp",
                       "doujin_sfx": "__DOUJIN_SORT__", "k3_ko": "__K3_SORT__", "k3_zh": "__K3_SORT__",
-                      "mainsub_det": "sus", "mainsub_speech": "sus", "anima_lowconf": "sc",
+                      "mainsub_det": "sus", "mainsub_speech": "sus", "anima_lowconf": "lp",
                       "reader_split": "ks"};
 // mainsub rows carry paths relative to the Manga109 folder
 const M109 = __M109__;
@@ -357,21 +370,68 @@ function boxNow(key, x) {
   const v = store[key];
   return v && v.status === "drop" ? "" : (v && v.text != null ? v.text : x.text);
 }
+// NFKC as training_target applies it (fullwidth ！～ → ASCII; … kept, not "..."), no whitespace
+const bare = t => t.replace(/…/g, "\u0001").normalize("NFKC").replace(/\u0001/g, "…").replace(/\s/g, "");
+// whether the row's read matches its box as it stands: the training target's match (rm,
+// built with the page) while the box is unedited, else whitespace-blind NFKC
+function readMatches(x, s, box) {
+  if (x.agree) return true;
+  box = box ?? boxNow(s + ":" + x.id, x);
+  return box === x.text ? !!x.rm : bare(x.rd) === bare(box);
+}
+// one character as the diff compares it: NFKC (… kept) and curly quotes → straight
+const foldCh = c => c === "…" ? c : c.normalize("NFKC").replace(/[“”„‟″]/g, '"').replace(/[‘’‚‛′]/g, "'");
+// the read with its differences from the box marked (whitespace-blind LCS): <mark> = only in
+// the read, <del> = box text the read lacks, at its place in the read; line breaks as ⏎
+function readDiff(rd, box) {
+  const a = [...rd], b = [...box].filter(c => !/\s/.test(c)).map(foldCh);
+  const ai = a.map((c, i) => [c, i]).filter(([c]) => !/\s/.test(c));
+  const n = ai.length, m = b.length;
+  const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = foldCh(ai[i][0]) === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const tag = new Array(a.length).fill(""), miss = new Array(a.length + 1).fill("");
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    const at = i < n ? ai[i][1] : a.length;
+    if (i < n && j < m && foldCh(ai[i][0]) === b[j]) { i++; j++; }
+    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { miss[at] += b[j]; j++; }
+    else { tag[ai[i][1]] = "x"; i++; }
+  }
+  let out = "";
+  const show = c => c === "\n" ? " ⏎ " : esc(c);
+  for (let k = 0; k <= a.length; k++) {
+    if (miss[k]) out += `<del>${esc(miss[k])}</del>`;
+    if (k < a.length) out += tag[k] ? `<mark>${show(a[k])}</mark>` : show(a[k]);
+  }
+  return out;
+}
+function readLine(x, s, box) {
+  if (!x.rd) return "—";
+  return readMatches(x, s, box) ? esc(x.rd).replace(/\n/g, " ⏎ ") : readDiff(x.rd, box);
+}
+// the lowest logprob sort's key: the read's confidence as a log, else v4's logprob; a read
+// matching the box goes behind every mismatch
+function lpKey(x, s) {
+  if (x.agree) return 1e8;  // eval_sfx / eval_k3 score the read exact
+  if (x.rd != null) {
+    const lc = Math.log(Math.max(x.conf, 1e-9));
+    return readMatches(x, s) ? 1e6 + lc : lc;
+  }
+  if (x.sc != null) return Math.log(Math.max(x.sc, 1e-9));  // anima_lowconf: the v7 score
+  return x.lp ?? 1e9;
+}
 function rows() {
   if (order) return order;
   const s = srcSel.value, n = +minIn.value || 0;
   let r = listed(s).filter(x => x.run >= n);
   const k = sortSel.value;
-  if (k === "lp") r = r.slice().sort((a, b) => (a.lp ?? 0) - (b.lp ?? 0) || a.id.localeCompare(b.id));
+  if (k === "lp") r = r.map(x => [x, lpKey(x, s)]).sort(([a, m], [b, n]) => m - n || a.id.localeCompare(b.id)).map(([x]) => x);
+  else if (k === "hd") r = r.filter(x => x.rd && !readMatches(x, s))
+    .sort((a, b) => b.conf - a.conf || a.id.localeCompare(b.id));
   else if (k === "sus") r = r.slice().sort((a, b) => b.sus - a.sus || a.id.localeCompare(b.id));
-  else if (k === "dis") r = r.filter(x => x.rd != null && !x.agree && x.rd.replace(/\s/g, "") !== x.text.replace(/\s/g, ""))
-                             .sort((a, b) => a.conf - b.conf);
   else if (k === "nolf") r = r.slice().sort((a, b) => (a.lf - b.lf) || (b.len - a.len));
   else if (k === "run") r = r.slice().sort((a, b) => b.run - a.run || a.id.localeCompare(b.id));
-  else if (k === "ell") r = r.map(x => [x, boxNow(s + ":" + x.id, x)])
-    .filter(([, t]) => /[가-힣]/.test(t) && t.includes("…"))
-    .map(([x, t]) => [x, t.split("…").length - 1])
-    .sort(([a, m], [b, n]) => n - m || a.id.localeCompare(b.id)).map(([x]) => x);
   else if (k === "lb") r = r.filter(x => x.lbs != null).sort((a, b) => b.lbs - a.lbs || a.id.localeCompare(b.id));
   else if (k === "furi") r = r.filter(x => x.rb).sort((a, b) => a.id.localeCompare(b.id));
   else if (k === "furisus") r = r.filter(x => x.rb).sort((a, b) => b.rsus - a.rsus || a.id.localeCompare(b.id));
@@ -383,7 +443,6 @@ function rows() {
     || b.unc - a.unc || (a.sc ?? 1) - (b.sc ?? 1) || a.id.localeCompare(b.id));
   else if (k === "ks") r = r.filter(x => x.ks).sort((a, b) => a.ks[0] - b.ks[0]
     || a.ks[1].localeCompare(b.ks[1]) || a.ks[2] - b.ks[2] || a.id.localeCompare(b.id));
-  else if (k === "sc") r = r.slice().sort((a, b) => (a.sc ?? 1) - (b.sc ?? 1) || a.id.localeCompare(b.id));
   else if (k === "id") r = r.slice().sort((a, b) => a.id.localeCompare(b.id));
   else r = r.slice().sort((a, b) => !!store[s + ":" + a.id] - !!store[s + ":" + b.id]);
   // has: what the row's boxes hold now (a drop holds nothing)
@@ -425,7 +484,7 @@ function render() {
         ${x.page ? `· <a href="${url(x.page)}" target="_blank">page</a>` : ""} box ${x.box.join(",")}</div>
       <div class="orig">${marked(x.text, +minIn.value || 0)}</div>
       ${x.note ? `<div class="meta">${esc(x.note)}</div>` : ""}
-      ${x.rd != null ? `<div class="meta">__READER__${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: ${esc(x.rd || "—").replace(/\n/g, " ⏎ ")}${x.edge ? " · edge " + esc(x.edge) : ""}</div>` : ""}
+      ${x.rd != null ? `<div class="meta">__READER__${x.rsfx ? " SFX:" : ""} (${x.conf.toFixed(2)})${x.rwhy ? " [" + x.rwhy + "]" : ""}: <span class="rdl">${readLine(x, s, boxNow(key, x))}</span>${x.edge ? " · edge " + esc(x.edge) : ""}</div>` : ""}
       ${x.hy != null ? `<div class="meta">hayai v2.7${x.hyd ? ` (${x.hyd.toFixed(2)}${x.hyx ? ", script slip" : ""})` : ""}: ${esc(x.hy || "—")}</div>` : ""}
       ${x.twin_img ? `<div class="twin"><img loading="lazy" src="${x.twin_img}"><div class="meta">twin (${esc(x.twin_lang)}) v4: ${esc(x.twin || "—").replace(/\n/g, " ⏎ ")}</div></div>` : ""}
       ${x.ms ? `<div class="meta">main (OCR:) · the largest text</div>` : ""}
@@ -457,8 +516,10 @@ function render() {
         + (subOf(key, x) ? " hassub" : "");
       okb.classList.toggle("on", !!w && w.status === "ok"); okb.classList.toggle("ok", true);
       drb.classList.toggle("on", !!w && w.status === "drop"); drb.classList.toggle("drop", true); statsSoon(); };
+    const rdl = d.querySelector(".rdl");
     ta.oninput = () => { store[key] = ta.value === x.text ? {status: "ok", text: null}
-                                     : {status: "edit", text: ta.value}; save(); paint(); };
+                                     : {status: "edit", text: ta.value}; save(); paint();
+      if (rdl) rdl.innerHTML = readLine(x, s, ta.value); };
     // ok = this row is reviewed with what the box holds now (edited or not)
     okb.onclick = () => { store[key] = ta.value === x.text ? {status: "ok", text: null}
                                      : {status: "edit", text: ta.value}; save(); paint(); };
@@ -584,6 +645,19 @@ def suspicion(t: str, w: int, h: int, lang: str = "ko") -> tuple[float, str]:
     return round(s, 2), " · ".join(why)
 
 
+def mark_read_match(data: dict[str, list[dict]]) -> None:
+    """``rm`` = 1 on a row whose read equals its box under the training target
+    (``normalize_target`` on both, whitespace deleted): the match the ``lowest logprob`` and
+    ``sure but disagrees`` sorts use while the box is unedited."""
+    for rows in data.values():
+        for x in rows:
+            if x.get("rd"):
+                same = "".join(normalize_target(x["rd"]).split()) == "".join(
+                    normalize_target(x["text"]).split()
+                )
+                x["rm"] = int(same)
+
+
 def read_fields(f) -> dict:
     """The flags row's read, confidence and edge text (``rd = None``: no read), whether
     the read came from the ``SFX:`` pass (``rsfx``; the page pre-checks the row's SFX box)
@@ -592,7 +666,8 @@ def read_fields(f) -> dict:
         return dict(rd=None, conf=0.0, edge="", rsfx=False, rwhy="")
     return dict(
         rd=f.read,
-        conf=round(float(f.conf), 3) if f.conf == f.conf else 0.0,
+        # 6 places: most reads sit above 0.999, where 3 places tie them all at 1.0
+        conf=round(float(f.conf), 6) if f.conf == f.conf else 0.0,
         edge=f.edge if f.edge else "",
         rsfx=getattr(f, "task", "") == "SFX:",
         rwhy=getattr(f, "why", "") or "",
@@ -747,22 +822,48 @@ def furigana_rows(
     return {"furigana": rows}
 
 
+LB_RANK = {"split": 4.0, "marks": 3.0, "segs": 2.0, "far": 2.0, "pass": 0.0}
+
+
 def linebreak_proposals(d: Path) -> dict[str, dict]:
-    """``crop_dataset.break_proposals`` as the page shows them: the proposed breaks
-    (``round_dots`` ∘ ``ellipsis_fold``), the label now, the read distance (+100 when a
-    dot run stays odd) and a note with the column reads."""
+    """``crop_dataset.break_proposals`` as the page shows them (``round_dots`` ∘
+    ``ellipsis_fold``): the breaks a reader read off the whole crop where
+    ``linebreak_read.py fill`` has the row, else the ink-projection cut. ``lbs`` is the
+    doubt the ``linebreak suspicious`` sort orders by: the fill's state (readers split 4,
+    a mark column maybe joined 3, fewer lines than ink columns or a far read 2) plus the
+    read distance, +100 when a dot run stays odd; an ink-projection row is 5 plus its
+    distance."""
+    fill = {}
+    if (p := LINEBREAK_JSONL / "whole_fill.jsonl").exists():
+        fill = {r["key"]: r for r in map(json.loads, open(p, encoding="utf-8"))}
     out = {}
     for k, x in break_proposals(d).items():
-        text = round_dots(ellipsis_fold(x["out"]))
+        f = fill.get(k)
+        text = round_dots(ellipsis_fold(f["out"] if f else x["out"]))
         odd = odd_dots(text)
-        reads = " ⏎ ".join(x["lines"])
+        if f:
+            lbs = LB_RANK[f["state"]] + f["dist"]
+            note = (
+                f"line breaks read off the crop ({f['state']}"
+                + (f", dots {odd}" if odd else "")
+                + f", read distance {f['dist']:.2f}) · label: {x['cur']} · reads: "
+                + " | ".join(r.replace("\n", " ⏎ ") for r in f["reads"])
+                + " · ink cut: "
+                + x["out"].replace("\n", " ⏎ ")
+            )
+        else:
+            lbs = 5.0 + x["dist"]
+            note = (
+                f"line breaks proposed ({x['n_segs']} segments"
+                + (f", dots {odd}" if odd else "")
+                + f", read distance {x['dist']:.2f}) · label: {x['cur']} · column reads: "
+                + " ⏎ ".join(x["lines"])
+            )
         out[k] = dict(
             text=text,
             cur=x["cur"],
-            lbs=round(x["dist"] + (100.0 if odd else 0.0), 3),
-            note=f"line breaks proposed ({x['n_segs']} segments"
-            + (f", dots {odd}" if odd else "")
-            + f", read distance {x['dist']:.2f}) · label: {x['cur']} · column reads: {reads}",
+            lbs=round(lbs + (100.0 if odd else 0.0), 3),
+            note=note,
         )
     return out
 
@@ -823,7 +924,9 @@ def doujin_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 edge="",
                 rsfx=False,
                 rwhy="runaway" if x and x.get("runaway") else "",
-                agree=bool(x and x["exact"]),  # eval_sfx's exact (its folds): off "dis"
+                agree=bool(
+                    x and x["exact"]
+                ),  # eval_sfx's exact (its folds): lowest logprob last
                 gate="unchecked",  # the gate status a drop writes
                 flat=1,  # the TSV keeps a line break as a space
                 img=(DOUJIN_FROZEN / "crops" / f"{r.row}.png").as_uri(),
@@ -878,7 +981,7 @@ def k3_rows(reads_path: Path | None) -> dict[str, list[dict]]:
                 edge="",
                 rsfx=False,
                 rwhy="runaway" if x and x.get("runaway") else "",
-                agree=bool(x and x["exact"]),  # eval_k3's exact: off "dis"
+                agree=bool(x and x["exact"]),  # eval_k3's exact: lowest logprob last
                 gate="skip",
                 img=(K3_FROZEN / r.path).as_uri(),
                 page=page.as_uri() if page else "",
@@ -1167,6 +1270,7 @@ def mainsub_rows(
     ruby: list[dict] | None = None,
     hayai: dict[str, dict] | None = None,
     applied: dict | None = None,
+    flags: dict | None = None,
 ) -> dict[str, list[dict]]:
     """``m109_mainsub.py``'s crops, one source each, every row. A row in
     ``m109_mainsub.tsv`` (``applied["ms"]``) shows the applied main and sub, not the
@@ -1213,12 +1317,12 @@ def mainsub_rows(
             sub, extra = x["sub"], {"rb": 0, "rsus": 0.0}
             keys = [f"{x['book']}_{int(x['page']):03d}_{t}" for t in x.get("sp", [])]
             main = with_breaks(x, filled)
-            if main != x["main"]:
-                note = "line breaks filled by an agent (trained as shown) · " + note
+            if break_filled(x, filled):
+                note = "line breaks filled, no review (trained as shown) · " + note
             # the main is one <text> box whose automatic breaks missed the gate: the
             # box holds the proposal (ok takes it), the meta line the label and reads
             # (the loader keeps these mains out of training until reviewed)
-            if k := waiting_break(x, lb):
+            if not break_filled(x, filled) and (k := waiting_break(x, lb)):
                 lp = lb[k]
                 extra["raw"] = main  # what trains until the row is reviewed
                 main, extra["lbs"] = lp["text"], lp["lbs"]
@@ -1257,6 +1361,8 @@ def mainsub_rows(
                 extra["hyd"] = hayai_distance(hy["read"], extra.get("raw", main), sub)
                 if extra["hyd"]:
                     extra["hyk"] = hayai_kind(hy["read"], extra.get("raw", main), sub)
+            if (f := (flags or {}).get((src, x["id"]))) is not None:
+                extra.update(read_fields(f))
             rows.append(
                 dict(
                     id=x["id"],
@@ -1392,8 +1498,9 @@ def main():
     ap.add_argument(
         "--flags",
         type=Path,
-        help="ko_label_fix.py's <reads>_flags.parquet: a reader's read, confidence, edge "
-        "text per row (the reader's name from its `reader` column)",
+        nargs="+",
+        help="ko_read.py's reads (one or more files, one reader): a read, confidence and "
+        "edge text per row (the reader's name from its `reader` column)",
     )
     ap.add_argument(
         "--ref_n",
@@ -1486,8 +1593,8 @@ def main():
         pd.read_parquet(d / "manifest_pseudo_swaprelax_v5.parquet").set_index("id").path
     )
     flags, reader = {}, "reader"
-    if a.flags:
-        fl = pd.read_parquet(a.flags)
+    for p in a.flags or []:
+        fl = pd.read_parquet(p)
         # flags from before ko_read.py named the reader are v6's
         reader = str(fl.reader.iloc[0]) if "reader" in fl else "v6"
         for f in fl.itertuples():
@@ -1539,19 +1646,20 @@ def main():
     fur = furigana_rows(d, a.ruby, a.ruby_fix).get("furigana")
     hayai = hayai_reads(a.hayai)
     applied = applied_state()
-    data.update(mainsub_rows(d, a.mainsub, fur, hayai, applied))
+    data.update(mainsub_rows(d, a.mainsub, fur, hayai, applied, flags))
     data.update(anima_rows(a.anima_lowconf, applied, a.anima_agents))
     data.update(reader_split_rows(a.reader_split, applied, a.reader_split_min_conf))
     if a.ref_n:
         data.update(ref_rows(d, a.ref_n))
     mark_over_cap(data, applied)
+    mark_read_match(data)
     a.out.mkdir(parents=True, exist_ok=True)
     html = (
         PAGE.replace("__READER__", reader)
         .replace("__APPLIED__", json.dumps(applied, ensure_ascii=False))
         .replace("__M109__", json.dumps(d.parent.as_uri() + "/"))
-        .replace("__DOUJIN_SORT__", "dis" if a.doujin_reads else "sus")
-        .replace("__K3_SORT__", "dis" if a.k3_reads else "sus")
+        .replace("__DOUJIN_SORT__", "lp" if a.doujin_reads else "sus")
+        .replace("__K3_SORT__", "lp" if a.k3_reads else "sus")
         .replace("__DATA__", json.dumps(data, ensure_ascii=False))
         .replace("__MINRUN__", json.dumps({s: a.min_run for s in data}))
     )

@@ -82,7 +82,7 @@ still label the speech inside the detector crops.
 | agent `other` (text inside, not typed) | the same | out |
 | unreviewed `trim` | out | out |
 | unreviewed, main empty | out | out |
-| unreviewed, line breaks waiting on review or held (`m109_break_held.tsv`) (train) | out | as the rows below |
+| unreviewed, line breaks waiting on review (none filled) or held (`m109_break_held.tsv`) (train) | out | as the rows below |
 | unreviewed, partly visible text in the crop | the proposed main | out |
 | unreviewed, SFX only (train) | the proposed main | `""` |
 | unreviewed, other | the proposed main | the proposed sub, if not empty |
@@ -114,6 +114,14 @@ reviewed row (`assets/m109_mainsub.tsv`: source, id, status, main, sub) replaces
   columns and glyphs that show (`trim`).
 - An unreviewed main takes the line breaks agents read off its crop (`assets/m109_breaks.tsv`);
   its characters stay the proposal's.
+- A main that is one `<text>` box whose automatic breaks missed `linebreak_auto.py apply`'s gate
+  waits on a line-break proposal. `labeling/linebreak_read.py` reads its crop whole with two tuned
+  readers and carries the first one's lines onto the label; `fill --apply` writes the rows in
+  state `pass` (the readers agree, no mark column the ink projection saw is missing, at least as
+  many lines as ink columns, both reads within 0.3 of the label) to
+  `assets/m109_breaks_reader.tsv`, and those mains train with these breaks. The others stay
+  waiting, on the page's `linebreak suspicious` sort. Deleting the file puts every filled main
+  back to waiting.
 - The annotations do not cover unannotated text (signs, titles, asides outside a box) or smaller
   lettering inside one `<text>` box; only review adds those.
 
@@ -135,7 +143,8 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 - `swaprelax_v5` was audited by agents and the user read every gelnote KO row: neither set is
   "unreviewed".
 - Which sources give `OCR2:` negatives is the user's call (§ Sources).
-- Mains waiting on a line-break proposal stay out of training; agents do not fill them.
+- Mains waiting on a line-break proposal stay out of training; agents do not fill them. A
+  reader's breaks fill the ones that pass `linebreak_read.py`'s gate (§ Proposals).
 - Merged blocks go.
 
 ### The review page
@@ -160,6 +169,10 @@ python project/ocr_reader/labeling/m109_mainsub.py \
   proposal text.
 - The `has` filter lists rows by what the boxes hold (main only, sub only, both, partly visible
   text). The default `suspicion` sort puts `trim`, then partly visible text, first.
+- The `linebreak suspicious` sort lists the waiting mains, the box holding the reader's breaks:
+  the rows the two readers split on first, then a mark column maybe joined to the line before it,
+  then fewer lines than ink columns or a far read. A new reader or new waiting rows:
+  `linebreak_read.py read` for both readers, then `fill --apply`, before the page is rebuilt.
 - A row holding one `<text>` box with ruby starts from its furigana row's sub edits.
 - Where apply writes: `mainsub_*` → `assets/m109_mainsub.tsv`; other sources' subs →
   `assets/sub_labels.tsv`; `k3_ko` / `k3_zh` (the K3 gate) → `assets/k3_gelnote.tsv` (`ok` / edit
@@ -185,15 +198,18 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 
    ```
    python project/ocr_reader/labeling/review_page.py --out ~/ko_label_review \
-       --flags output/ocr/eval/ko_reads_v7_flags.parquet \
-       --doujin_reads output/ocr/eval/sfx_mainsub_1124_0151_cap4_ocr.jsonl \
-       --k3_reads output/ocr/eval/k3_mainsub_1124_0151.jsonl \
+       --flags output/ocr/eval/ko_reads_v8_preview.parquet \
+               output/ocr/eval/mainsub_det_reads_v8_preview.parquet \
+       --doujin_reads output/ocr/eval/sfx_mainsub_1127_2337_cap4_ocr.jsonl \
+       --k3_reads output/ocr/eval/k3_mainsub_1127_2337.jsonl \
        --ruby output/ocr/furigana/ruby_all_read_u3p12.jsonl --ruby_fix output/ocr/furigana/agent \
        --mainsub output/ocr/mainsub/m109_mainsub.jsonl --hayai output/ocr/hayai/hayai27_det.jsonl \
        --hayai_kozh output/ocr/hayai/hayai27_kozh_hito.jsonl --anima_lowconf --reader_split
    ```
 
-   The `--flags`, `--doujin_reads` and `--k3_reads` files are v7's reads; a new reader swaps them.
+   The `--flags` (`labeling/ko_read.py`; the second file `--sources mainsub_det --procs 2`),
+   `--doujin_reads` and `--k3_reads` files are v8_preview's reads (`mainsub_1127_2337`); a new
+   reader swaps them.
 
 ### Agent passes
 
