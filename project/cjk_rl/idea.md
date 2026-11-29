@@ -1,12 +1,13 @@
 # Idea — a layout bank for the sentence loop
 
-Status: steps 1 and 2 ran, the bank is not adopted. The forward probe
+Status: steps 1 and 2 ran and the micro arm read level; the bank goes into the run at scale
+all the same, for the spread of prompts it gives (the user, 11-29). The forward probe
 ([reports/layout_hold_2026_11_27.md](reports/layout_hold_2026_11_27.md)), the screen
 ([reports/layout_screen_2026_11_28.md](reports/layout_screen_2026_11_28.md), on v8_preview)
 and the micro arm at 512 strings an arm
 ([reports/layout_micro_2026_11_29.md](reports/layout_micro_2026_11_29.md), on v8: level,
 neither arm off the start rows) are done. The user (11-27): "아이디어 자체는 좋은거같아".
-What follows is in [plan.md](plan.md), Next.
+The scene search on a wider pool and what follows are in [plan.md](plan.md), Next.
 
 ## The idea
 

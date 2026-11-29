@@ -82,7 +82,9 @@ and the loss on a page tensor).
    a drawn order).
 
 The reader runs on FlashAttention 2 (`reader_attn`) and, with `reader_compile`, compiled
-for the loss forward and backward. A second reader's term (hayai v2.7 on the same crop,
+for the loss forward and backward. With `reader_stream = "fp32_lean"` it runs on the fp32
+residual stream it was trained on, read and loss alike; without the key it is the bf16
+model `anime_tools` loads. A second reader's term (hayai v2.7 on the same crop,
 `hayai_weight`) is in the code and off (Rules).
 
 ## Glyph-level RL (`src/g1.py`)
@@ -126,8 +128,11 @@ a loss of its own on the place its own token draws.
   heavy in `ー` / `~`. The read's strings come from the reader's val split and are in no
   train label.
 - A group is one string on one training scene at `train_seeds` seeds. A string is drawn
-  once and the scenes go round. With `[cells]` string n is rendered on cell n mod the
-  cells of a list, a cell a (training scene, seed) picked by `probes/layout_screen.py`.
+  once and the scenes go round. With `[cells]` a string is rendered on a cell of a list,
+  a cell a (scene, seed) picked by `probes/layout_screen.py` or `probes/bank_scenes.py`,
+  and the list's scenes are the training scenes. The strings go round the list in their
+  order; with `long_set` a string of `long_from` glyphs or more goes round that set's
+  cells and a shorter one round `set`'s.
 - Where a glyph is (`src/loc.py`). During the render a hook keeps the cross-attention from
   the image tokens to each quote token that has a row, on blocks 13 – 15 at the steps σ
   0.75 and 0.5. A glyph's place is the peak of its token's map inside the picked box, and
@@ -146,7 +151,8 @@ a loss of its own on the place its own token draws.
   a row: a row's windows are summed and pulled back alone, so the row takes the gradient
   of its own glyph only. The two steps' embedding cotangents are summed before the rows.
 - With `one_graph` a render's rows go back through one graph a step: the step's forward
-  runs once a render, and each row's cotangent takes a backward on it.
+  runs once a render, and each row's cotangent takes a backward on it. The run turns
+  torch's donated buffers off, which a compiled graph backed more than once needs.
 - A row steps when 16 renders that backed it are in, whatever strings they were. A render
   that leaves a row nothing to back (every position of its glyph hit) is in the row's
   score and not in its 16. With `max_steps` a string whose rows are all at the cap is
@@ -171,6 +177,13 @@ teaches the glyphs of a string on whatever layout the render gives. The layout b
 Every read is the tuned PaddleOCR-VL-1.6 reader (`anime_tools.ocr.reader.OcrReader`, the
 package's default: v8 from 2026-11-29, v8_preview on 11-28, v7 before); stock VL16 is not a reader. A
 count is compared within one reader's reads.
+
+The reader is given a detector box as it was trained on it: `anime_tools`' tight margin
+(4 px at most), the one `OcrReader.crop_rect` gives, in the read (`Readers(tight=True)`) and in the loss (`gd.Reader.rect`). The
+user, 2026-11-29: "crop 여백은 음.... 그냥 바꾸자. 학습된 모델과 동작을 맞추는게
+맞는거같아". Every read before that, under any reader, was on 12 % of the box a side, and
+`cropr_1129_1150` read the same boxes both ways at one level (0.287 of positions on
+each). The window loss's crop is the attention window and did not change.
 
 The line (the user's calls, 2026-11-13):
 
@@ -226,8 +239,8 @@ The sentence stage (the user's calls, 2026-11-26):
   (probes no live code imports). Archived probes are not kept runnable where they sit;
   `git mv` one back to run it. `src/g1.py`'s `start_from` looks in `archive/configs/` when
   `configs/` has no such run.
-- `assets/` — scene prompts (`glyph_scenes.json`, `plain_scenes.json`, gitignored) and small
-  run inputs.
+- `assets/` — scene prompts (`glyph_scenes.json`, `plain_scenes.json`, `bank_scenes.json`,
+  gitignored) and small run inputs.
 - `results/` (gitignored) — one directory a probe run; renders under `output/cjk_rl/`.
 
 ### src/ and probes/
@@ -249,6 +262,9 @@ The sentence stage (the user's calls, 2026-11-26):
 | `probes/row_line.py`, `g2_rows.py` (CPU) | a run's saved rows read with no training (`wread_1126_1207` ran on it); a run's rows sorted into the plan's groups with labelled sheets |
 | `probes/layout_hold.py` | own and swapped-text pages with each page's boxes and bubble kept: what a (scene, seed) and the early steps fix of a layout |
 | `probes/layout_screen.py` | the layout bank's screen: every (training scene, seed) on the same long strings, and the cell lists `s1.py`'s `[cells]` takes |
+| `probes/bank_scenes.py` | the bank's scene search: new text-free scenes at a few seeds on a no-clause page and strings of three lengths, SAM3's bubble boxes on the kept pages, a row a cell and a scene; `--cells` writes the list `s1.py`'s `[cells]` takes and the bank's scenes |
+| `probes/crop_read.py` | the same detector boxes read on the line's crop and on the reader's own |
+| `probes/reader_stream.py` | the reader's loss gradient on saved pages against fp32, on bf16 and on its fp32 stream |
 | `probes/arm_pair.py` (CPU) | two `s1.py` runs on the read pages they share: the end rows paired by page, the two start reads as the read's repeat, blind sheets of the two end arms |
 | `probes/word_read.py`, `multi_read.py` (CPU), `templ_read.py` | string pages per position; clauses of several strings; pool templates of two dialogue strings |
 | `probes/sent_strings.py` (CPU), `orient_read.py`, `text_swap.py` | the sentence loop's strings from the reader's labels; which way string pages are lettered; a render's text swapped at a step |

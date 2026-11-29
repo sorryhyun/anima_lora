@@ -396,7 +396,7 @@ def train(
                     loss = top.clamp_min(1e-6).log().neg().sum()
                     total = loss
                 else:
-                    box = gd.crop_box(r["box"], W, H)
+                    box = rdr.rect(r["box"], W, H)
                     loss = rdr.ce(
                         [p01[0]],
                         bgrs,
@@ -483,7 +483,7 @@ def train(
                     "renders": len(rs),
                     "gbar": float(gbar.norm()),
                     "cos_prev": cos,
-                    "drift": float((pol.raw[row[key]] - init[row[key]]).norm())
+                    "drift": float((pol.raw[row[key]].detach() - init[row[key]]).norm())
                     / pol.row_scale,
                     "cases": {
                         c: sum(x["case"] == c for x in rs)
@@ -681,10 +681,7 @@ def read(
                                 rdr.ce(
                                     [p01[b] for b in have],
                                     [bgrs[b] for b in have],
-                                    [
-                                        gd.crop_box(picks[b][1]["box"], W, H)
-                                        for b in have
-                                    ],
+                                    [rdr.rect(picks[b][1]["box"], W, H) for b in have],
                                     [ok[0]] * len(have),
                                 ).tolist(),
                             )
@@ -888,7 +885,14 @@ def main() -> None:
     pol.encode(
         [G.framed(sc[i][f], k) for _, k, _ in gl for i in tr + rd_sc for f in frames]
     )
-    rdr = gd.Reader("cuda", attn=cfg.get("reader_attn", "flash_attention_2"))
+    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
+        "reader_stream: its attention wrapper would run hayai's cores on bf16"
+    )
+    rdr = gd.Reader(
+        "cuda",
+        attn=cfg.get("reader_attn", "flash_attention_2"),
+        stream=cfg.get("reader_stream"),
+    )
     if cfg.get("reader_compile"):
         rdr.compile()
     hy = gd.Hayai("cuda") if cfg.get("hayai_weight") else None

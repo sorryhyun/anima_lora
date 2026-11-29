@@ -159,7 +159,7 @@ def main() -> None:
             leaf = img.clone().requires_grad_(True)
             p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
             tk: list = []
-            rdr.ce([p01[0]], bgrs, [gd.crop_box(r["box"], W, H)], [target], tokens=tk)
+            rdr.ce([p01[0]], bgrs, [rdr.rect(r["box"], W, H)], [target], tokens=tk)
             each, off = tk[0]
             keep = [j for j, (x, y) in enumerate(off or []) if x < c + 1 and y > c]
             if not keep:  # the tokens' spans unknown

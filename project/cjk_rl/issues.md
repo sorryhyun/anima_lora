@@ -27,4 +27,6 @@ up or when it is fixed.
   `fold_small` and `reader_attn` match. The reader's version is not in the check, so a
   glyph-stage run under v8_preview would take a start read made by v7. Every archived
   glyph-stage run was read by v7.
+- The crop is not in the check either: from 11-29 the line cuts the reader's tight crop
+  (README, Rules), and an archived start read was made on the 12 % crop.
 - Touches: the first glyph-stage run after 11-28 (the kanji).

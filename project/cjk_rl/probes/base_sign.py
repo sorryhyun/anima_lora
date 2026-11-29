@@ -103,7 +103,7 @@ def read(cfg: dict, gl: list, seeds: list, arms: list, out: Path) -> list:
                     rgb = np.ascontiguousarray(bgr[:, :, ::-1])
                     p01 = torch.from_numpy(rgb).cuda().permute(2, 0, 1).float() / 255
                     with torch.no_grad():
-                        box = gd.crop_box(x["box"], W, H)
+                        box = rdr.rect(x["box"], W, H)
                         ce = float(rdr.ce([p01], [bgr], [box], [key]))
                 as_hy = [y | {"sfx": y.get("hy")} for y in rs]
                 terms = G.page_terms(key, rs)

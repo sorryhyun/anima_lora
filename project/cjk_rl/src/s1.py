@@ -9,9 +9,13 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   draw and scene n mod the training scenes; a lap of the scenes draws new seeds
   (``train_seed0 + 4 lap …``). A string is used once. With ``train_seeds`` a group has
   that many seeds, its own (``train_seed0 + train_seeds n …``). With ``[cells]``
-  (``file``, ``set``; it needs ``train_seeds = 1``) string n is rendered on cell n mod
-  the cells of that list, a cell a (training scene, seed) of
-  ``probes/layout_screen.py``'s ``cells.json``.
+  (``file``, ``set``; it needs ``train_seeds = 1``) a string is rendered on a cell of
+  that list, a cell a ``[scene, seed]`` (``probes/layout_screen.py``'s ``cells.json``,
+  ``probes/bank_scenes.py``'s ``bank.json``), and the cells' scenes are the training
+  scenes (``train_scenes`` and ``train_seed0`` are not read). The strings go round the
+  list in their order; with ``long_set`` and ``long_from`` a string of ``long_from``
+  glyphs or more goes round ``long_set``'s cells and a shorter one round ``set``'s,
+  each round on its own count.
 - The page's box is picked by its sequence score to the string (``gd.pick``). The tuned
   reader's target is the string with the line breaks of the page's own read of that box
   (:func:`score`): the read is aligned to the string, and a break the read holds after
@@ -278,15 +282,31 @@ def row_map(pol, scene: str, kana: list) -> tuple:
     return at, name
 
 
-def cell_list(cfg: dict) -> list | None:
-    """The ``[cells]`` list as ``[(scene, seed)]``, or ``None`` without the table."""
+def cell_list(cfg: dict, strings: list, smoke: bool = False) -> tuple | None:
+    """``[cells]`` as ``(cells, scenes)``: string n's ``(scene, seed)`` and every scene
+    of the sets it names; ``None`` without the table. A smoke takes four cells a set,
+    spread over the list."""
     spec = cfg.get("cells")
     if not spec:
         return None
     assert int(cfg.get("train_seeds") or 4) == 1, "[cells]: a seed a string"
-    cells = json.loads((T.REPO / spec["file"]).read_text("utf-8"))[spec["set"]]
-    assert {c[0] for c in cells} <= set(cfg["train_scenes"]), "a cell off the scenes"
-    return [(int(c[0]), int(c[1])) for c in cells]
+    sets = json.loads((T.REPO / spec["file"]).read_text("utf-8"))
+
+    def take(name: str) -> list:
+        xs = [(int(c[0]), int(c[1])) for c in sets[name]]
+        return xs[:: max(1, len(xs) // 4)][:4] if smoke else xs
+
+    rounds = [take(spec["set"])]
+    if "long_set" in spec:
+        rounds.append(take(spec["long_set"]))
+    at, cells = [0] * len(rounds), []
+    for s in strings:
+        k = int(len(rounds) > 1 and len(units(s)) >= spec["long_from"])
+        cells.append(rounds[k][at[k] % len(rounds[k])])
+        at[k] += 1
+    print(f"[cells] {[len(r) for r in rounds]} cells a round, {at} strings", flush=True)
+    names = [spec["set"], *([spec["long_set"]] if "long_set" in spec else [])]
+    return cells, list(dict.fromkeys(int(c[0]) for n in names for c in sets[n]))
 
 
 def pull_each(pol, cots, own, xs, e, e_graph, nback) -> dict:
@@ -472,7 +492,8 @@ def train(
                     "back": verdict == "back",
                     "gbar": float(gbar.norm()),
                     "cos_prev": cos,
-                    "drift": float((pol.raw[i] - init[i]).norm()) / pol.row_scale,
+                    "drift": float((pol.raw[i].detach() - init[i]).norm())
+                    / pol.row_scale,
                     "none": sum(x["case"] == "none" for x in rs),
                     "clipped": sum((x["norm"] or 0.0) > cfg["clip"] for x in rs),
                     "min": round((time.time() - t_run) / 60, 2),
@@ -486,11 +507,12 @@ def train(
         since[i] = []
 
     for n, s in enumerate(strings):
-        si = scenes[n % len(scenes)]
-        first = n_seeds * n if "train_seeds" in cfg else 4 * (n // len(scenes))
-        seeds = [cfg["train_seed0"] + first + k for k in range(n_seeds)]
         if cells:
-            si, seeds = cells[n % len(cells)][0], [cells[n % len(cells)][1]]
+            si, seeds = cells[n][0], [cells[n][1]]
+        else:
+            si = scenes[n % len(scenes)]
+            first = n_seeds * n if "train_seeds" in cfg else 4 * (n // len(scenes))
+            seeds = [cfg["train_seed0"] + first + k for k in range(n_seeds)]
         caption = G.framed(sc[si][cfg["frame"]], s)
         au = units(s)
         ak = [key(u) for u in au]
@@ -581,7 +603,7 @@ def train(
             else:
                 got = r["sfx"] or ""
                 hit, near, target = score(au, got)
-                box = gd.crop_box(r["box"], W, H)
+                box = rdr.rect(r["box"], W, H)
                 loss = rdr.ce([p01[0]], bgrs, [box], [target]).sum()
                 total = loss
                 if hy is not None:
@@ -829,13 +851,11 @@ def main() -> None:
     cfg = tomllib.loads(Path(a.config).read_text("utf-8"))
     name = ("smoke_" if a.smoke else "") + Path(a.config).stem
     sc = S.scenes()
-    tr, rd_sc = list(cfg["train_scenes"]), list(cfg["read_scenes"])
-    assert not {sc[i]["artist"] for i in tr} & {sc[i]["artist"] for i in rd_sc}, (
-        "a read scene's folder is trained on"
-    )
+    rd_sc = list(cfg["read_scenes"])
+    held = {sc[i]["artist"] for i in rd_sc}
     rd = dict(cfg["read"])
     if a.smoke:
-        tr, rd_sc = tr[:2], rd_sc[:1]
+        rd_sc = rd_sc[:1]
         g = 24 // int(cfg.get("train_seeds") or 4)  # 24 renders
         cfg = cfg | {"groups": g, "accum": 4, "save_groups": [g]}
         rd |= {"val_per_bin": 1, "seen": 1, "kana_scenes": rd["kana_scenes"][:1]}
@@ -873,15 +893,29 @@ def main() -> None:
         for f in ("log.jsonl", "groups.jsonl"):
             (out / f).unlink(missing_ok=True)
 
+    if cfg.get("one_graph") or cfg.get("graph_check"):
+        # pull_one backs a compiled step's graph once a cotangent (retain_graph). A
+        # backward is compiled at its first call and gives its saved buffers away
+        # when that call does not retain the graph; the next call that retains then
+        # raises. Without this a run stops where the first render to back a row
+        # backs one row and a later one backs two.
+        import torch._functorch.config as functorch_config
+
+        functorch_config.donated_buffer = False
+    cells = cell_list(cfg, strings, a.smoke)
+    if cells:  # the training scenes are the list's
+        cells, tr = cells
+    else:
+        tr = list(cfg["train_scenes"])
+    assert not {sc[i]["artist"] for i in tr} & held, (
+        "a read scene's folder is trained on"
+    )
+    if a.smoke:
+        tr = list(dict.fromkeys(c[0] for c in cells)) if cells else tr[:2]
     pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
-    cells = cell_list(cfg)
-    if cells and a.smoke:
-        cells = [c for c in cells if c[0] in tr]
     pol.encode(
         [
-            G.framed(
-                sc[cells[n % len(cells)][0] if cells else tr[n % len(tr)]][frame], s
-            )
+            G.framed(sc[cells[n][0] if cells else tr[n % len(tr)]][frame], s)
             for n, s in enumerate([] if a.read_end or rr else strings)
         ]
         + [
@@ -891,7 +925,14 @@ def main() -> None:
             for i in ss
         ]
     )
-    rdr = gd.Reader("cuda", attn=cfg.get("reader_attn", "flash_attention_2"))
+    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
+        "reader_stream: its attention wrapper would run hayai's cores on bf16"
+    )
+    rdr = gd.Reader(
+        "cuda",
+        attn=cfg.get("reader_attn", "flash_attention_2"),
+        stream=cfg.get("reader_stream"),
+    )
     if cfg.get("reader_compile"):
         rdr.compile()
     hy = gd.Hayai("cuda") if cfg.get("hayai_weight") else None

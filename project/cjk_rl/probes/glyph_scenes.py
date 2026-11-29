@@ -52,6 +52,7 @@ import turbo_read as T
 OUT = T.REPO / "output" / "cjk_rl" / "glyph_scenes"
 ASSET = T.LINE / "assets" / "glyph_scenes.json"  # the selected prompts
 ASSET_PLAIN = T.LINE / "assets" / "plain_scenes.json"  # plain_scenes.py's selection
+ASSET_BANK = T.LINE / "assets" / "bank_scenes.json"  # bank_scenes.py --cells' scenes
 SEED = 1126
 SEEDS = (0, 1, 2, 3)
 N_LOW, N_OTHER, N_CROSS = 44, 20, 4
@@ -67,10 +68,11 @@ EN_CROSS = G.EN_WORDS[:8]
 
 
 def scenes() -> dict:
-    """``{id: scene}`` of the selected prompts: this screen's and, when it has been
-    written, ``plain_scenes.py``'s (ids from 1000)."""
+    """``{id: scene}`` of the selected prompts: this screen's and, when they have been
+    written, ``plain_scenes.py``'s (ids from 1000) and the scenes ``bank_scenes.py``'s
+    list holds cells of (ids from 2000)."""
     out = {}
-    for f in (ASSET, ASSET_PLAIN):
+    for f in (ASSET, ASSET_PLAIN, ASSET_BANK):
         if f.exists():
             out |= {x["i"]: x for x in json.loads(f.read_text("utf-8"))["scenes"]}
     return out

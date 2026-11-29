@@ -50,20 +50,12 @@ import turbo_read as T  # noqa: E402  (the pack, routing, the reseed path)
 import reward  # noqa: E402
 
 CONF_MIN = 0.6  # a box read under it counts as nothing drawn (the user, 11-25)
-CROP_PAD = 0.12  # common.readers.crop
 ROWS = T.ROWS[0]  # seed_1008 (jp_v1)
 
 
 def ste_clamp(x, lo: float, hi: float):
     """``x`` clamped, with the gradient of ``x``."""
     return x + (x.clamp(lo, hi) - x).detach()
-
-
-def crop_box(box, W: int, H: int) -> tuple:
-    """``common.readers.crop``'s rectangle: the box padded 12 % a side, clipped."""
-    x0, y0, x1, y1 = (int(v) for v in box)
-    pw, ph = int(CROP_PAD * (x1 - x0)), int(CROP_PAD * (y1 - y0))
-    return max(0, x0 - pw), max(0, y0 - ph), min(W, x1 + pw), min(H, y1 + ph)
 
 
 def pick(key: str, reads: list, conf_min: float = CONF_MIN) -> tuple:
@@ -428,18 +420,45 @@ class Reader:
     """The detector and the tuned reader, with tensors in. ``attn`` is the reader's
     attention, its read and its loss forward and backward alike: ``flash_attention_2``
     (the fa2-sm120 wheel holds the tower's head dim 72 and the LM's 128) or ``sdpa``
-    (``anime_tools``' own, every run before 2026-11-25)."""
+    (``anime_tools``' own, every run before 2026-11-25). ``stream`` (``"fp32"`` /
+    ``"fp32_lean"``) puts the reader on the fp32 residual stream it was trained on
+    (``project/ocr_reader/core/vl16_stream.py``; v8 trained on ``fp32_lean``): the
+    stream, the norms and the tower's embeddings in fp32 around bf16 GEMMs and bf16
+    attention cores, in the read and in the loss. ``None`` is the bf16 model as
+    ``anime_tools`` loads it. The stream's attention wrapper is set for the process and
+    casts any fp32 query of transformers' ``sdpa`` / ``flash_attention_2`` to bf16."""
 
-    def __init__(self, device: str = "cuda", attn: str = "flash_attention_2"):
+    def __init__(
+        self,
+        device: str = "cuda",
+        attn: str = "flash_attention_2",
+        stream: str | None = None,
+    ):
         from common.readers import Readers
 
-        self.rd = Readers(device)
+        self.rd = Readers(device, tight=True, attn=attn)
         self.det, self.ocr = self.rd.det, self.rd.sfx
+        assert stream in (None, "fp32", "fp32_lean"), stream
+        if stream:
+            from project.ocr_reader.core import vl16_stream
+
+            n = vl16_stream.install(self.ocr.model, lean=stream == "fp32_lean")
+            print(f"reader on the {stream} stream: {n} bf16 block linears", flush=True)
+        self.stream = stream
         self.ocr.model.requires_grad_(False)
         self.det.model.requires_grad_(False)
         self.device = device
         self.boundary = 0  # ce targets whose labels came from the prompt's length
-        self.set_attn(attn)
+        cfg = self.ocr.model.config
+        assert cfg.vision_config._attn_implementation == attn, cfg.vision_config
+        self.attn = attn
+
+    def rect(self, box, W: int, H: int) -> tuple:
+        """The rectangle the reader is given for a detector box on a ``W`` × ``H``
+        page (``OcrReader.crop_rect``: the margin its version was trained on, 4 px
+        at most from v7 on). The read and the loss cut the same one. Before
+        2026-11-29 the line cut 12 % of the box a side."""
+        return self.ocr.crop_rect(box, W, H)
 
     def compile(self) -> None:
         """The reader's tower and LM layers compiled for the loss forward and backward
@@ -451,12 +470,6 @@ class Reader:
         print(
             f"reader compiled on {self.attn}: {n_t} tower + {n_l} LM layers", flush=True
         )
-
-    def set_attn(self, attn: str) -> None:
-        self.ocr.model.set_attn_implementation(attn)
-        cfg = self.ocr.model.config
-        assert cfg.vision_config._attn_implementation == attn, cfg.vision_config
-        self.attn = attn
 
     def read(self, px, skip_lone: bool = False) -> tuple[list, list]:
         """The ordinary read of pages ``(B, 3, H, W)`` in [-1, 1]: the BGR arrays the
@@ -475,19 +488,18 @@ class Reader:
         ]
         if not skip_lone:
             return bgrs, self.rd.read_images(bgrs)
-        from common.readers import crop
-
         found = [
             [tuple(int(v) for v in b) for b in bs] for bs in self.det.detect_batch(bgrs)
         ]
-        crops = [crop(g, b) for g, bs in zip(bgrs, found) if len(bs) > 1 for b in bs]
-        texts = iter(self.ocr.read_scored(crops) if crops else [])
+        got = self.ocr.read_pages_scored(
+            [(g, bs if len(bs) > 1 else ()) for g, bs in zip(bgrs, found)]
+        )
         out = []
-        for g, bs in zip(bgrs, found):
+        for g, bs, texts in zip(bgrs, found, got):
             page = (0, 0, g.shape[1], g.shape[0])
             rows = []
-            for b in bs:
-                s = next(texts) if len(bs) > 1 else None
+            for k, b in enumerate(bs):
+                s = texts[k] if len(bs) > 1 else None
                 rows.append(
                     {
                         "box": list(b),
@@ -517,7 +529,7 @@ class Reader:
         ``pages[k]`` → ``(n,)`` fp32, a mean over the text's tokens and the EOS.
 
         ``pages``: ``(3, H, W)`` RGB in [0, 1], graph kept; ``bgrs``: the same pages
-        as the arrays the read saw; ``boxes``: :func:`crop_box` rectangles. ``check``
+        as the arrays the read saw; ``boxes``: :meth:`rect` rectangles. ``check``
         takes the tensor path's distance from the processor's ``pixel_values``.
         ``hit`` takes a bool a crop: the forward's argmax is the text at each of its
         tokens and the EOS, so a greedy decode of these pixel values gives the text.
@@ -528,57 +540,39 @@ class Reader:
         import numpy as np
         import torch
         import torch.nn.functional as F
-        from anime_tools.ocr.reader import MAX_PIXELS
-        from PIL import Image
+        from anime_tools.ocr.reader import IGNORE_INDEX, MAX_PIXELS
         from transformers.models.paddleocr_vl.image_processing_paddleocr_vl import (
             smart_resize,
         )
 
         ocr = self.ocr
-        proc, tok = ocr.processor, ocr.processor.tokenizer
-        ip = proc.image_processor
-        images = [
-            Image.fromarray(np.ascontiguousarray(b[y0:y1, x0:x1, ::-1]))
-            for b, (x0, y0, x1, y1) in zip(bgrs, boxes)
-        ]
-        enc = proc(
-            text=[ocr.prompt + t + tok.eos_token for t in texts],
-            images=images,
-            padding=True,
-            padding_side="left",
-            return_tensors="pt",
-            images_kwargs={
-                "size": {"shortest_edge": ocr.min_edge, "longest_edge": MAX_PIXELS}
-            },
-        )
-        labels = torch.full_like(enc["input_ids"], -100)
+        tok, ip = ocr.processor.tokenizer, ocr.processor.image_processor
+        dev = pages[0].device
+        # the read's own processor batch with each text and the EOS after the prompt,
+        # and their labels (``OcrReader.encode``)
+        enc = ocr.encode(
+            [
+                np.ascontiguousarray(b[y0:y1, x0:x1])
+                for b, (x0, y0, x1, y1) in zip(bgrs, boxes)
+            ],
+            texts,
+        ).to(dev)
+        labels = enc.pop("labels")
         spans = []
         for r, t in enumerate(texts):
             te = tok(
                 t + tok.eos_token, add_special_tokens=False, return_offsets_mapping=True
             )
             tid = te.input_ids
-            if enc["input_ids"][r, -len(tid) :].tolist() == tid:
-                labels[r, -len(tid) :] = torch.tensor(tid)
+            if labels[r, -len(tid) :].tolist() == tid:
                 spans.append(
                     [(min(a, len(t)), min(b, len(t))) for a, b in te["offset_mapping"]]
                 )
                 continue
+            # the text's first token merged with the prompt's last: ``encode`` took
+            # the labels from the prompt's length, as the training collate takes them
             spans.append(None)
-            # the text's first token merged with the prompt's last: the labels from
-            # the prompt's length, as the training collate takes them
-            n_p = proc(
-                text=[ocr.prompt],
-                images=[images[r]],
-                return_tensors="pt",
-                images_kwargs={
-                    "size": {"shortest_edge": ocr.min_edge, "longest_edge": MAX_PIXELS}
-                },
-            )["input_ids"].shape[-1]
-            n = int(enc["attention_mask"][r].sum()) - n_p
-            labels[r, -n:] = enc["input_ids"][r, -n:]
             self.boundary += 1
-        dev = pages[0].device
         mean = torch.tensor(ip.image_mean, device=dev).view(1, 3, 1, 1)
         std = torch.tensor(ip.image_std, device=dev).view(1, 3, 1, 1)
         p = ip.patch_size
@@ -606,31 +600,37 @@ class Reader:
         ref = enc["pixel_values"]
         assert pv.shape == ref.shape, (pv.shape, ref.shape)
         if check is not None:
-            d = (pv.detach().cpu() - ref.float()).abs()
+            d = (pv.detach() - ref.float()).abs()
             check["pv_max"] = max(check.get("pv_max", 0.0), float(d.max()))
             check["pv_mean"] = max(check.get("pv_mean", 0.0), float(d.mean()))
-        enc = enc.to(dev)
-        labels = labels.to(dev)
-        K = int((labels != -100).sum(1).max()) + 1
+        K = int((labels != IGNORE_INDEX).sum(1).max()) + 1
         feed = {k: v for k, v in enc.items() if k != "pixel_values"}
         logits = ocr.model(**feed, pixel_values=pv, logits_to_keep=K).logits[:, :-1]
         tgt = labels[:, -(K - 1) :]
         ce = F.cross_entropy(
-            logits.float().transpose(1, 2), tgt, ignore_index=-100, reduction="none"
+            logits.float().transpose(1, 2),
+            tgt,
+            ignore_index=IGNORE_INDEX,
+            reduction="none",
         )
-        loss = ce.sum(1) / (tgt != -100).sum(1)
+        loss = ce.sum(1) / (tgt != IGNORE_INDEX).sum(1)
         if tokens is not None:
-            tokens.extend((ce[r][tgt[r] != -100], sp) for r, sp in enumerate(spans))
+            tokens.extend(
+                (ce[r][tgt[r] != IGNORE_INDEX], sp) for r, sp in enumerate(spans)
+            )
         if hit is not None:
-            same = (logits.detach().argmax(-1) == tgt) | (tgt == -100)
+            same = (logits.detach().argmax(-1) == tgt) | (tgt == IGNORE_INDEX)
             hit.extend(same.all(1).tolist())
         if check is not None:  # the same loss on the processor's own pixel values
             with torch.no_grad():
                 lg = ocr.model(**enc, logits_to_keep=K).logits[:, :-1]
                 c2 = F.cross_entropy(
-                    lg.float().transpose(1, 2), tgt, ignore_index=-100, reduction="none"
+                    lg.float().transpose(1, 2),
+                    tgt,
+                    ignore_index=IGNORE_INDEX,
+                    reduction="none",
                 )
-                d = (c2.sum(1) / (tgt != -100).sum(1) - loss.detach()).abs()
+                d = (c2.sum(1) / (tgt != IGNORE_INDEX).sum(1) - loss.detach()).abs()
             check["ce_max"] = max(check.get("ce_max", 0.0), float(d.max()))
         return loss
 

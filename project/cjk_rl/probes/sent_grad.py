@@ -149,7 +149,7 @@ def main() -> None:
                 total = top.clamp_min(1e-6).log().neg().sum()
             else:
                 hit, _, target = s1.score(au, r["sfx"] or "")
-                box = gd.crop_box(r["box"], W, H)
+                box = rdr.rect(r["box"], W, H)
                 hw = cfg["hayai_weight"] if hy is not None else 0.0
                 total = rdr.ce([p01[0]], bgrs, [box], [target]).sum()
                 if hy is not None:

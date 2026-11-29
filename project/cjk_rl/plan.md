@@ -10,7 +10,19 @@ file then names the run.
 
 ### Facts
 
-- The reader is v8 from 11-29 (`anime_tools` 0.18.0's default); the runs before it read
+- The line cuts the reader's tight crop from 11-29 (README, Rules); every count below was
+  read on the 12 % crop. The same boxes read both ways hit 0.287 and 0.287 of positions
+  (`cropr_1129_1150`, level; [bank_scenes](reports/bank_scenes_2026_11_29.md)).
+- The bank's scene search ran at a third of its candidates (`bscene_1129_1150`, the
+  user's size): 128 new scenes and the 16 training scenes at 4 seeds. New cells hit 0.386
+  / 0.316 / 0.235 of positions at 2 – 4 / 5 – 8 / 9 – 12 glyphs, the training scenes'
+  cells 0.428 / 0.323 / 0.245. Under a bubble of 0.015 of the page a cell draws 0.40 –
+  0.61 of the glyphs asked; 286 new cells of 106 scenes pass a bubble of 0.015, at most
+  one page of six with no box and at most 2 letters outside the picked box
+  ([bank_scenes](reports/bank_scenes_2026_11_29.md)).
+- The reader is v8 from 11-29 (`anime_tools` 0.18.0's default; the pin is 0.18.1 from
+  11-29, the line on its `OcrReader.crop_rect` / `encode` and `Sam3Grounder`, a smoke of
+  `smoke_gate.toml` the same before and after); the runs before it read
   under v8_preview ([reader_v8](reports/reader_v8_2026_11_28.md)) or v7. hayai's term is
   off (the user, 11-28: "ㅇㅋ hayai는 끄자"); `configs/smoke_gate.toml` holds the settings
   of a sentence run as they stand.
@@ -27,7 +39,18 @@ file then names the run.
 - The backward runs on one graph a step for a render's rows (`one_graph`; the user, 11-29:
   "main run 돌리기 전에 한번 테스트하고 결과 좋으면 main run에 반영하는걸로"): the row
   gradients inside the null, a group 1.8 s against 2.4 s
-  ([one_graph](reports/one_graph_2026_11_29.md)). `smoke_gate.toml` holds the key.
+  ([one_graph](reports/one_graph_2026_11_29.md)). `smoke_gate.toml` holds the key. A run
+  on it stopped where the first render to back a row backed one row; `s1.py` turns
+  torch's donated buffers off under the key (the same report).
+- The reader runs on the stream it was trained on (`reader_stream = "fp32_lean"`; the
+  user, 11-29: "ocr 추론에도 적용하면 안되나? 그게 실제로 gradient quality를 바꿀텐데"):
+  a page's loss gradient sits 0.116 from fp32's against bf16's 0.246, the reads at the
+  same counts ([reader_stream](reports/reader_stream_2026_11_29.md)). Every run before
+  it read and backed on bf16.
+- The bank's list is written and `s1.py` draws from it: 324 cells of 121 scenes, 212 of
+  them large ([bank_scenes](reports/bank_scenes_2026_11_29.md)).
+  `configs/sents_1129_1330.toml` is the run at scale's config; its smoke ran the two
+  rounds on new scenes through the end save and read, and the run is going.
 
 ### Interpretation
 
@@ -37,21 +60,32 @@ file then names the run.
 
 ## Next
 
-1. The run at scale, settled and not submitted (the user, 11-29: "시작 row는 kmix,
-   max_steps 는 음 .... 6 으로 하자 ㅋㅋ 이대로 플랜 갱신점"). `smoke_gate.toml`'s
-   settings (`sents_1126_1856`'s recipe on the norm 13 strings, v8, no hayai term, the
-   one-graph backward) from kmix's rows with `max_steps = 6` and 8 000 strings at a seed
-   each, no `[cells]`: by the micro arm's gate the bank is not in it. Saves and reads at
-   4 000 groups and the end. Read as `sents_1126_1856` was: val strings' positions hit by
-   length bin and the kana alone at the start rows and each save, blind sheets of the
-   start rows against the end rows, the user's read. About 3 h, from that run's seconds a
-   group. Its config is written when the user says to submit.
-2. The bank on a wider scene pool, not designed (the user, 11-29: "bank는 다양한 prompt를
-   말풍선 크기 기준으로 사용할 수 있다는 점에서 좋지 않나"). The screen admits scenes
-   nobody picked by hand, and a string is drawn onto a cell by its bubble's size
-   (idea.md, step 3; SAM3's box on the kept pages). The micro arm measured neither. It
-   starts with a forward-only screen of new scenes (18 min a 256 cells), whose scenes keep
-   off the read scenes' artist folders and letter nothing of their own.
+1. The run at scale, with the bank: `sents_1129_1330`, submitted 11-29 13:36 on the
+   user's word ("바로 학습 시작하자"; job `20261129-133606-4fa58c`), its read to do.
+   `smoke_gate.toml`'s
+   settings (`sents_1126_1856`'s recipe on the norm 13 strings, v8 on its tight crop, no
+   hayai term, the one-graph backward, the reader on its fp32 stream) from kmix's rows with `max_steps = 6` and 8 000
+   strings (the user, 11-29: "시작 row는 kmix, max_steps 는 음 .... 6 으로 하자 ㅋㅋ").
+   - The bank (the user, 11-29, on `bscene_1129_1150`'s read: "286개 정도면 main run 6
+     steps 일단 가나 문장 돌리기엔 뭐... 해볼만해보여. 이대로 메인런 plan 갱신하자"): a
+     cell is in with a bubble of 0.015 of the page or over, at most one of its six
+     string pages with no box, and at most 2 letters a page outside the picked box. 286
+     new cells of 106 scenes. The clean no-clause page is not asked, and the other 256
+     candidates do not run first.
+   - The training scenes' 38 cells under the same rule join them (324 cells of 121
+     scenes). This is Claude's default, not the user's word.
+   - The draw: a string of 5 glyphs or more goes round the cells whose bubble is over the
+     median (0.026 of the page; 189 of the 286 and 23 of the 38), a string of 2 – 4 round
+     all of them. On the run's 8 000 strings (3 217 of 2 – 4 glyphs, 4 783 longer) a
+     large cell takes 32 or 33 strings and another cell 9 or 10.
+   - Saves and reads at 4 000 groups and the end, on the read scenes as before (6, 12,
+     45, 15; no cell is on their folders). Read as `sents_1126_1856` was: val strings'
+     positions hit by length bin and the kana alone at the start rows and each save,
+     blind sheets of the start rows against the end rows, the user's read. About 3.5 h
+     (the config's header).
+2. The rest of the bank's candidates (256 scenes in `assets/bscene_1129_1150.json`,
+   about 75 min; `n = 384` goes on from the scenes on disk), if the run at scale shows
+   cells worn by their 25 strings. Not planned.
 3. A break's place: a label that does not need every line end read (the lines' glyph
    counts, the tokens' attention centres) is what `bplace_1128_1110` leaves to propose.
    Not designed.

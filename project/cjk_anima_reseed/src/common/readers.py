@@ -107,12 +107,28 @@ def crop(bgr, box):
 
 
 class Readers:
-    def __init__(self, device: str):
+    def __init__(self, device: str, tight: bool = False, attn: str | None = None):
+        """``tight``: a box is cut as the reader's version was trained
+        (``OcrReader.crop``: 4 px at most from v7 on) and not by :func:`crop`'s 12 % a
+        side. ``attn``: the reader's attention implementation (``anime_tools``' own
+        when ``None``)."""
         from anime_tools.ocr.animetext import AnimeTextDetector
-        from anime_tools.ocr.reader import OcrReader
+        from anime_tools.ocr.reader import DEFAULT_ATTN, OcrReader
 
         self.det = AnimeTextDetector.load(device=device)
-        self.sfx = OcrReader.load(device=device, batch_size=16)
+        self.sfx = OcrReader.load(
+            device=device, batch_size=16, attn=attn or DEFAULT_ATTN
+        )
+        self.tight = tight
+
+    def cut(self, bgr, box):
+        """The crop of ``box`` the reader is given."""
+        if not self.tight:
+            return crop(bgr, box)
+        import numpy as np
+
+        c = self.sfx.crop(bgr, box)
+        return crop(bgr, box) if c is None else np.ascontiguousarray(c)
 
     def read_image(self, bgr, *, whole: bool = True):
         """Return list of dict(box, whole, sfx, sfx_conf) — one per detector
@@ -141,7 +157,7 @@ class Readers:
         for bgr, found in zip(bgrs, self.det.detect_batch(bgrs)):
             H, W = bgr.shape[:2]
             boxes = [tuple(int(v) for v in b) for b in found]
-            crops += [crop(bgr, b) for b in boxes]
+            crops += [self.cut(bgr, b) for b in boxes]
             if whole:
                 crops.append(bgr)
             pages.append((boxes, (0, 0, W, H)))

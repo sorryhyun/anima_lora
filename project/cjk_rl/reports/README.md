@@ -58,6 +58,9 @@ archive table below.
 | 9 | the layout bank's screen: 16 training scenes × 16 seeds on eight long strings | `lscreen_1128_1206` | [layout_screen](layout_screen_2026_11_28.md) | positions hit on the four check strings: a scene's four picked cells 0.520, all 256 cells 0.459, four at random 0.451 | – |
 | 10 | the layout bank's micro arm: 512 strings on the screen's `bank` cells against its `control` cells, from kmix's rows, the reader v8 | `lbank_1129_1040`, `lctrl_1129_1040` (`probes/arm_pair.py`) | [layout_micro](layout_micro_2026_11_29.md) | val strings' positions hit 0.350 → 0.347 (bank), 0.353 (control) of 288 pages; bank minus control over 36 strings −0.003 ± 0.018; kana alone 97 → 99, 101 of 164 | level |
 | 11 | one graph a step for a render's cotangents (`one_graph`), against a graph a cotangent on the same renders | `gcheck_1129_1150`, `gone_1129_1150` (smokes) | [one_graph](one_graph_2026_11_29.md) | 79 row gradients: relative difference 0.0118 (the null 0.0123); a group 1.8 s against 2.4 s, peak 11.63 against 12.04 GiB | passed |
+| 12 | the bank's scene search: 128 new text-free scenes and the 16 training scenes × 4 seeds on a no-clause page and six strings, SAM3's bubble boxes | `bscene_1129_1150` | [bank_scenes](bank_scenes_2026_11_29.md) | positions hit at 2 – 4 / 5 – 8 / 9 – 12 glyphs: new cells 0.386 / 0.316 / 0.235, the training scenes' 0.428 / 0.323 / 0.245; a cell's share against its bubble area 0.28 – 0.38, against its read of other strings 0.39 – 0.49 | – |
+| 12 | the same boxes read on the 12 % crop and on the reader's tight crop | `cropr_1129_1150` | [bank_scenes](bank_scenes_2026_11_29.md), second part | 1 728 pages: positions hit 0.287 and 0.287; tight over / under on 133 / 146 pages | level |
+| 13 | the reader's loss gradient on a page against fp32: bf16 and the fp32 stream v8 was trained on | `rstream_1129_1340` | [reader_stream](reader_stream_2026_11_29.md) | 96 pages: relative distance 0.246 on bf16, 0.116 on `fp32_lean` (a bf16 repeat 0.010); reads as fp32's 87 and 92 of 96 | passed |
 
 - The verdicts on items 2, 3 and 3c are the user's, in each report's Facts. Item 3c's is the
   call for item 4: the shared start at 6 steps.
@@ -91,6 +94,8 @@ archive table below.
 | [layout_screen](layout_screen_2026_11_28.md) | `lscreen_1128_1206` | the layout bank's screen: a scene's four picked cells read the check strings at 0.520, all 256 cells at 0.459 |
 | [layout_micro](layout_micro_2026_11_29.md) | `lbank_1129_1040`, `lctrl_1129_1040` | the layout bank's micro arm at 512 strings an arm, under v8: val positions hit 0.347 against 0.353 (start 0.350); the training pages hit 0.478 against 0.419 |
 | [one_graph](one_graph_2026_11_29.md) | `gcheck_1129_1150`, `gone_1129_1150` | the backward on one graph a step: the row gradients inside the null, a group a quarter shorter, no memory added |
+| [bank_scenes](bank_scenes_2026_11_29.md) | `bscene_1129_1150`, `cropr_1129_1150` | the bank's scene search: new scenes read at the training scenes' level; the bubble's size as a floor (under 0.015 of the page a cell draws half the glyphs asked); the crop's move from 12 % to the reader's tight crop, level |
+| [reader_stream](reader_stream_2026_11_29.md) | `rstream_1129_1340` | the reader on its training stream (`reader_stream`): a page's gradient 0.116 from fp32 against bf16's 0.246 |
 | [sents](sents_2026_11_26.md) | `sents_1126_1856`, `bplace_1126_2131` | the run at scale: val positions hit 0.345 → 0.391 (sentw 0.422), kana alone 351 → 361; its rows as a pack; the break-place probe on them, stopped |
 
 ### `../archive/reports/` (the GRPO and glyph stages)
@@ -165,6 +170,10 @@ The sentence stage:
 - At 512 strings an arm neither the bank's cells nor the control's move the read of val
   strings off the start rows; the bank's training pages hit more positions and back fewer
   rows ([layout_micro](layout_micro_2026_11_29.md)).
+- Scenes nobody picked by hand read strings at the hand-picked scenes' level and letter
+  more text of their own; a cell's bubble size is a floor for every length, and its read
+  of other strings is the stronger meter. The reader's tight crop reads as the 12 % crop
+  did ([bank_scenes](bank_scenes_2026_11_29.md)).
 
 ## Records with no report of their own
 

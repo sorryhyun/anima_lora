@@ -225,7 +225,7 @@ def main() -> None:
                 for c, p in centres(m[k], box, gh, gw).items()
             }
             wins = [window(c, side, W, H) for ps in pts.values() for c in ps]
-            got = rdr.ocr.read_boxes_scored(bgrs[b], wins, pad=0.0)
+            got = rdr.ocr.read_boxes_scored(bgrs[b], wins)
             texts = [s1.keys(g[0]) if g else [] for g in got]
             far = []  # the token whose window is p's null
             for t, p in enumerate(pos):

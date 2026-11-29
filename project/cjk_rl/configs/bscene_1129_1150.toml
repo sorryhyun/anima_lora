@@ -1,0 +1,71 @@
+# The bank's scene search (probes/bank_scenes.py, forward only): plan.md's Next 2, the bank
+#   on a wider scene pool. 128 text-free captions nobody screened (the first 128 of 384
+#   drawn six a folder in turn, all 73 folders in them; the read scenes' folders left
+#   out) and the 16 training scenes, 4 seeds each (576 cells; the user, 11-29: "11200장은
+#   너무 많은데 일단 그... 1/3만 하면 어때"), each cell on its no-clause page and six strings (2 - 4, 5 - 8, 9 - 12 glyphs,
+#   a string a set a bin) on kmix's rows, the reader v8 on its own tight crop (the line's
+#   crop from this run on; the user, 11-29: "crop 여백은 음.... 그냥 바꾸자"); then SAM3's boxes of
+#   `speech bubble` on every page. The user, 11-29: "bank를 쓰면 프롬프트 다양화가 되니까
+#   그냥 bank 쓰는걸로 가고싶어. 그래서 main run 가기 전에 프롬프트 search 먼저 진행하자".
+# Question: what a string is drawn onto a cell by, and how many new scenes hold cells to
+#   draw onto.
+#   - a cell's bubble box sorts its read of the 5 - 8 and 9 - 12 strings (the shares rise
+#     over the quartiles, inside a scene as well) -> the draw by bubble size (the user,
+#     11-29: "말풍선 크기 기준"): a string onto cells by its length's rank.
+#   - the bubble does not sort them and set A's reads sort set B's -> the draw by a cell's
+#     own read of long strings, as lscreen_1128_1206 picked, on the new scenes.
+#   - neither -> the run at scale takes the new scenes as scenes, a seed a string.
+# Records it rests on:
+#   - lscreen_1128_1206 (16 scenes, 256 cells, v8_preview): set A against set B over the
+#     cells 0.668, inside a scene 0.464; B against the picked box's area 0.359.
+#   - lhold_1127_1851 (16 cells, v7): long strings' positions hit against the cell's
+#     median bubble share 0.63 (the bright-region bubble); SAM3 on 12 of 12 pages.
+#   - lbank_1129_1040: the bank's training pages hit 0.478 of positions, the control's
+#     0.419.
+# What the run cannot separate: a bin's level is one string's a set, so the bins are not
+#   compared by level; cells are ranked inside a bin. The 2 - 4 strings are the first two
+#   of three glyphs or more. The records it rests on were read on the 12 % crop.
+# Read: the probe's tables, and row sheets of every 4th scene by its bubble's size with
+#   SAM3's boxes drawn, viewed. Claude's read of the meter; which scenes and cells the
+#   bank admits and the draw's rule are proposed from it, the user decides.
+# Bars: the 16 training scenes' cells at the same seeds and strings (`also`); spread
+#   unknown.
+# Cost: 4 032 pages, about 35 min (lscreen's 0.52 s a page); SAM3's pass about 7 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+read_scenes = [6, 12, 45, 15]   # their artist folders give no candidate
+also = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # the training scenes, ids in assets/glyph_scenes.json
+n = 128             # new scenes this run takes, the first of the pool
+pool = 384          # the candidates written to the asset, of the 389 that six a folder give over 73 folders
+per_folder = 6
+pool_seed = 1129
+id0 = 2000          # the new scenes' ids
+seed0 = 5000        # a cell's seed: seed0 … seed0 + seeds − 1 (lscreen's first four)
+seeds = 4
+conf_min = 0.6
+sam_threshold = 0.3   # as the 12 pages of layout_hold's follow-up
+sheet_every = 4
+
+# --cells: the cells a run draws from (plan.md, Next 1; the user, 11-29, on this run's
+# read: "286개 정도면 main run 6 steps 일단 가나 문장 돌리기엔 뭐... 해볼만해보여"). Added
+# after the run; the renders and reads do not read it.
+[bank]
+bubble_min = 0.0153   # the first quartile cut of the 574 cells' bubbles (the report's 0.015)
+large_min = 0.0257    # their median (the report's 0.026): a cell of `large`
+none_max = 1          # of a cell's six string pages, those with no box
+extra_max = 2         # letters a page outside the picked box, the cell's mean
+
+# From output/cjk_rl/pool/sent_strings_s1126_n13.json (local), the train labels past the
+# 20 000th (past what a run trains on), in their order: a bin's first two, set A's then
+# set B's. The 5 - 8 pair is lscreen_1128_1206's first two of set A.
+[strings]
+"2-4" = ["ピープー", "コクン…"]
+"5-8" = ["いやおまえさ", "いちにーさん"]
+"9-12" = ["はっはっはそーだろう", "ボールがとんできて"]
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"

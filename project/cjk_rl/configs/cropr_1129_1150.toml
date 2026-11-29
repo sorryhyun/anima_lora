@@ -1,0 +1,14 @@
+# The size of the crop's move (probes/crop_read.py, the reader alone): bscene_1129_1150's
+#   kept string pages of every 2nd scene, each detector box read on the crop the line cut
+#   until 11-29 (12 % of the box a side) and on v8's own (anime_tools' tight_pad_box, 4 px
+#   at most), which the line cuts from 11-29 (the user: "crop 여백은 음.... 그냥 바꾸자.
+#   학습된 모델과 동작을 맞추는게 맞는거같아").
+# Question: how far a count moves with the crop, for reading the line's records before
+#   11-29 beside those after. No branch: the move is made.
+# Read: positions hit by bin on the same boxes, the pages paired; Claude's read.
+# Bars: spread unknown; the paired pages over / under.
+# Cost: about 1 700 pages read twice, under 5 min.
+
+source = "bscene_1129_1150"
+scene_every = 2     # 72 of the 144 scenes, 24 string pages each
+conf_min = 0.6

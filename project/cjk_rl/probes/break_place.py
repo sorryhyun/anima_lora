@@ -247,7 +247,7 @@ def main() -> None:
                 recs.append(row)
                 continue
             tgt = x_end[b : b + 1].float()
-            x0, y0, x1, y1 = (int(v) for v in gd.crop_box(r["box"], W, H))
+            x0, y0, x1, y1 = (int(v) for v in rdr.rect(r["box"], W, H))
             mask = torch.zeros_like(tgt[:, :1])
             mask[
                 ...,
