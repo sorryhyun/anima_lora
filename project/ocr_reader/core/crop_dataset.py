@@ -12,9 +12,6 @@
 from __future__ import annotations
 
 import random
-import re
-import zlib
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -23,9 +20,9 @@ import torch
 from torch.utils.data import Dataset
 
 from . import manga109 as m109
-from . import textnorm
+from . import m109_labels, textnorm
 from .augment import Augment
-from .paths import ANIMA_LOWCONF, ASSETS, OUTPUT
+from .paths import ANIMA_LOWCONF, ASSETS
 
 MAX_TARGET_CHARS = 150
 """Longest training target, in characters after :func:`normalize_target`. A longer label is
@@ -231,113 +228,6 @@ def load_sfxp(
 
 
 OCR2_TASK = "OCR2:"
-MAINSUB_JSONL = OUTPUT / "mainsub"
-LINEBREAK_JSONL = OUTPUT / "linebreak"
-DOT_FREE = re.compile(r"[\s.．・･…‥]")
-
-
-def break_proposals(d: Path) -> dict[str, dict]:
-    """``linebreak_auto.py apply``'s rows that missed the gate and are still unbroken in
-    their manifest, keyed ``<book>_<page:03d>_<id>``: the row, with the label now as
-    ``cur``. Dot-only labels are not among them (``linebreak_auto.py dots``)."""
-    import json
-
-    cur = {}
-    for name in ("sfxp_speech", "mainsub_text"):
-        p = d / f"manifest_{name}.parquet"
-        if p.exists():
-            df = pd.read_parquet(p)
-            df = df[df.source == name]
-            for b, pg, i, t in zip(df.book, df.page, df.id, df.text):
-                cur[f"{b}_{int(pg):03d}_{i}"] = t
-    out = {}
-    for fn in ("linebreak_suspicious.jsonl", "linebreak_suspicious_mainsub_text.jsonl"):
-        path = LINEBREAK_JSONL / fn
-        if not path.exists():
-            continue
-        for line in open(path, encoding="utf-8"):
-            x = json.loads(line)
-            k = f"{x['book']}_{int(x['page']):03d}_{x['id']}"
-            if k in cur and "\n" not in cur[k] and DOT_FREE.sub("", x["raw"]):
-                out[k] = dict(x, cur=cur[k])
-    return out
-
-
-def waiting_break(x: dict, proposals: dict[str, dict]) -> str | None:
-    """The :func:`break_proposals` key of a ``m109_mainsub.py`` row whose main is that
-    one ``<text>`` box: multi-column text labelled as one line, waiting for review."""
-    sp = x.get("sp", [])
-    if len(sp) != 1 or x.get("trim"):
-        return None
-    k = f"{x['book']}_{int(x['page']):03d}_{sp[0]}"
-    p = proposals.get(k)
-    if p and DOT_FREE.sub("", x["main"]) == DOT_FREE.sub("", p["cur"]):
-        return k
-    return None
-
-
-def filled_breaks() -> dict[str, str]:
-    """Mains with line breaks no review placed, keyed ``<source>:<id>`` (source, id, main;
-    the characters are the proposal's): ``assets/m109_breaks_reader.tsv``, the reader's
-    breaks on the mains that waited on a proposal (``linebreak_read.py fill --apply``),
-    under ``assets/m109_breaks.tsv``, the breaks agents read off the crop."""
-    out = {}
-    for name in ("m109_breaks_reader.tsv", "m109_breaks.tsv"):
-        path = ASSETS / name
-        if not path.exists():
-            continue
-        t = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, quoting=3)
-        out.update(
-            {f"{r.source}:{r.id}": r.main.replace("\\n", "\n") for r in t.itertuples()}
-        )
-    return out
-
-
-def break_filled(x: dict, filled: dict[str, str]) -> bool:
-    """``x`` has :func:`filled_breaks` on the characters it holds now (a one-line fill
-    included: the crop prints one line)."""
-    t = filled.get(f"{x['source']}:{x['id']}")
-    return bool(t) and "".join(t.split()) == "".join(x["main"].split())
-
-
-def with_breaks(x: dict, filled: dict[str, str]) -> str:
-    """A ``m109_mainsub.py`` row's main with its :func:`filled_breaks`; as proposed when
-    it has none or the proposal's characters have changed since."""
-    if break_filled(x, filled):
-        return filled[f"{x['source']}:{x['id']}"]
-    return x["main"]
-
-
-# 1 in RUBY_RAW_SHARE train sub rows headed by an unreviewed ruby read trains, picked by a
-# hash of RUBY_RAW_HASH_SEED and the id (not the run's seed), so the share is the same rows
-# in every run.
-RUBY_RAW_SHARE = 4
-RUBY_RAW_HASH_SEED = 0
-
-
-def ruby_sub_out(x: dict) -> bool:
-    """A ``m109_mainsub.py`` train row whose proposed sub is an unreviewed ruby read outside
-    the ``RUBY_RAW_SHARE`` share: its sub trains only once a review or an agent label
-    replaces it."""
-    return (
-        bool(x.get("ruby_raw"))
-        and bool(x["subp"].strip())
-        and zlib.crc32(f"{RUBY_RAW_HASH_SEED}:{x['id']}".encode()) % RUBY_RAW_SHARE != 0
-    )
-
-
-def sfx_only(x: dict) -> bool:
-    """A ``m109_mainsub.py`` row whose crop holds one SFX main and no other annotated text,
-    whole or partly visible."""
-    return (
-        bool(x["items"])
-        and all(i["k"] == "sfx" for i in x["items"])
-        and not x["part"]
-        and not x["subp"].strip()
-        and not x["trim"]
-        and bool(x["main"].strip())
-    )
-
 
 def load_mainsub(
     split: str,
@@ -350,19 +240,9 @@ def load_mainsub(
     """The main / sub mix (README § main / sub): ``OCR:`` reads the main text of a
     crop, ``OCR2:`` the rest (furigana, smaller lettering), one item per line.
 
-    * Manga109: the detector crops (``manifest_sfxp_det_all``) with ``m109_mainsub.py``'s
-      proposals (``output/ocr/mainsub/m109_mainsub[_val].jsonl``: ``main``, ``subp`` = ruby
-      reads, the agents' fixes, other annotated items), a row reviewed on the page
-      (``assets/m109_mainsub.tsv``) as reviewed, a dropped one out. An unreviewed ``trim``
-      row (its main a box only partly inside) is out, and so is an unreviewed empty main
-      (such crops show text: a box cut under half, a sign). An unreviewed main
-      takes its breaks from :func:`filled_breaks` (:func:`with_breaks`). An unreviewed main
-      with line breaks waiting (:func:`waiting_break`) and none filled is out of ``OCR:`` in
-      train, not of ``OCR2:``. An unreviewed
-      main in ``assets/m109_break_held.tsv`` (line breaks no one settled: the agents' held
-      rows, and mains joining two ``<text>`` boxes on one line) is out of train ``OCR:`` the
-      same way. Of the unreviewed train subs headed by a ruby read no agent fixed
-      (``ruby_raw``), a fixed share trains (:func:`ruby_sub_out`).
+    * Manga109: the detector crops (``manifest_sfxp_det_all``) as ``assets/m109_labels.tsv``
+      holds them (``core.m109_labels``: ``main_out`` and ``sub_kind`` say which rows a crop
+      gives).
     * KO / ZH (``manifest_sfxp_kozh``, train only): ``OCR:`` = the label; ``OCR2:`` =
       ``assets/sub_labels.tsv``'s sub, else ``assets/kozh_sfx.tsv``'s SFX text.
     * ``hito_ko`` (train only; the trainer turns it on): the ``hito_v4_ko`` rows of
@@ -372,16 +252,8 @@ def load_mainsub(
     * Anima (``assets/anima_mainsub.tsv``, train only; the review page's ``anima_lowconf``
       rows as applied, ``drop`` out): ``OCR:`` = the main, ``""`` a negative;
       ``OCR2:`` = the sub, ``""`` a negative that goes in with the reviewed Manga109 ones.
-    * Agent labels (``assets/m109_agent_subs.tsv``) take the place of an unreviewed
-      proposal: ``typed`` gives the sub, ``empty`` an ``OCR2:`` negative in the SFX-only
-      group, ``other`` (text the agent did not type) no ``OCR2:`` row; a ``main`` there
-      replaces the proposed main.
-    * ``OCR2:`` only where there is a sub to read: a reviewed one, or a proposal on a crop
-      with no partly visible text. An empty sub is no row, except the ``OCR2:`` negatives
-      (train only): a Manga109 row reviewed ``ok`` with an empty sub,
-      an unreviewed Manga109 crop holding one SFX and nothing else annotated
-      (:func:`sfx_only`), and a ``swaprelax_v5`` crop with no sub label (proofread KO
-      speech lines).
+    * ``OCR2:`` negatives (train only): the Manga109 ones ``sub_kind`` names and a
+      ``swaprelax_v5`` crop with no sub label (proofread KO speech lines).
 
     Negatives (target ``""``) are at most ``neg_share`` of each prompt's rows (``OCR2:``:
     counted with the ruby subs the quarter leaves out). The reviewed
@@ -389,8 +261,6 @@ def load_mainsub(
     SFX-only crops and the KO / ZH ones (1 : 1). ``metric`` is
     ``main`` / ``main_kozh`` / ``main_neg`` / ``sub`` / ``sub_neg``. ``limit`` caps every
     ``metric`` group."""
-    import json
-
     d = m109.derived_root()
     rng = np.random.default_rng(seed)
     rd = lambda p: (  # noqa: E731
@@ -399,23 +269,6 @@ def load_mainsub(
         else None
     )
     un = lambda t: t.replace("\\n", "\n")  # noqa: E731
-    rev = {}
-    if (t := rd(ASSETS / "m109_mainsub.tsv")) is not None:
-        rev = {
-            f"{r.source}:{r.id}": (r.status, un(r.main), un(r.sub))
-            for r in t.itertuples()
-        }
-    # agent labels (verdict typed / empty / other), below a user review
-    agent = {}
-    if (t := rd(ASSETS / "m109_agent_subs.tsv")) is not None:
-        agent = {
-            f"{r.source}:{r.id}": (r.verdict, un(r.main), un(r.sub))
-            for r in t.itertuples()
-        }
-    # agents' held rows: label and crop differ, columns unclear
-    held = set()
-    if (t := rd(ASSETS / "m109_break_held.tsv")) is not None:
-        held = {f"{r.source}:{r.id}" for r in t.itertuples()}
     subl = {}
     if (t := rd(ASSETS / "sub_labels.tsv")) is not None:
         subl = {(r.source, r.id): un(r.sub) for r in t.itertuples()}
@@ -425,83 +278,39 @@ def load_mainsub(
     det = pd.read_parquet(d / "manifest_sfxp_det_all.parquet")
     det = det[det.split == split]
     geo = {p: (w, h, o) for p, w, h, o in zip(det.path, det.w, det.h, det.orient)}
-    name = "m109_mainsub.jsonl" if split == "train" else f"m109_mainsub_{split}.jsonl"
     recs = []
-    # train only: val keeps every row, so val reads stay comparable across runs
-    proposals = break_proposals(d) if split == "train" else {}
-    filled = filled_breaks()
-    n_trim = n_drop = n_rev = n_empty = n_wait = n_held = n_ruby = 0
-    for line in open(MAINSUB_JSONL / name, encoding="utf-8"):
-        x = json.loads(line)
-        if x["path"] not in geo:
+    lab = m109_labels.read()
+    lab = lab[(lab.split == split) & lab.path.isin(geo)]
+    n_out = lab.main_out.value_counts().to_dict()
+    n_rev = int((lab.status == "reviewed").sum())
+    n_ruby = int((lab.sub_kind == "ruby_out").sum())
+    for x in lab.itertuples():
+        if x.main_out in ("drop", "trim", "empty"):
             continue
-        w, h, o = geo[x["path"]]
-        v = rev.get(f"{x['source']}:{x['id']}")
-        a = agent.get(f"{x['source']}:{x['id']}") if v is None else None
-        if v is not None and v[0] == "drop":
-            n_drop += 1
-            continue
-        if v is None and x["trim"]:
-            n_trim += 1
-            continue
-        # an empty main proposal: no annotated text whole inside, yet text shows (a box
-        # cut under half, a sign the annotation lacks): "" would teach ignoring it
-        if v is None and not x["main"].strip():
-            n_empty += 1
-            continue
-        if v is not None:
-            n_rev += 1
-            main, sub, done = v[1], v[2], True
-        else:
-            main, sub = with_breaks(x, filled), x["subp"]
-            done = not x["part"]
-        if a is not None:
-            main = a[1] or main
-            sub, done = a[2], a[0] != "other"
+        w, h, o = geo[x.path]
         base = dict(
-            book=x["book"],
-            page=x["page"],
-            id=x["id"],
+            book=x.book,
+            page=int(x.page),
+            id=x.id,
             orient=o,
             w=w,
             h=h,
-            path=x["path"],
+            path=x.path,
+            source="m109_" + x.cat,
         )
-        if (
-            v is None
-            and waiting_break(x, proposals)
-            and not break_filled(x, filled)
-        ):
-            n_wait += 1
-        elif v is None and split == "train" and f"{x['source']}:{x['id']}" in held:
-            n_held += 1
-        else:
+        if not x.main_out:
+            recs.append(dict(base, text=x.main, task=OCR_TASK, kind="main"))
+        if x.sub_kind in ("sub", "neg_m109", "neg_sfx"):
+            neg = x.sub_kind != "sub"
             recs.append(
                 dict(
                     base,
-                    text=main,
-                    task=OCR_TASK,
-                    kind="main",
-                    source="m109_" + x["cat"],
-                )
-            )
-        if done and split == "train" and v is None and a is None and ruby_sub_out(x):
-            done = False
-            n_ruby += 1
-        if done:
-            rev_neg = v is not None and not sub.strip()
-            agent_neg = a is not None and not sub.strip()
-            neg = split == "train" and (
-                rev_neg or agent_neg or (v is None and a is None and sfx_only(x))
-            )
-            recs.append(
-                dict(
-                    base,
-                    text=sub,
+                    text=x.sub,
                     task=OCR2_TASK,
                     kind="sub_neg" if neg else "sub",
-                    source="m109_" + x["cat"],
-                    neg_group=("m109" if rev_neg else "sfx_only") if neg else None,
+                    neg_group=("m109" if x.sub_kind == "neg_m109" else "sfx_only")
+                    if neg
+                    else None,
                 )
             )
     n_anima = 0
@@ -626,9 +435,9 @@ def load_mainsub(
         parts += [pos, neg.iloc[:n]]
     out = pd.concat(parts, ignore_index=True)
     print(
-        f"[data] mainsub {split}: reviewed {n_rev}, dropped {n_drop}, unreviewed trim "
-        f"out {n_trim}, unreviewed empty main out {n_empty}, unreviewed "
-        f"waiting break main out {n_wait}, held break main out {n_held}, unreviewed ruby sub out {n_ruby}, "
+        f"[data] mainsub {split}: reviewed {n_rev}, main out "
+        f"{ {k: v for k, v in n_out.items() if k} }, "
+        f"unreviewed ruby sub out {n_ruby}, "
         f"anima_lowconf crops {n_anima}, hito_v4_ko rows {n_hito}, empty sub out "
         f"{int(no_sub.sum())}; {out.groupby(['task', 'metric']).size().to_dict()}",
         flush=True,

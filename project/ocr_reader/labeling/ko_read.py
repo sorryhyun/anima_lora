@@ -2,8 +2,8 @@
 """A reader over the review page's label rows, as trained (the manifest crops), with its
 confidence: the KO ``OCR:`` crops of ``manifest_sfxp_kozh.parquet`` (gelnote_ko,
 swaprelax_v5) and the hito v4 self-labels (``manifest_pseudo_hito_v4.parquet``, as
-``hito_v4_ja`` / ``hito_v4_ko``), and with ``--sources mainsub_det`` the Manga109 det crops
-of ``m109_mainsub.py`` (``--mainsub``; the label is the proposed main). The output is the review page's ``--flags`` file
+``hito_v4_ja`` / ``hito_v4_ko``), and with ``--sources mainsub_det`` the Manga109 train det
+crops (the label: ``assets/m109_labels.tsv``'s main, dropped rows out). The output is the review page's ``--flags`` file
 (``review_page.py``: the read line, and the ``lowest logprob`` sort on ``conf``).
 
 The reader is anime_tools' default (v8_preview; ``--version v7`` for the opt-in v7);
@@ -25,7 +25,6 @@ every N-th crop each, merged into ``--out``); one reader leaves the card half id
 from __future__ import annotations
 
 import argparse
-import json
 import subprocess
 import sys
 import time
@@ -35,6 +34,7 @@ import cv2
 import pandas as pd
 
 from library.env import resolve_under_home
+from project.ocr_reader.core import m109_labels
 from project.ocr_reader.core import manga109 as m109
 from project.ocr_reader.core.textnorm import training_target
 
@@ -44,7 +44,7 @@ MAINSUB = ("mainsub_det",)
 CHUNK = 2048  # crops held in memory at once
 
 
-def rows(d: Path, sources: list[str], mainsub: Path) -> pd.DataFrame:
+def rows(d: Path, sources: list[str]) -> pd.DataFrame:
     kz = pd.read_parquet(d / "manifest_sfxp_kozh.parquet")
     parts = [kz[kz.source.isin(sources)]]
     if any(s in HITO for s in sources):
@@ -52,16 +52,9 @@ def rows(d: Path, sources: list[str], mainsub: Path) -> pd.DataFrame:
         h = h.assign(source="hito_v4_" + h.id.str.rsplit("_", n=1).str[1])
         parts.append(h[h.source.isin(sources)])
     if any(s in MAINSUB for s in sources):
-        ms = [json.loads(line) for line in open(mainsub, encoding="utf-8")]
-        parts.append(
-            pd.DataFrame(
-                [
-                    dict(source=x["source"], id=x["id"], text=x["main"], path=x["path"])
-                    for x in ms
-                    if x["source"] in sources
-                ]
-            )
-        )
+        lab = m109_labels.read()
+        lab = lab[(lab.split == "train") & lab.source.isin(sources) & (lab.status != "drop")]
+        parts.append(lab.rename(columns={"main": "text"}))
     cols = ["source", "id", "text", "path"]
     return pd.concat([p[cols] for p in parts], ignore_index=True)
 
@@ -72,12 +65,6 @@ def main():
     )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--sources", nargs="+", default=[*KOZH, *HITO])
-    ap.add_argument(
-        "--mainsub",
-        type=Path,
-        default=Path("output/ocr/mainsub/m109_mainsub.jsonl"),
-        help="m109_mainsub.py's rows (for --sources mainsub_det)",
-    )
     ap.add_argument("--procs", type=int, default=1, help="readers run at once")
     ap.add_argument("--shard", help=argparse.SUPPRESS)  # "k/n": --procs' children
     ap.add_argument(
@@ -120,7 +107,7 @@ def main():
         r = df.read.fillna("")
         todo = df.index[r.str.contains("[…♡]") if a.refold else r == ""]
     else:
-        df = rows(d, a.sources, resolve_under_home(a.mainsub))
+        df = rows(d, a.sources)
         df["read"], df["conf"], df["task"], df["why"] = "", float("nan"), "", ""
         todo = df.index
     if a.procs > 1:

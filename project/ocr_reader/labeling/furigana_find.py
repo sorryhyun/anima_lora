@@ -6,8 +6,8 @@ probe finds the ruby by ink projection and reads it alone with a reader:
 
 ``find`` (CPU) — vertical crops whose label holds a kanji (``--orient horizontal``: the
 crops whose ink reads as rows, turned 90° so their ruby sits right of a column, boxes
-turned back). Ink as ``linebreak_auto``
-(Otsu, edge-touching components dropped); the x projection splits into runs. Main
+turned back). Ink: Otsu, edge-touching
+components dropped (``core.crops.ink_mask``); the x projection splits into runs. Main
 columns are runs ≥ ``--main_frac`` × the median wide run (``wm``, the main glyph size);
 a ruby run is narrower than ``--ruby_frac`` · wm, sits right of a main column within
 ``--ruby_gap`` · wm, and its components are no taller than ``--ruby_glyph`` · wm. A main
@@ -15,7 +15,7 @@ run with a valley in its right part (ruby touching the column in projection) is 
 there. A ruby run splits along y at gaps ≥ ``--group_gap`` · wm into groups (one per
 word). Each group is aligned to the label: main column j (right to left) ↔ label line j
 when the counts agree; the group's y-span maps onto the line's characters by
-``linebreak_auto.glyph_weight``; ``aligned`` = a kanji lies under it.
+``core.crops.glyph_weight``; ``aligned`` = a kanji lies under it.
 
 ``read`` (GPU, daemon) — each group cut at the 4 px margin and read with ``OCR:``.
 

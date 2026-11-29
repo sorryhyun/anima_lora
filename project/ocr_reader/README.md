@@ -61,7 +61,7 @@ earlier versions of this file: `_archive/ocr_reader/` (local).
 
 | source | split | `OCR:` | `OCR2:` |
 |---|---|---|---|
-| Manga109 detector crops (`mainsub_det`: `manifest_sfxp_det_all`, labels `output/ocr/mainsub/m109_mainsub[_val].jsonl`) | train, val | main | sub; `""` on a row reviewed `ok` with an empty sub, and on an SFX-only crop (one SFX, no other annotated text whole or partly inside) |
+| Manga109 detector crops (`mainsub_det`: `manifest_sfxp_det_all`, labels `assets/m109_labels.tsv`) | train, val | main | sub; `""` per § What trains |
 | KO / ZH (`manifest_sfxp_kozh`) | train | the label | `assets/sub_labels.tsv`, else `assets/kozh_sfx.tsv`; `""` on a `swaprelax_v5` crop with neither |
 | hito v4 KO self-labels (`hito_v4_ko`: `manifest_pseudo_hito_v4`, ids ending `_ko`, the hito crops as cut) | train, in the trainer by default (`--no_hito_ko` leaves it out) | the label, every row | none |
 | Anima low-confidence reads (`anima_lowconf`: `assets/anima_mainsub.tsv`, crops under `ANIMA_LOWCONF_ROOT`) | train | the reviewed main (`""` = no text) | the reviewed sub; `""` when empty, with the reviewed Manga109 negatives |
@@ -72,61 +72,63 @@ still label the speech inside the detector crops.
 
 ### What trains
 
-`crop_dataset.load_mainsub`, per Manga109 crop:
+`crop_dataset.load_mainsub` reads each Manga109 crop's row of `assets/m109_labels.tsv`
+(`core/m109_labels.py`): its `main`, `sub`, and two columns that say which rows the crop gives.
 
-| state | `OCR:` | `OCR2:` |
+| `main_out` | `OCR:` | `OCR2:` |
 |---|---|---|
-| reviewed `drop` | out | out |
-| reviewed | the main as reviewed | the sub as reviewed; `""` if empty (train) |
-| agent `typed` | the agent's main if set, else the proposed main | the agent's sub |
-| agent `empty` | the same | `""` (train, SFX-only group) |
-| agent `other` (text inside, not typed) | the same | out |
-| unreviewed `trim` | out | out |
-| unreviewed, main empty | out | out |
-| unreviewed, line breaks waiting on review (none filled) or held (`m109_break_held.tsv`) (train) | out | as the rows below |
-| unreviewed, partly visible text in the crop | the proposed main | out |
-| unreviewed, SFX only (train) | the proposed main | `""` |
-| unreviewed, other | the proposed main | the proposed sub, if not empty |
+| `""` | the main | per `sub_kind` |
+| `wait` / `held`: unreviewed, line breaks no one settled (train) | out | per `sub_kind` |
+| `trim`: unreviewed, the main a box only partly inside; `empty`: unreviewed empty main; `drop` | out | out |
+
+| `sub_kind` | `OCR2:` | rows |
+|---|---|---|
+| `sub` | the sub | a reviewed or agent sub; an unreviewed proposal on a crop with no partly visible text |
+| `neg_m109` | `""` | a reviewed empty sub (train) |
+| `neg_sfx` | `""` | an unreviewed SFX-only crop (one SFX, nothing else annotated whole or partly inside), an agent's empty sub (train) |
+| `ruby_out` | out | an unreviewed train sub headed by a ruby read no agent fixed, outside the trained quarter |
+| `""` | out | partly visible text in an unreviewed crop, an agent's `other`, no sub |
 
 - Negatives (target `""`) are at most `--neg_share` (0.2) of each prompt's rows. The reviewed
   Manga109 negatives go in first; the rest of the share is split 1 : 1 between SFX-only crops
   and `swaprelax_v5` crops, each drawn at random.
-- Of the unreviewed train subs headed by a ruby read no agent fixed (`ruby_raw` in
-  `m109_mainsub.jsonl`), one fixed quarter trains (`RUBY_RAW_SHARE`, picked by a hash of the id,
-  the same for every seed); the other three quarters never train.
+- Of the unreviewed train subs headed by a ruby read no agent fixed, one fixed quarter trains
+  (`RUBY_RAW_SHARE`, picked by a hash of the id, the same for every seed).
 - A target over 150 normalized characters is dropped, main and sub each on their own.
 - Val reads `main` / `main_neg` / `sub`; the best checkpoint is picked by `main_exact`.
 
 ## Labeling
 
+### The label file
+
+`assets/m109_labels.tsv` holds every Manga109 crop's label, train and val; columns in
+`core/m109_labels.py`. `status` is `reviewed` (the page), `drop`, `agent`, `fixed` (an
+unreviewed main corrected off the page) or `proposal`. Only `reviewed` changes how a crop
+trains.
+
+- `apply_review.py` writes the reviewed and dropped rows.
+- `m109_mainsub.py` rebuilds the proposals and merges them in: a `reviewed` / `drop` / `agent` /
+  `fixed` row stays; an unreviewed row takes the new proposal but keeps its main (its line
+  breaks, a reader's `…` count) and `wait` / `held` while the characters, dots and whitespace
+  aside, are unchanged.
+
 ### Proposals
 
-Manga109 rows are proposed by `labeling/m109_mainsub.py` from the annotations. An agent label
-(`assets/m109_agent_subs.tsv`: source, id, verdict, main, sub, pass) replaces the proposal, and a
-reviewed row (`assets/m109_mainsub.tsv`: source, id, status, main, sub) replaces both.
+`labeling/m109_mainsub.py` proposes each crop's main and sub from the annotations.
 
 - An annotated item (COO SFX polygon or `<text>` box) is in the crop at 0.8 of its convex hull
   or more, partly visible from 0.05 to 0.8.
 - main and sub follow § main / sub over the items in the crop; glyph size is
   `sqrt(hull area / glyphs)`.
-- sub (`subp`): per `<text>` box, the furigana first (the agents' fix where they reviewed it, else
+- sub: per `<text>` box, the furigana first (the agents' fix where they reviewed it, else
   the ruby read), then the other items in the crop.
 - With no item whole inside, a speech box at least 0.3 inside becomes the main, cut to the
   columns and glyphs that show (`trim`).
-- An unreviewed main takes the line breaks agents read off its crop (`assets/m109_breaks.tsv`);
-  its characters stay the proposal's.
-- A main that is one `<text>` box whose automatic breaks missed `linebreak_auto.py apply`'s gate
-  waits on a line-break proposal. `labeling/linebreak_read.py` reads its crop whole with two tuned
-  readers and carries the first one's lines onto the label; `fill --apply` writes the rows in
-  state `pass` (the readers agree, no mark column the ink projection saw is missing, at least as
-  many lines as ink columns, both reads within 0.3 of the label) to
-  `assets/m109_breaks_reader.tsv`, and those mains train with these breaks. The others stay
-  waiting, on the page's `linebreak suspicious` sort. Deleting the file puts every filled main
-  back to waiting.
 - The annotations do not cover unannotated text (signs, titles, asides outside a box) or smaller
   lettering inside one `<text>` box; only review adds those.
 
-Rebuilding the proposals (after a change to the annotations, the ruby reads or `m109_mainsub.py`):
+Rebuilding the proposals (after a change to the annotations, the ruby reads or `m109_mainsub.py`;
+it merges into the label file):
 
 ```
 python project/ocr_reader/ocr/build_sfx_prefix.py --det_all
@@ -142,9 +144,9 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 - Never label from `animetext-ocr`, and never train on AnimeText rows or pseudo rows derived from
   them (CC-BY-NC-SA; a shipped reader is built without them).
 - `swaprelax_v5` was audited by agents and the user read every gelnote KO row: neither set is
-  "unreviewed".- Which sources give `OCR2:` negatives is the user's call (§ Sources).
-- Mains waiting on a line-break proposal stay out of training; agents do not fill them. A
-  reader's breaks fill the ones that pass `linebreak_read.py`'s gate (§ Proposals).
+  "unreviewed".
+- Which sources give `OCR2:` negatives is the user's call (§ Sources).
+- A main whose line breaks no one settled (`wait` / `held`) stays out of `OCR:` until reviewed.
 - Merged blocks go.
 
 ### The review page
@@ -161,20 +163,14 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 - The export holds changed rows only, against the assets and manifests at build time: rebuild the
   page after each apply. A fix made outside the page is undone by the browser's saved edit at the
   next export; drop the row from a later export if it carries the old text again.
-- From every export, filter `3261138_279400` and the stale `軍神か……` edit
-  (`Nekodama_007_0004b534` → `…`).
-- A row already in `assets/m109_mainsub.tsv` shows the applied main and sub and starts reviewed;
-  so does a manifest-source row listed in `assets/manifest_reviewed.tsv` (`source`, `id`, `by`:
-  the rows an agent pass applied).
-  The page shows no proposal text.
+- A reviewed or dropped row of `assets/m109_labels.tsv` starts reviewed; so does a
+  manifest-source row listed in `assets/manifest_reviewed.tsv` (`source`, `id`, `by`: the rows an
+  agent pass applied). Every Manga109 box holds the label as it trains; the meta line says when the
+  main does not train (`main_out`).
 - The `has` filter lists rows by what the boxes hold (main only, sub only, both, partly visible
   text). The default `suspicion` sort puts `trim`, then partly visible text, first.
-- The `linebreak suspicious` sort lists the waiting mains, the box holding the reader's breaks:
-  the rows the two readers split on first, then a mark column maybe joined to the line before it,
-  then fewer lines than ink columns or a far read. A new reader or new waiting rows:
-  `linebreak_read.py read` for both readers, then `fill --apply`, before the page is rebuilt.
 - A row holding one `<text>` box with ruby starts from its furigana row's sub edits.
-- Where apply writes: `mainsub_*` → `assets/m109_mainsub.tsv`; other sources' subs →
+- Where apply writes: `mainsub_det` → `assets/m109_labels.tsv`; other sources' subs →
   `assets/sub_labels.tsv`; `k3_ko` / `k3_zh` (the K3 gate) → `assets/k3_gelnote.tsv` (`ok` / edit
   → `checked`, drop → `skip`); `anima_lowconf` → `assets/anima_mainsub.tsv`; `reader_split` →
   `assets/reader_split_mainsub.tsv` (not trained yet). The manifests are not touched.
@@ -190,24 +186,25 @@ python project/ocr_reader/labeling/m109_mainsub.py \
 
 1. Copy it to `assets/review_<MMDD><letter>.tsv`, run `labeling/apply_review.py <tsv>` with
    `ANIMA_MANGA109S_ROOT` exported (earlier edits show as "stale": already applied), then move it
-   to `_archive/ocr_reader/assets_applied_exports/`. The user deletes the Downloads file.
+   to `_archive/ocr_reader/assets_applied_exports/`. The user deletes the Downloads file. Two
+   stale browser edits are dropped by apply itself (`IGNORE`).
 2. Retrain only when asked.
 3. Rebuild the page:
 
    ```
    python project/ocr_reader/labeling/review_page.py --out ~/ko_label_review \
-       --flags output/ocr/eval/ko_reads_mainsub_1128_1413.parquet \
-               output/ocr/eval/mainsub_det_reads_v8_preview.parquet \
-       --doujin_reads output/ocr/eval/sfx_mainsub_1128_1413_cap4_ocr.jsonl \
-       --k3_reads output/ocr/eval/k3_mainsub_1128_1413.jsonl \
+       --flags output/ocr/eval/ko_reads_mainsub_1129_0115.parquet \
+               output/ocr/eval/mainsub_det_reads_mainsub_1128_1413.parquet \
+       --doujin_reads output/ocr/eval/sfx_mainsub_1129_0115_cap4_ocr.jsonl \
+       --k3_reads output/ocr/eval/k3_mainsub_1129_0115.jsonl \
        --ruby output/ocr/furigana/ruby_all_read_u3p12.jsonl --ruby_fix output/ocr/furigana/agent \
        --mainsub output/ocr/mainsub/m109_mainsub.jsonl --anima_lowconf --reader_split
    ```
 
    The `--flags` (`labeling/ko_read.py`; the second file `--sources mainsub_det --procs 2`),
-   `--doujin_reads` and `--k3_reads` files are `mainsub_1128_1413` ep3's reads, except the
-   mainsub_det file, which is v8_preview's (`mainsub_1127_2337`); the page names every `--flags`
-   reader. A new reader swaps them.
+   `--doujin_reads` and `--k3_reads` files are `mainsub_1129_0115` ep3's reads, except the
+   mainsub_det file (`mainsub_1128_1413`'s); the page names every `--flags` reader. A new reader
+   swaps them.
 
 ### Agent passes
 
@@ -215,7 +212,7 @@ python project/ocr_reader/labeling/m109_mainsub.py \
   `output/ocr/<source>/agents/b<NN>_a<k>/` folder (`batch.tsv` in, `out.tsv` out) and with no
   shared script: agents sharing a scratchpad overwrote each other's files.
 - A simple check (which of the label and a reader's read the crop shows) runs one Sonnet agent
-  per batch, with no vote (the user, 2026-11-28).
+  per batch, with no vote.
 - The page puts the majority main in the box where two agree and lists every agent's read.
 - `labeling/anima_agents_apply.py` writes every row where two agents agree with status `agent`;
   split rows stay on the page. A touched `agent` row exports as the user's `ok` / edit.
@@ -246,7 +243,7 @@ Decided folds, in order:
    `...` / `…` / `……` stay as labelled in the target; `.` runs stay (Korean keeps `..` / `...`
    apart from `…`). Japanese speech labels take `ellipsis_fold` (`core/labels.py`).
    A dot run on a line of its own (alone, or before `?` / `!`) is labelled `…` whatever its dots
-   (`했으니까\n…`, `…?`), not `...` (the user, 2026-11-28); inside a line the dots are typed as
+   (`했으니까\n…`, `…?`), not `...`; inside a line the dots are typed as
    lettered (`레..레슨`).
 7. Drawn-out lines: outside a Hangul string, a run of `ー` / `―` / hyphens (any mix, any count) →
    one `ー`, Chinese included; a `~` run → one `~`. A hyphen run touching an ASCII letter or digit

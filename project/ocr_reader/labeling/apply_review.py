@@ -14,45 +14,40 @@ Manifests per source: gelnote_ko / gelnote_zh → ``manifest_pseudo_gelnote_{ko,
 ``manifest_sfxp_kozh``;
 swaprelax_v5 → ``manifest_pseudo_swaprelax_v5`` + ``manifest_sfxp_kozh``;
 hito_v4_ja / hito_v4_ko → ``manifest_pseudo_hito_v4``;
-linebreak_suspicious / dots_suspicious / odd_dots / furigana → ``manifest_sfxp_speech``; for
-all but furigana ``orig`` is a proposal, so ``ok`` writes it too and a row matches when its
-text equals ``orig`` blind to whitespace and dot glyphs. Each manifest
-is copied to ``<name>.pre_review.parquet`` once, before its first change.
+furigana → ``manifest_sfxp_speech``. Each manifest is copied to
+``<name>.pre_review.parquet`` once, before its first change.
 
-mainsub_det / mainsub_speech (``--mainsub`` sources) → ``assets/m109_mainsub.tsv``
-(source, id, status, main, sub; ``\\n`` escaped), one row per crop, replaced whole on each
-export: ``ok`` / ``edit`` (or a sub typed without either) → status ``ok`` with the main box
-(``orig`` = the proposal for ``ok``) and the sub (the exported one, ``-`` = none); ``drop`` →
-status ``drop``. The manifests are not touched; ``core.crop_dataset`` reads the file.
+mainsub_det (``--mainsub``) → ``assets/m109_labels.tsv`` (``write_m109``).
 
 anima_lowconf (``anima_lowconf.py``'s v7 reads of the Anima training set) →
-``assets/anima_mainsub.tsv``, the same columns and rules as ``m109_mainsub.tsv``.
+``assets/anima_mainsub.tsv`` (source, id, status, main, sub; ``\\n`` escaped), one row per
+crop, replaced whole on each export: ``ok`` / ``edit`` (or a sub typed without either) →
+status ``ok`` with the main box (``orig`` for ``ok``) and the sub (the exported one, ``-`` =
+none); ``drop`` → status ``drop``.
 
 reader_split (cjk_rl's kana crops the two readers split on) → ``assets/reader_split_mainsub.tsv``,
 the same columns and rules.
 
 doujin_sfx → ``assets/sfx_labels_sincos_597.tsv`` (the doujin gate's labels, by ``row``):
 ``edit`` writes ``text_hand`` (a line break as a space), ``edit`` / ``ok`` set ``status`` to ``checked``, ``drop`` sets
-it to ``unchecked`` (``eval_sfx.py`` skips those rows; the row stays in the file). The file is
-copied to ``sfx_labels_sincos_597.pre_review.tsv`` once, before its first change.
+it to ``unchecked`` (``eval_sfx.py`` skips those rows; the row stays in the file).
 
 k3_ko / k3_zh → ``assets/k3_gelnote.tsv`` (the KO / ZH gate, by ``id``): ``edit`` writes
 ``text`` with its line breaks (the field is quoted; ``eval_k3``'s exact and spaced keys fold
 them), ``edit`` / ``ok`` set ``status`` to ``checked``, ``drop`` sets it to ``skip``
-(``eval_k3.py`` skips those rows). Backup ``k3_gelnote.pre_review.tsv``.
+(``eval_k3.py`` skips those rows).
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 from pathlib import Path
 
 import pandas as pd
 
+from project.ocr_reader.core import m109_labels
 from project.ocr_reader.core import manga109 as m109
-from project.ocr_reader.core.labels import ellipsis_fold
 from project.ocr_reader.core.paths import ASSETS
 from project.ocr_reader.core.textnorm import collapse_keep_lines
 
@@ -62,24 +57,15 @@ TARGETS = {
     "gelnote_zh": ["pseudo_gelnote_zh", "sfxp_kozh"],
     "hito_v4_ja": ["pseudo_hito_v4"],
     "hito_v4_ko": ["pseudo_hito_v4"],
-    "linebreak_suspicious": ["sfxp_speech"],
-    "dots_suspicious": ["sfxp_speech"],
-    "odd_dots": ["sfxp_speech"],
     "furigana": ["sfxp_speech"],
 }
 DOUJIN = ASSETS / "sfx_labels_sincos_597.tsv"
 K3 = ASSETS / "k3_gelnote.tsv"
 GATES = {"doujin_sfx", "k3_ko", "k3_zh"}
-MAINSUB = {"mainsub_det", "mainsub_speech"}
+MAINSUB = {"mainsub_det"}
+# edits the browser's saved state keeps exporting after the row was fixed off the page
+IGNORE = {"3261138_279400", "Nekodama_007_0004b534"}
 ANIMA = {"anima_lowconf"}
-APPLY_OK = {"linebreak_suspicious", "dots_suspicious", "odd_dots"}
-"""Sources whose page text is a proposal, not the manifest's text: ``ok`` applies it."""
-
-
-def flat_key(t: str) -> str:
-    """A proposal source's match key: the text without whitespace or dot glyphs (the
-    proposal changes breaks and dot spelling only; a dot-only label keys to "")."""
-    return re.sub(r"[\s.．・･…‥]", "", t)
 
 
 def unescape(s: str) -> str:
@@ -102,6 +88,9 @@ def main():
     ap.add_argument("--dry_run", action="store_true")
     a = ap.parse_args()
     rv = pd.read_csv(a.tsv, sep="\t", dtype=str, keep_default_na=False, quoting=3)
+    if (ign := rv.id.isin(IGNORE)).any():
+        print(f"[apply] ignored {int(ign.sum())} stale browser edits {sorted(rv.id[ign])}")
+        rv = rv[~ign]
     rv["orig"] = rv.orig.map(unescape)
     # an edit is stored as training reads it
     rv["new"] = rv.new.map(unescape).map(collapse_keep_lines)
@@ -111,7 +100,7 @@ def main():
     if rv.source.isin(["k3_ko", "k3_zh"]).any():
         apply_k3(rv[rv.source.isin(["k3_ko", "k3_zh"])], a.dry_run)
     if rv.source.isin(MAINSUB).any():
-        write_mainsub(rv[rv.source.isin(MAINSUB)], a.dry_run)
+        write_m109(rv[rv.source.isin(MAINSUB)], a.dry_run)
         rv = rv[~rv.source.isin(MAINSUB)]
     if rv.source.isin(ANIMA).any():
         write_mainsub(
@@ -131,10 +120,7 @@ def main():
         path = d / f"manifest_{name}.parquet"
         df = pd.read_parquet(path)
         srcs = [s for s in rv.source.unique() if name in TARGETS.get(s, ())]
-        act = rv.status.isin(["edit", "drop"]) | (
-            rv.source.isin(APPLY_OK) & (rv.status == "ok")
-        )
-        sub = rv[rv.source.isin(srcs) & act]
+        sub = rv[rv.source.isin(srcs) & rv.status.isin(["edit", "drop"])]
         if name == "sfxp_kozh":
             key = df.source.astype(str) + ":" + df.id.astype(str)
         elif name == "sfxp_speech":  # the review id is <book>_<page:03d>_<text id>
@@ -149,19 +135,14 @@ def main():
         for r in sub.itertuples():
             k = f"{r.source}:{r.id}" if name == "sfxp_kozh" else r.id
             i = pos.get(k)
-            proposal = r.source in APPLY_OK
             cur = None if i is None else df.text.iat[i]
-            if cur is None or (
-                flat_key(cur) != flat_key(r.orig) if proposal else cur != r.orig
-            ):
+            if cur is None or cur != r.orig:
                 stale.append(r.id)
                 continue
             if r.status == "drop":
                 dropped.append(df.index[i])
                 continue
-            new = r.orig if r.status == "ok" else r.new
-            if proposal:
-                new = ellipsis_fold(new)
+            new = r.new
             if new != cur:
                 df.iat[i, df.columns.get_loc("text")] = new
                 edited += 1
@@ -205,9 +186,6 @@ def apply_k3(rv: pd.DataFrame, dry_run: bool) -> None:
     )
     if dry_run or not (edited or checked or dropped):
         return
-    bak = K3.with_name(K3.stem + ".pre_review.tsv")
-    if not bak.exists():
-        shutil.copy2(K3, bak)
     df.to_csv(K3, sep="\t", index=False)
 
 
@@ -238,9 +216,6 @@ def apply_doujin(rv: pd.DataFrame, dry_run: bool) -> None:
     )
     if dry_run or not (edited or checked or dropped):
         return
-    bak = DOUJIN.with_name(DOUJIN.stem + ".pre_review.tsv")
-    if not bak.exists():
-        shutil.copy2(DOUJIN, bak)
     df.to_csv(DOUJIN, sep="\t", index=False, lineterminator="\r\n")  # the file is CRLF
 
 
@@ -269,10 +244,41 @@ def write_marks(rv: pd.DataFrame, dry_run: bool) -> None:
         out.to_csv(path, sep="\t", index=False, quoting=3)
 
 
-def write_mainsub(rv: pd.DataFrame, dry_run: bool, path: Path | None = None) -> None:
-    """The main / sub rows → ``path`` (``assets/m109_mainsub.tsv`` by default; see the
-    module docstring); rows the export leaves out stay."""
-    path = path or ASSETS / "m109_mainsub.tsv"
+def write_m109(rv: pd.DataFrame, dry_run: bool) -> None:
+    """The ``mainsub_det`` rows → ``assets/m109_labels.tsv`` (``core.m109_labels``): ``ok`` /
+    edit (or a sub typed without either) → ``reviewed`` with the main box (``orig`` for
+    ``ok``) and the sub (the exported one, ``-`` = none); ``drop`` → ``drop``."""
+    lab = m109_labels.read()
+    pos = {(s, i): k for k, (s, i) in enumerate(zip(lab.source, lab.id))}
+    sub_col = rv["sub"] if "sub" in rv.columns else pd.Series("", index=rv.index)
+    n, missing = 0, []
+    for r, b in zip(rv.itertuples(), sub_col):
+        if not r.status and b == "":
+            continue
+        k = pos.get((r.source, r.id))
+        if k is None:
+            missing.append(r.id)
+            continue
+        if r.status == "drop":
+            new = dict(status="drop", main_out="drop", sub_kind="")
+        else:
+            sub = "" if b in ("", "-") else collapse_keep_lines(unescape(b))
+            main = r.new if r.status == "edit" else r.orig
+            new = m109_labels.reviewed(lab.split.iat[k], main, sub)
+        for c, v in new.items():
+            lab.iat[k, lab.columns.get_loc(c)] = v
+        n += 1
+    print(
+        f"[m109_labels] {n} rows applied, {len(missing)} not in the file {missing[:5]}; "
+        f"reviewed {int((lab.status == 'reviewed').sum())}, drop {int((lab.status == 'drop').sum())}"
+    )
+    if not dry_run:
+        m109_labels.write(lab)
+
+
+def write_mainsub(rv: pd.DataFrame, dry_run: bool, path: Path) -> None:
+    """The main / sub rows → ``path`` (see the module docstring); rows the export leaves
+    out stay."""
     cols = ["source", "id", "status", "main", "sub"]
     old = (
         pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, quoting=3)

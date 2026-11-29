@@ -23,25 +23,15 @@ they head the ``mainsub_*`` sub proposals, and the ``furigana`` /
 ``furigana suspicious`` sorts list the mainsub rows with a ruby proposal (by id / most
 doubtful groups first).
 
-``mainsub_det`` / ``mainsub_speech`` (``--mainsub``, ``m109_mainsub.py``):
-every Manga109 training crop, the box holding the proposed ``OCR:`` main (the largest text),
-the sub box the proposed ``OCR2:`` sub (the other annotated text in the crop; on a speech
-crop with ruby groups, the furigana source's reads first, and that row's sub edits carry
-over). The meta line lists each item's glyph size and the text only partly inside the
-crop (type what is visible into the sub). An emptied main box is a crop with only sub text.
-Rules: ``README.md`` § Labeling. The header's ``has`` filter (any source) lists rows by what their boxes
-hold now: main only, sub only, both, or partly visible text.
-``apply_review.py`` writes these rows to ``assets/m109_mainsub.tsv``.
-
-Line breaks that missed ``linebreak_auto.py apply``'s gate are not a source of their own:
-a ``mainsub_*`` row whose main is one such ``<text>`` box, with no breaks filled
-(``crop_dataset.filled_breaks``), holds the proposed breaks in its main box: a reader's
-read of the whole crop (``linebreak_read.py fill``; the meta line: its state, the label,
-the reads, the ink cut). The ``linebreak suspicious`` sort lists those rows, most doubtful
-first (``linebreak_proposals``). Its ``ok``
-goes to ``m109_mainsub.tsv`` (the det crop's main), not the speech manifest.
-``odd_dots`` and ``dots_suspicious`` are not listed; ``apply_review.py`` still takes their
-rows.
+``mainsub_det`` (``--mainsub``, ``m109_mainsub.py``'s crops): every Manga109 training crop,
+the boxes holding the ``OCR:`` main (the largest text) and the ``OCR2:`` sub (the other text in
+the crop) as ``assets/m109_labels.tsv`` has them; on an unreviewed crop with ruby groups, the
+furigana source's reads head the sub, and that row's sub edits carry over. The meta line lists
+each item's glyph size and the text only partly inside the crop (type what is visible into the
+sub), and says when the main does not train. An emptied main box is a crop with only sub text.
+Rules: ``README.md`` § Labeling. The header's ``has`` filter (any source) lists rows by what
+their boxes hold now: main only, sub only, both, or partly visible text.
+``apply_review.py`` writes these rows to ``assets/m109_labels.tsv``.
 
 hito rows also show the twin crop (the other edition's lettering of the same region) with
 its v4 read, and the read's mean token logprob (``prelabel_v4lp.jsonl``); they sort lowest
@@ -91,8 +81,8 @@ of the Anima training set at or under its score cut, the main box holding the re
 pass, the meta line the read's score and det. With ``--anima_agents`` (``label_agent.md``'s
 ``*/out.tsv``, three agents per batch) the main box holds the agents' majority read where two
 agree, the meta line every agent's read and confidence. The ``lowest logprob`` sort (their
-default) orders them by the log of the v7 score. ``apply_review.py`` writes them to ``assets/anima_mainsub.tsv`` (the
-``m109_mainsub.tsv`` columns); a row applied there starts reviewed.
+default) orders them by the log of the v7 score. ``apply_review.py`` writes them to ``assets/anima_mainsub.tsv``; a row applied there starts
+reviewed.
 
 ``reader_split`` (``--reader_split``, cjk_rl's ``split_1126_0910``): kana render crops one
 reader (hayai v2.7 or the tuned reader) reads as the glyph the caption asked for and the other
@@ -113,18 +103,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from project.ocr_reader.core import m109_labels
 from project.ocr_reader.core import manga109 as m109
 from project.ocr_reader.core.crop_dataset import (
     MAX_TARGET_CHARS,
-    LINEBREAK_JSONL,
-    break_filled,
-    break_proposals,
-    filled_breaks,
     normalize_target,
-    waiting_break,
-    with_breaks,
 )
-from project.ocr_reader.core.labels import agent_subs, ellipsis_fold
+from project.ocr_reader.core.labels import agent_subs
 from project.ocr_reader.core.paths import (
     ANIMA_LOWCONF,
     ASSETS,
@@ -144,9 +129,6 @@ HANGUL = re.compile(r"[가-힣]")
 RUN = re.compile(r"[가-힣]+")
 KANA = re.compile(r"[\u3040-\u30ff]")
 HANJA = re.compile(r"[\u4e00-\u9fff]")
-DOTS = re.compile(r"[.．・･]{2,}")
-MIXED = re.compile(r"[.．・･]…|…[.．・･]")
-SPLIT = re.compile(r"[.．・･…]\n[.．・･…]")
 
 PAGE = r"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
@@ -209,10 +191,10 @@ header .pager { margin:0; }
     <option value="hd">__READER__ sure but disagrees: read ≠ box, highest logprob first</option>
     <option value="nolf">no line break, longest first</option>
     <option value="run">longest run first</option>
-    <option value="lb">linebreak suspicious: proposed breaks, most doubtful first (mainsub)</option>
-    <option value="furi">furigana: rows with a ruby proposal (mainsub)</option>
+      <option value="furi">furigana: rows with a ruby proposal (mainsub)</option>
     <option value="furisus">furigana suspicious: most doubtful ruby first (mainsub)</option>
     <option value="ks">hayai only first, by asked glyph, surest read first (reader_split)</option>
+    <option value="mo">main not trained: line breaks unsettled (wait / held) first (mainsub)</option>
     <option value="id">id</option><option value="todo">unreviewed first</option></select></label>
   <label>has <select id="has"><option value="">all</option><option value="main">main only</option>
     <option value="sub">sub only</option><option value="both">main + sub</option>
@@ -229,7 +211,7 @@ const DATA = __DATA__;
 const MIN_DEFAULT = __MINRUN__;
 const SORT_DEFAULT = {"gelnote_ko": "nolf", "swaprelax_v5": "sus", "hito_v4_ja": "lp", "hito_v4_ko": "lp",
                       "doujin_sfx": "__DOUJIN_SORT__", "k3_ko": "__K3_SORT__", "k3_zh": "__K3_SORT__",
-                      "mainsub_det": "sus", "mainsub_speech": "sus", "anima_lowconf": "lp",
+                      "mainsub_det": "sus", "anima_lowconf": "lp",
                       "reader_split": "ks"};
 // mainsub rows carry paths relative to the Manga109 folder
 const M109 = __M109__;
@@ -274,7 +256,7 @@ const AMARK = new Set(APPLIED.marks);
 function changed(k, x) {
   const v = store[k], st = v ? v.status : "", s = k.slice(0, k.indexOf(":"));
   if (!!marks[k] !== AMARK.has(k)) return true;
-  if (x.ms) {  // m109_mainsub.tsv holds [status, main, sub] per reviewed crop
+  if (x.ms) {  // APPLIED.ms: [status, main, sub] per reviewed crop
     if (!st && !(k in subs)) return false;
     // a state re-derived from the TSV (ap) and left untouched is what apply wrote: an
     // agent row ("agent") stays one until the reviewer touches it
@@ -297,7 +279,7 @@ function changed(k, x) {
   const op = k in subs ? subs[k] : (st && st !== "drop" ? subOf(k, x) : null);
   return op != null && norm(op) !== norm(APPLIED.subs[k] || "");
 }
-// rows m109_mainsub.tsv holds (x.ap) and rows manifest_reviewed.tsv lists (an agent pass's
+// reviewed main / sub rows (x.ap) and rows manifest_reviewed.tsv lists (an agent pass's
 // applied rows) start reviewed as applied; these states are re-derived on every load (ap: 1),
 // so a later apply shows through, and a touch of the row replaces them
 (() => {
@@ -411,11 +393,11 @@ function rows() {
   else if (k === "sus") r = r.slice().sort((a, b) => b.sus - a.sus || a.id.localeCompare(b.id));
   else if (k === "nolf") r = r.slice().sort((a, b) => (a.lf - b.lf) || (b.len - a.len));
   else if (k === "run") r = r.slice().sort((a, b) => b.run - a.run || a.id.localeCompare(b.id));
-  else if (k === "lb") r = r.filter(x => x.lbs != null).sort((a, b) => b.lbs - a.lbs || a.id.localeCompare(b.id));
   else if (k === "furi") r = r.filter(x => x.rb).sort((a, b) => a.id.localeCompare(b.id));
   else if (k === "furisus") r = r.filter(x => x.rb).sort((a, b) => b.rsus - a.rsus || a.id.localeCompare(b.id));
   else if (k === "ks") r = r.filter(x => x.ks).sort((a, b) => a.ks[0] - b.ks[0]
     || a.ks[1].localeCompare(b.ks[1]) || a.ks[2] - b.ks[2] || a.id.localeCompare(b.id));
+  else if (k === "mo") r = r.filter(x => x.mo).sort((a, b) => (b.mo === "wait" || b.mo === "held") - (a.mo === "wait" || a.mo === "held") || a.id.localeCompare(b.id));
   else if (k === "id") r = r.slice().sort((a, b) => a.id.localeCompare(b.id));
   else r = r.slice().sort((a, b) => !!store[s + ":" + a.id] - !!store[s + ":" + b.id]);
   // has: what the row's boxes hold now (a drop holds nothing)
@@ -700,20 +682,6 @@ def hito_rows(d: Path, flags: dict) -> dict[str, list[dict]]:
     return out
 
 
-def odd_dots(t: str) -> str:
-    """Why a label's dots look off after :func:`ellipsis_fold`, or ``""``: a run of
-    two or more dot glyphs it left (not a multiple of three), dots next to ``…``, or a
-    run split by a line break."""
-    why = []
-    if DOTS.search(t):
-        why.append("unfolded")
-    if MIXED.search(t):
-        why.append("mixed")
-    if SPLIT.search(t):
-        why.append("split")
-    return "/".join(why)
-
-
 def furigana_rows(
     d: Path, path: Path | None, fix: Path | None = None
 ) -> dict[str, list[dict]]:
@@ -775,73 +743,6 @@ def furigana_rows(
         f"[review] furigana: {len(rows)} rows ({len(fixed)} agent-reviewed)", flush=True
     )
     return {"furigana": rows}
-
-
-LB_RANK = {"split": 4.0, "marks": 3.0, "segs": 2.0, "far": 2.0, "pass": 0.0}
-
-
-def linebreak_proposals(d: Path) -> dict[str, dict]:
-    """``crop_dataset.break_proposals`` as the page shows them (``round_dots`` ∘
-    ``ellipsis_fold``): the breaks a reader read off the whole crop where
-    ``linebreak_read.py fill`` has the row, else the ink-projection cut. ``lbs`` is the
-    doubt the ``linebreak suspicious`` sort orders by: the fill's state (readers split 4,
-    a mark column maybe joined 3, fewer lines than ink columns or a far read 2) plus the
-    read distance, +100 when a dot run stays odd; an ink-projection row is 5 plus its
-    distance."""
-    fill = {}
-    if (p := LINEBREAK_JSONL / "whole_fill.jsonl").exists():
-        fill = {r["key"]: r for r in map(json.loads, open(p, encoding="utf-8"))}
-    out = {}
-    for k, x in break_proposals(d).items():
-        f = fill.get(k)
-        text = round_dots(ellipsis_fold(f["out"] if f else x["out"]))
-        odd = odd_dots(text)
-        if f:
-            lbs = LB_RANK[f["state"]] + f["dist"]
-            note = (
-                f"line breaks read off the crop ({f['state']}"
-                + (f", dots {odd}" if odd else "")
-                + f", read distance {f['dist']:.2f}) · label: {x['cur']} · reads: "
-                + " | ".join(r.replace("\n", " ⏎ ") for r in f["reads"])
-                + " · ink cut: "
-                + x["out"].replace("\n", " ⏎ ")
-            )
-        else:
-            lbs = 5.0 + x["dist"]
-            note = (
-                f"line breaks proposed ({x['n_segs']} segments"
-                + (f", dots {odd}" if odd else "")
-                + f", read distance {x['dist']:.2f}) · label: {x['cur']} · column reads: "
-                + " ⏎ ".join(x["lines"])
-            )
-        out[k] = dict(
-            text=text,
-            cur=x["cur"],
-            lbs=round(lbs + (100.0 if odd else 0.0), 3),
-            note=note,
-        )
-    return out
-
-
-LINE_DOT_RUN = re.compile(r"[.．・･…‥]+")
-
-
-def round_dots(t: str) -> str:
-    """Each dot run inside a line (``…`` counts 3, ``‥`` 2) → ``max(1, round(n / 3))`` ×
-    ``…``, as the review edits spell them (2 → ``…``, 7 → ``……``); a lone
-    ``・`` (nakaguro) and a run a line break splits stay as written."""
-
-    def sub(m: re.Match) -> str:
-        r, a, b = m[0], m.start(), m.end()
-        dot = ".．・･…‥"
-        if (a >= 2 and t[a - 1] == "\n" and t[a - 2] in dot) or (
-            b + 1 < len(t) and t[b] == "\n" and t[b + 1] in dot
-        ):
-            return r
-        n = sum(3 if c == "…" else 2 if c == "‥" else 1 for c in r)
-        return r if n < 2 else "…" * max(1, round(n / 3))
-
-    return LINE_DOT_RUN.sub(sub, t)
 
 
 def doujin_rows(reads_path: Path | None) -> dict[str, list[dict]]:
@@ -1108,9 +1009,9 @@ def mainsub_rows(
     applied: dict | None = None,
     flags: dict | None = None,
 ) -> dict[str, list[dict]]:
-    """``m109_mainsub.py``'s crops, one source each, every row. A row in
-    ``m109_mainsub.tsv`` (``applied["ms"]``) shows the applied main and sub, not the
-    proposal (``ap`` = its status; the page counts it reviewed). A crop holding
+    """``m109_mainsub.py``'s crops, one source each, every row, the main and sub as
+    ``assets/m109_labels.tsv`` has them. A reviewed or dropped row (``applied["ms"]``) has
+    ``ap`` = its status (the page counts it reviewed). An unreviewed crop holding
     ``<text>`` boxes the furigana source holds (``sp``) takes their ruby reads (the
     agent's where it reviewed the row) as the head of its sub proposal; with one such box,
     ``fk`` points the page at that furigana row's sub box state.
@@ -1133,15 +1034,14 @@ def mainsub_rows(
         return os.path.join(rdir[k], f"{page:03d}.jpg")
 
     rb = {r["id"]: r for r in ruby or []}
-    lb = linebreak_proposals(d)
-    filled = filled_breaks()
+    labels = {(r.source, r.id): r for r in m109_labels.read().itertuples()}
     by: dict[str, list[dict]] = {}
     for line in open(path, encoding="utf-8"):
         x = json.loads(line)
         by.setdefault(x["source"], []).append(x)
     out = {}
     for src, xs in by.items():
-        rows, n_rb, n_lb = [], 0, 0
+        rows, n_rb = [], 0
         for x in xs:
             # a neg_speech box had no label to move off (it was an SFX: negative)
             moved = x["cat"] != "neg_speech" and x["main"] != x["label"]
@@ -1161,22 +1061,17 @@ def mainsub_rows(
             if moved:
                 lab = x["label"] or "(SFX: negative)"
                 note += f" · label now: {lab}".replace("\n", " ⏎ ")
+            lb = labels[(x["source"], x["id"])]
             sub, extra = x["sub"], {"rb": 0, "rsus": 0.0}
             keys = [f"{x['book']}_{int(x['page']):03d}_{t}" for t in x.get("sp", [])]
-            main = with_breaks(x, filled)
-            if break_filled(x, filled):
-                note = "line breaks filled, no review (trained as shown) · " + note
-            # the main is one <text> box whose automatic breaks missed the gate: the
-            # box holds the proposal (ok takes it), the meta line the label and reads
-            # (the loader keeps these mains out of training until reviewed)
-            if not break_filled(x, filled) and (k := waiting_break(x, lb)):
-                lp = lb[k]
-                extra["raw"] = main  # what trains until the row is reviewed
-                main, extra["lbs"] = lp["text"], lp["lbs"]
-                note = lp["note"] + " · " + note
-                n_lb += 1
+            main = lb.main
+            if lb.main_out:
+                extra["mo"] = lb.main_out
+                note = f"main not trained ({lb.main_out}) · " + note
             hits = [rb[k] for k in keys if k in rb and rb[k]["sub"]]
-            if "trim_ruby" in x:
+            if lb.status == "agent":  # the agent's sub, no ruby proposal
+                sub, hits = lb.sub, []
+            elif "trim_ruby" in x:
                 # a trim crop shows part of its box: the ruby inside the crop only
                 hits = []
                 if x["trim_ruby"]:
@@ -1193,8 +1088,7 @@ def mainsub_rows(
                     extra["fk"] = "furigana:" + hits[0]["id"]
                 n_rb += 1
             if ap := ((applied or {}).get("ms") or {}).get(f"{src}:{x['id']}"):
-                for f in ("raw", "lbs", "fk"):
-                    extra.pop(f, None)
+                extra.pop("fk", None)
                 note = f"applied {ap[0]} · " + note
                 extra["ap"] = ap[0]
                 if ap[0] != "drop":
@@ -1230,7 +1124,6 @@ def mainsub_rows(
         print(
             f"[review] {src}: {len(rows)} rows "
             f"({sum(bool(r['sub']) for r in rows)} with a sub proposal, {n_rb} from ruby; "
-            f"{n_lb} with proposed line breaks; "
             f"{sum(r['part'] > 0 for r in rows)} with partly visible text)",
             flush=True,
         )
@@ -1274,8 +1167,9 @@ def ref_rows(d: Path, n: int, seed: int = 0) -> dict[str, list[dict]]:
 
 def applied_state() -> dict:
     """What ``apply_review.py`` has written to the assets: SFX marks (``source:id``
-    keys), subs (``sub_labels.tsv``) and main / sub rows (``m109_mainsub.tsv``,
-    ``anima_mainsub.tsv``, ``reader_split_mainsub.tsv``: [status, main, sub]). The page
+    keys), subs (``sub_labels.tsv``) and main / sub rows ([status, main, sub]: the reviewed
+    and dropped rows of ``m109_labels.tsv``, ``anima_mainsub.tsv``,
+    ``reader_split_mainsub.tsv``). The page
     exports only the rows whose state differs from it."""
     A = ASSETS
 
@@ -1295,7 +1189,13 @@ def applied_state() -> dict:
     # source, id, by): they start reviewed on the page
     if (rv := rd("manifest_reviewed.tsv")) is not None:
         out["rv"] = sorted(set(rv.source + ":" + rv.id))
-    for name in ("m109_mainsub.tsv", "anima_mainsub.tsv", "reader_split_mainsub.tsv"):
+    lab = m109_labels.read()
+    lab = lab[lab.status.isin(["reviewed", "drop"])]
+    out["ms"] = {
+        f"{r.source}:{r.id}": ["ok" if r.status == "reviewed" else "drop", r.main, r.sub]
+        for r in lab.itertuples()
+    }
+    for name in ("anima_mainsub.tsv", "reader_split_mainsub.tsv"):
         if (ms := rd(name)) is not None:
             out["ms"].update(
                 {
@@ -1313,11 +1213,11 @@ def applied_state() -> dict:
 
 def mark_over_cap(data: dict[str, list[dict]], applied: dict) -> None:
     """``over`` on the rows whose main, as training takes it (the applied review, else
-    the label before a line-break proposal), ``crop_dataset.cap_targets`` drops."""
+    the label), ``crop_dataset.cap_targets`` drops."""
     for src, rows in data.items():
         n = 0
         for r in rows:
-            t = r.pop("raw", r["text"])
+            t = r["text"]
             if r.get("gate") or r.get("ro"):
                 continue
             if v := applied["ms"].get(f"{src}:{r['id']}"):
@@ -1378,7 +1278,7 @@ def main():
         "--mainsub",
         type=Path,
         help="m109_mainsub.py's output/ocr/mainsub/m109_mainsub.jsonl: the Manga109 "
-        "main / sub sources (mainsub_det, mainsub_speech)",
+        "main / sub source (mainsub_det)",
     )
     ap.add_argument(
         "--anima_lowconf",

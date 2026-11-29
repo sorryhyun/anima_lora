@@ -32,6 +32,9 @@ furigana reads follow them), ``ruby_raw`` (how many of those boxes head the sub 
 read no agent fixed) and, when it holds one ``<text>`` box and no SFX, ``gt_iou``:
 the IoU of the detector box with that box at the 4 px margin.
 
+The rows then go into ``assets/m109_labels.tsv`` (``core.m109_labels.merge``: reviewed,
+dropped and agent rows stay; the unreviewed ones take the new proposal).
+
     ANIMA_MANGA109S_ROOT=… python project/ocr_reader/labeling/m109_mainsub.py \\
         --out output/ocr/mainsub/m109_mainsub.jsonl
 """
@@ -48,6 +51,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from project.ocr_reader.core import m109_labels
 from project.ocr_reader.core import manga109 as m109
 from project.ocr_reader.core.crops import (
     glyph_weight,
@@ -95,7 +99,7 @@ def propose(items: list[Item], fr: dict, own: set[str], own_text: str | None):
 def trim_lines(it: Item, quad: np.ndarray, page: np.ndarray) -> tuple[str, int]:
     """A ``trim`` main cut to what the crop shows. The ``<text>`` box is cut from the
     page at the 4 px margin and split into columns / rows by ink projection
-    (``core.crops.segment`` at ``linebreak_auto``'s eval defaults). The text takes the
+    (``core.crops.segment``). The text takes the
     columns by its ``\\n`` when the counts agree, or whole when the ink is one column;
     otherwise it is left whole (an unbroken label spread over ink lengths lands on the
     wrong columns). A column stays when half its width is inside the crop; along it, the
@@ -327,8 +331,7 @@ def main():
         )
         if s in ("sfxp_speech", "m109_lines")
     }
-    # the <text> boxes outside the speech manifest (mainsub_text.py, line breaks from
-    # linebreak_auto.py apply --set mainsub_text); the speech manifest wins
+    # the <text> boxes outside the speech manifest (mainsub_text.py); the speech manifest wins
     mt = d / "manifest_mainsub_text.parquet"
     if mt.exists():
         extra = pd.read_parquet(mt)
@@ -365,7 +368,7 @@ def main():
     ]
     a.out.parent.mkdir(parents=True, exist_ok=True)
     n: dict[str, list[int]] = {}
-    ious = []
+    ious, written = [], []
     with (
         ProcessPoolExecutor(a.workers) as ex,
         open(a.out, "w", encoding="utf-8") as f,
@@ -381,6 +384,7 @@ def main():
                 if r["gt_iou"] is not None:
                     ious.append(r["gt_iou"])
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                written.append(r)
     for s, (tot, sub, part, moved, trim) in n.items():
         print(
             f"[mainsub] {s}: {tot} crops, sub {sub}, partly visible {part}, "
@@ -396,6 +400,10 @@ def main():
             flush=True,
         )
     print(f"[mainsub] → {a.out}", flush=True)
+    lab = m109_labels.read() if m109_labels.PATH.exists() else None
+    keep = [] if lab is None else [lab[~lab.split.isin(a.splits)]]
+    m109_labels.write(pd.concat([*keep, m109_labels.merge(written)], ignore_index=True))
+    print(f"[mainsub] merged into {m109_labels.PATH}", flush=True)
 
 
 if __name__ == "__main__":

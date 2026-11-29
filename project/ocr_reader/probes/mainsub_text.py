@@ -4,8 +4,7 @@ does not: their texts are the raw annotation, with no
 ink-projection line breaks and no furigana pass. This cuts them as ``build_speech`` cuts
 the speech crops (the box at the 4 px margin) into ``crops_sfxp/mainsub_text/<split>/`` and
 writes ``manifest_mainsub_text.parquet`` (the speech manifest's columns, ``source =
-mainsub_text``), for ``furigana_find.py --manifest mainsub_text`` and ``linebreak_auto.py
-inkread --set mainsub_text``. Texts take ``ellipsis_fold`` unless they hold Hangul
+mainsub_text``), for ``furigana_find.py --manifest mainsub_text``. Texts take ``ellipsis_fold`` unless they hold Hangul
 (Korean keeps ``...`` and ``…`` apart). ``m109_mainsub.py`` reads the manifest after the
 speech one.
 
