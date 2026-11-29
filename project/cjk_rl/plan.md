@@ -157,6 +157,8 @@ Facts:
   (`early = "only"`) against `klast_1129_1930`, 16 kana from kmix's rows, 8 steps a row.
   Solo of 256 read pages: 187 at the start, 188 (`klast`) and 200 (`kearly`) at 8 steps,
   6 of the 12 on こ; spread unknown. `g1.py` takes `early`, `pixel_head` and `[start]`.
+  The user's read (11-29): "일단은 glyph stage 에 early를 쓸 근거는 있다 정도?", and on
+  あ, "영어 없이 깨끗하게 쓴 쪽은 early 라고 생각해". A group takes 3.37 s against 2.83.
 - The gradient probe on each arm's end rows (`sgradl_1129_1935`, `sgrade_1129_1935`,
   seven rows, beside kmix's own renders of them): step 2's page hits 45 / 51 / 54 of a
   string's 188 positions (kmix's / `klast`'s / `kearly`'s rows); `win_early` 0.010 ±
@@ -180,9 +182,11 @@ Interpretation:
 - A string's parts are weak where its glyph is off the page (under half of a string's
   positions hit against nine tenths of a lone glyph's, under every row set). On that
   reading the limit is set before σ 0.75, where neither page's loss reaches.
-- Open, the user's: a twin of either arm (about 32 min) if the glyph stage is to take
-  `early`; whether the sentence smoke on `early` still runs, `"add"` or `"only"`, and
-  whether a page with no text at step 2 (62 of 288) takes the detector's term there.
+- Decided (the user, 11-29): the glyph stage's next rows, the kanji first, take
+  `early = "only"` ("The kanji" under Open). No twin of the pair is planned.
+- Open, the user's: whether the sentence smoke on `early` still runs, `"add"` or
+  `"only"`, and whether a page with no text at step 2 (62 of 288) takes the detector's
+  term there.
 
 ## Open (the user's calls)
 
@@ -219,6 +223,17 @@ The kanji (after the kana sentences):
   22 560 renders an arm, about 3.3 h. At 4 steps (most of the kana's gain), or on the cheaper
   step under Parked, is the user's call. `skip_lone_read` takes about 0.17 s off a 3.04 s
   group; with `reader_compile` a group came to 2.90 s (`timeb_1126_1238`).
+- The loss is `early = "only"` (the user, 11-29: "다음 glyph (kanji 등) 는 early ... 그걸로
+  정리하자"; README, Rules). The times above are the last step's: a group under `"only"`
+  took 3.37 s against 2.83 (`kearly_1129_1930`), and `early` does not take
+  `skip_lone_read`.
+- Not known, and the first kanji config's precondition: whether step 2's page alone
+  teaches a row whose pages do not yet hold its glyph. The pair's rows were kmix's, which
+  already wrote theirs (187 of 256 read pages solo at the start). On renders whose last
+  page missed the glyph, `early` across renders read −0.032 ± 0.012 at kmix's rows (50
+  renders of 6 rows) and +0.078 ± 0.009 at `kearly`'s (17 of 5), both splits made after
+  the run. Claude's proposal: a micro of 16 kanji from the shifted start, `"only"`
+  against the last step (about 32 min an arm), before the long run; the user's call.
 
 The glyph stage's leftovers:
 

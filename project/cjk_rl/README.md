@@ -204,6 +204,13 @@ The reader runs on its training stream, `fp32_lean`, unless a config says otherw
 (`gd.STREAM`; the user, 2026-11-29: "ㅇㅇ fp32_lean 으로 하자"). A config written
 before that with no `reader_stream` key ran on bf16; run again, it takes the new default.
 
+The glyph stage's next rows (the kanji and what follows) are taught on the σ 0.75 step's
+own page, `early = "only"`, in place of the last step. The user, 2026-11-29: "다음 glyph
+(kanji 등) 는 early, 그러니까... 기존 0.5->0 에서 0.75->0.5 만 학습하는게 되려나? 그걸로
+정리하자". What it rests on: `kearly_1129_1930` against `klast_1129_1930`
+([x0_page](reports/x0_page_2026_11_29.md), fourth part), kana rows that already wrote
+their glyph.
+
 The line (the user's calls, 2026-11-13):
 
 - The goal is the intended sentence (order, length, no invented text), not crisper glyphs.

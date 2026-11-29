@@ -69,6 +69,8 @@ archive table below.
 | 15 | a lone glyph's row taught on the σ 0.75 step's own page (`early = "only"`) against the last page, 16 kana from kmix's rows, 8 steps | `kearly_1129_1930`, `klast_1129_1930` | [x0_page](x0_page_2026_11_29.md), fourth part | solo of 256 read pages: 187 at the start, 188 on the last page's loss, 200 on step 2's page's (6 of the 12 on こ); spread unknown | level |
 | 15 | a row's gradient on the two pages at each arm's end rows, seven rows beside kmix's | `sgradl_1129_1935`, `sgrade_1129_1935` | [x0_page](x0_page_2026_11_29.md), fourth part | a string's positions hit on step 2's page 45 / 51 / 54 of 188 (kmix's / `klast`'s / `kearly`'s rows); `win_early` 0.010 / 0.003 / 0.014, `win_prev` 0.004 / −0.004 / −0.003 | level |
 
+- The glyph pair of item 15 (`kearly_1129_1930`): the counts read level; the user's read
+  (11-29) is that there are grounds for `early` in the glyph stage, あ cleaner under it.
 - Item 15's verdicts are Claude's reads against the bar each config header fixed before
   the read; the user's read of the sheets is not recorded.
 - The verdicts on items 2, 3 and 3c are the user's, in each report's Facts. Item 3c's is the
