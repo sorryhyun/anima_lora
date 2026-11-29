@@ -30,6 +30,7 @@ max_steps = 4          # 64 renders that backed a row
 near_score = 0.5     # a look-alike position in a step's score
 taper = true         # step length eta × min(1, 2 (1 − score / renders))
 reader_compile = true
+one_graph = true       # a render's cotangents through one graph a step (reports/one_graph_2026_11_29.md)
 
 [start]
 run = "kmix_1126_1158"

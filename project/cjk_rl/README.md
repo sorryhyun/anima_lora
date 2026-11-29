@@ -145,6 +145,8 @@ a loss of its own on the place its own token draws.
 - The backward covers the last two steps (`back_steps = 2`, σ 0.75 → 0.5 → 0), a backward
   a row: a row's windows are summed and pulled back alone, so the row takes the gradient
   of its own glyph only. The two steps' embedding cotangents are summed before the rows.
+- With `one_graph` a render's rows go back through one graph a step: the step's forward
+  runs once a render, and each row's cotangent takes a backward on it.
 - A row steps when 16 renders that backed it are in, whatever strings they were. A render
   that leaves a row nothing to back (every position of its glyph hit) is in the row's
   score and not in its 16. With `max_steps` a string whose rows are all at the cap is
@@ -167,7 +169,7 @@ teaches the glyphs of a string on whatever layout the render gives. The layout b
 ## Rules
 
 Every read is the tuned PaddleOCR-VL-1.6 reader (`anime_tools.ocr.reader.OcrReader`, the
-package's default: v8_preview from 2026-11-28, v7 before); stock VL16 is not a reader. A
+package's default: v8 from 2026-11-29, v8_preview on 11-28, v7 before); stock VL16 is not a reader. A
 count is compared within one reader's reads.
 
 The line (the user's calls, 2026-11-13):
@@ -247,6 +249,7 @@ The sentence stage (the user's calls, 2026-11-26):
 | `probes/row_line.py`, `g2_rows.py` (CPU) | a run's saved rows read with no training (`wread_1126_1207` ran on it); a run's rows sorted into the plan's groups with labelled sheets |
 | `probes/layout_hold.py` | own and swapped-text pages with each page's boxes and bubble kept: what a (scene, seed) and the early steps fix of a layout |
 | `probes/layout_screen.py` | the layout bank's screen: every (training scene, seed) on the same long strings, and the cell lists `s1.py`'s `[cells]` takes |
+| `probes/arm_pair.py` (CPU) | two `s1.py` runs on the read pages they share: the end rows paired by page, the two start reads as the read's repeat, blind sheets of the two end arms |
 | `probes/word_read.py`, `multi_read.py` (CPU), `templ_read.py` | string pages per position; clauses of several strings; pool templates of two dialogue strings |
 | `probes/sent_strings.py` (CPU), `orient_read.py`, `text_swap.py` | the sentence loop's strings from the reader's labels; which way string pages are lettered; a render's text swapped at a step |
 | `probes/sent_grad.py`, `attn_loc.py` | a row's gradient a render by step and by loss; whether a quote token's attention window holds its glyph |

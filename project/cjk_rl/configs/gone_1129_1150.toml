@@ -1,0 +1,61 @@
+# The one-graph backward's test (plan.md, Next 1): src/s1.py --smoke on lbank_1129_1040's
+#   settings with one key added, the one-graph path alone on the smoke's 24 groups.
+# Question: what a group takes on the one-graph path beside smoke_lbank_1129_1040's (the same strings and cells on a graph a cotangent).
+#   The gradients inside the null (pull_each against itself) and a group faster -> the
+#   run at scale takes `one_graph`. Apart from the null, or no faster -> it does not.
+# Read: the run's info (`graph_check`), groups.jsonl's minutes a group against
+#   smoke_lbank_1129_1040's; Claude's read.
+# Cost: about 2 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12, on norm 13 labels)
+groups = 512         # 8 strings a cell of the 64
+save_groups = [512]
+train_seed0 = 2000  # not used: with [cells] a string's seed is its cell's
+shuffle_seed = 1126
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+back_steps = 2       # the backward covers σ 0.75 → 0.5 → 0
+loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
+window = 1.3           # glyph sides, as aloc_1126_1501
+window_rows = "each"   # a backward a row
+skip_hit = true        # a position the page's read hits has no window and no backward
+train_seeds = 1        # a seed a string: train_seed0 + n
+max_steps = 4          # 64 renders that backed a row
+near_score = 0.5     # a look-alike position in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders))
+reader_compile = true
+one_graph = true     # a render's cotangents through one graph a step
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5
+
+[read]
+val_per_bin = 12      # 36 strings × 4 read scenes × 2 seeds: 288 pages
+seen = 2
+seeds = [0, 1]
+kana_scenes = [6]     # 164 pages, of sread_1128_1110's kana pages (scene 6, seed 0)
+kana_seeds = [0]
+
+[draw]
+glyphs = "ー~"   # a string where these run longer than run_max or are over share_max of it is left out
+run_max = 2
+share_max = 0.5
+
+[cells]
+file = "output/cjk_rl/layout_screen/lscreen_1128_1206/cells.json"  # local
+set = "bank"

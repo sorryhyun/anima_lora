@@ -1,0 +1,76 @@
+# The layout bank's micro arm (idea.md, step 2), the bank side: smoke_gate.toml's settings
+#   from kmix's rows with `[cells]` added, 512 strings and a smaller read. lctrl_1129_1040
+#   differs in `[cells] set` alone. The user, 11-29: "ㅇㅋ kmix layout bank micro 해보자",
+#   "arm당 30분으로 줄여서 결과를 본다음 2번으로 진행하고 싶어".
+# Question: do rows trained on the screened cells read val strings over rows trained on
+#   cells drawn at random from the same scenes.
+#   - bank over control on the val positions hit and on the user's read -> the draw by
+#     room in the run at scale (plan.md, Next 2).
+#   - level -> no adoption; the run at scale's recipe with a larger `max_steps`.
+# Records it rests on:
+#   - lscreen_1128_1206 (v8_preview): the bank's cells read the check strings at 0.520 of
+#     positions, the control's at 0.451.
+#   - sents_1126_1856: its first 800 groups took 29.9 min with hayai's term, 2.9 rows
+#     backed a render; no row was at `max_steps` before string 669.
+# What the run cannot separate: the reader is v8 (anime_tools 0.18.0's default), the cells
+#   were picked on v8_preview's reads, and no run of the line has read under v8. The size
+#   is a third of sentw_1126_1528's 1 600 renders, so level here says nothing of a longer
+#   arm. The control is `cells.json`'s list as written (four a scene at random, 18 of the
+#   64 also in the bank).
+# Read: `start` against `g0512` in s1's tables, and the two arms' `g0512` on the same pages
+#   (val strings at the read scenes, which no screen saw; the kana alone on scene 6).
+#   Blind sheets of the two end rows, a val string a file; the user's read decides.
+# Bars: the control arm; spread unknown.
+# Cost: 512 groups in about 19 min, two reads of about 4 min; 30 min an arm.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12, on norm 13 labels)
+groups = 512         # 8 strings a cell of the 64
+save_groups = [512]
+train_seed0 = 2000  # not used: with [cells] a string's seed is its cell's
+shuffle_seed = 1126
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+back_steps = 2       # the backward covers σ 0.75 → 0.5 → 0
+loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
+window = 1.3           # glyph sides, as aloc_1126_1501
+window_rows = "each"   # a backward a row
+skip_hit = true        # a position the page's read hits has no window and no backward
+train_seeds = 1        # a seed a string: train_seed0 + n
+max_steps = 4          # 64 renders that backed a row
+near_score = 0.5     # a look-alike position in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders))
+reader_compile = true
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5
+
+[read]
+val_per_bin = 12      # 36 strings × 4 read scenes × 2 seeds: 288 pages
+seen = 2
+seeds = [0, 1]
+kana_scenes = [6]     # 164 pages, of sread_1128_1110's kana pages (scene 6, seed 0)
+kana_seeds = [0]
+
+[draw]
+glyphs = "ー~"   # a string where these run longer than run_max or are over share_max of it is left out
+run_max = 2
+share_max = 0.5
+
+[cells]
+file = "output/cjk_rl/layout_screen/lscreen_1128_1206/cells.json"  # local
+set = "bank"

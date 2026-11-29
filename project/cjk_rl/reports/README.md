@@ -56,6 +56,8 @@ archive table below.
 | 8 | the break-place probe on the run at scale's rows, to its end | `bplace_1128_1110` | [reader_v8](reader_v8_2026_11_28.md), fourth part | 24 pages kept of 480; the row's gradient across strings −0.004 ± 0.010 | – |
 | 8 | the window loss's two readers backed apart | `sgrad_1128_1116` | [reader_v8](reader_v8_2026_11_28.md), last part | a row's renders agree at 0.013 with hayai's term, 0.010 on the tuned reader's alone (ten rows, paired 0.003 ± 0.005) | – |
 | 9 | the layout bank's screen: 16 training scenes × 16 seeds on eight long strings | `lscreen_1128_1206` | [layout_screen](layout_screen_2026_11_28.md) | positions hit on the four check strings: a scene's four picked cells 0.520, all 256 cells 0.459, four at random 0.451 | – |
+| 10 | the layout bank's micro arm: 512 strings on the screen's `bank` cells against its `control` cells, from kmix's rows, the reader v8 | `lbank_1129_1040`, `lctrl_1129_1040` (`probes/arm_pair.py`) | [layout_micro](layout_micro_2026_11_29.md) | val strings' positions hit 0.350 → 0.347 (bank), 0.353 (control) of 288 pages; bank minus control over 36 strings −0.003 ± 0.018; kana alone 97 → 99, 101 of 164 | level |
+| 11 | one graph a step for a render's cotangents (`one_graph`), against a graph a cotangent on the same renders | `gcheck_1129_1150`, `gone_1129_1150` (smokes) | [one_graph](one_graph_2026_11_29.md) | 79 row gradients: relative difference 0.0118 (the null 0.0123); a group 1.8 s against 2.4 s, peak 11.63 against 12.04 GiB | passed |
 
 - The verdicts on items 2, 3 and 3c are the user's, in each report's Facts. Item 3c's is the
   call for item 4: the shared start at 6 steps.
@@ -87,6 +89,8 @@ archive table below.
 | [sent_scale](sent_scale_2026_11_26.md) | `qbreak_1126_1751`, `bgrad*_1126_18*`, `bplace_1126_1840` | before the run at scale: line breaks in the quote, a break row's gradient, a page's own wrap as label (17 pages of 480) |
 | [reader_v8](reader_v8_2026_11_28.md) | `sread_1128_1110`, `bplace_1128_1110`, `sgrad_1128_1116` | the line under v8_preview: val positions hit 0.340 → 0.391 (v7 0.345 → 0.391); ニ read 二 on 44 of 47 lone crops; 24 break pages kept of 480; a row's renders agree at 0.013 with hayai's term and 0.010 without |
 | [layout_screen](layout_screen_2026_11_28.md) | `lscreen_1128_1206` | the layout bank's screen: a scene's four picked cells read the check strings at 0.520, all 256 cells at 0.459 |
+| [layout_micro](layout_micro_2026_11_29.md) | `lbank_1129_1040`, `lctrl_1129_1040` | the layout bank's micro arm at 512 strings an arm, under v8: val positions hit 0.347 against 0.353 (start 0.350); the training pages hit 0.478 against 0.419 |
+| [one_graph](one_graph_2026_11_29.md) | `gcheck_1129_1150`, `gone_1129_1150` | the backward on one graph a step: the row gradients inside the null, a group a quarter shorter, no memory added |
 | [sents](sents_2026_11_26.md) | `sents_1126_1856`, `bplace_1126_2131` | the run at scale: val positions hit 0.345 → 0.391 (sentw 0.422), kana alone 351 → 361; its rows as a pack; the break-place probe on them, stopped |
 
 ### `../archive/reports/` (the GRPO and glyph stages)
@@ -158,6 +162,9 @@ The sentence stage:
   ([reader_v8](reader_v8_2026_11_28.md)).
 - A cell's read of long strings is its own on strings it was not picked on, inside a scene
   as well ([layout_screen](layout_screen_2026_11_28.md)).
+- At 512 strings an arm neither the bank's cells nor the control's move the read of val
+  strings off the start rows; the bank's training pages hit more positions and back fewer
+  rows ([layout_micro](layout_micro_2026_11_29.md)).
 
 ## Records with no report of their own
 

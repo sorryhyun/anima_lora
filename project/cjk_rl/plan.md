@@ -6,52 +6,52 @@ goes is in [README.md](README.md); the runs done, with their numbers and verdict
 go in its config header (`configs/<handle>_mmdd_hhmm.toml`) when it is submitted, and this
 file then names the run.
 
-## Now (2026-11-28)
+## Now (2026-11-29)
 
 ### Facts
 
-- The line was taken up on v8_preview (`anime_tools` 0.17.0's default; the user, 11-28:
-  "ㅇㅋ 1234 해보자"). The look-alike fold is in `s1.key()`, the run at scale's rows read
-  again (`sread_1128_1110`), the strings are drawn again on the labels at norm 13
-  (`sent_strings_s1126_n13`), and the two items held from 11-26 ran (`bplace_1128_1110`,
-  `configs/smoke_gate.toml` under `--smoke`): [reader_v8](reports/reader_v8_2026_11_28.md).
-- hayai's term is off from here (the user, 11-28, on `sgrad_1128_1116`: "ㅇㅋ hayai는
-  끄자"). `configs/smoke_gate.toml`, the settings of the next run, holds no `hayai_weight`.
+- The reader is v8 from 11-29 (`anime_tools` 0.18.0's default); the runs before it read
+  under v8_preview ([reader_v8](reports/reader_v8_2026_11_28.md)) or v7. hayai's term is
+  off (the user, 11-28: "ㅇㅋ hayai는 끄자"); `configs/smoke_gate.toml` holds the settings
+  of a sentence run as they stand.
 - The layout bank's screen ran (`lscreen_1128_1206`): 256 cells, a scene's four cells of
   the highest count on four strings read four other strings at 0.520 of positions, all
   cells at 0.459, four drawn at random at 0.451
   ([layout_screen](reports/layout_screen_2026_11_28.md)).
-- The micro arm on those cells is planned and not queued (the user, 11-28: "마이크로 arm은
-  일단 plan으로만 달아놓자"). `s1.py` takes a cell list by `[cells]`; that path has run
-  under no smoke yet.
+- Its micro arm ran at the size the user set (11-29: "arm당 30분으로 줄여서 결과를 본다음
+  2번으로 진행하고 싶어"), 512 strings an arm from kmix's rows: `lbank_1129_1040` against
+  `lctrl_1129_1040`, val positions hit 0.347 against 0.353 from 0.350 at the start, level
+  on the counts ([layout_micro](reports/layout_micro_2026_11_29.md)). The user's read of
+  two of its sheets: the control 6, the bank 4, neither 6 of 16 page pairs.
+
+- The backward runs on one graph a step for a render's rows (`one_graph`; the user, 11-29:
+  "main run 돌리기 전에 한번 테스트하고 결과 좋으면 main run에 반영하는걸로"): the row
+  gradients inside the null, a group 1.8 s against 2.4 s
+  ([one_graph](reports/one_graph_2026_11_29.md)). `smoke_gate.toml` holds the key.
 
 ### Interpretation
 
-- Nothing the line measured under v7 turns under v8_preview, and neither the read nor the
-  window loss's gradient needs hayai. What goes with it is the one place it named ニ where
-  the tuned reader names 二 ([issues.md](issues.md)).
-- A cell's room is its own and can be picked: the screen's gate for the micro arm is met.
+- At 512 strings neither arm leaves the start rows, so the bank is not separated from its
+  control and is not adopted. Its premise holds on the training pages (0.478 of positions
+  hit against 0.419), and with `skip_hit` those pages back fewer rows.
 
 ## Next
 
-1. The layout bank's micro arm ([idea.md](idea.md), step 2), planned. Two runs of `s1.py`
-   on `smoke_gate.toml`'s settings from kmix's rows, 1 600 strings at a seed each
-   (`sentw_1126_1528`'s render count), differing in `[cells]` alone: `bank` against
-   `control` of `lscreen_1128_1206`'s `cells.json` (64 cells each, four a scene). Read on
-   val strings at the read scenes, which no screen saw: positions hit by length bin, the
-   kana alone, the two arms' end rows against each other on the same pages; 24 val strings
-   a bin proposed, since the gap to find is small. Level with the control is no adoption.
-   About 1 h an arm (37 min of training, two reads of 13 min). Before it is submitted:
-   a `--smoke` of `[cells]`, and the user's calls on what the design leaves open:
-   - the start rows: kmix's (the micro arms so far) or `sents_1126_1856`'s end rows;
-   - the recipe: the run at scale's (`skip_hit`, a seed a string, `max_steps = 4`) as
-     written here, or `sentw_1126_1528`'s (four seeds a string, no cap);
-   - the control: four cells a scene at random, 18 of which are bank cells, or drawn from
-     the cells the bank left.
-2. If the micro arm reads over its control: the draw by room in the run at scale
-   (idea.md, step 3), with SAM3's box as a cell's room (the screen's pages are kept).
-   If level: the run at scale's recipe again with a larger `max_steps` is the other arm
-   proposed on 11-28.
+1. The run at scale, settled and not submitted (the user, 11-29: "시작 row는 kmix,
+   max_steps 는 음 .... 6 으로 하자 ㅋㅋ 이대로 플랜 갱신점"). `smoke_gate.toml`'s
+   settings (`sents_1126_1856`'s recipe on the norm 13 strings, v8, no hayai term, the
+   one-graph backward) from kmix's rows with `max_steps = 6` and 8 000 strings at a seed
+   each, no `[cells]`: by the micro arm's gate the bank is not in it. Saves and reads at
+   4 000 groups and the end. Read as `sents_1126_1856` was: val strings' positions hit by
+   length bin and the kana alone at the start rows and each save, blind sheets of the
+   start rows against the end rows, the user's read. About 3 h, from that run's seconds a
+   group. Its config is written when the user says to submit.
+2. The bank on a wider scene pool, not designed (the user, 11-29: "bank는 다양한 prompt를
+   말풍선 크기 기준으로 사용할 수 있다는 점에서 좋지 않나"). The screen admits scenes
+   nobody picked by hand, and a string is drawn onto a cell by its bubble's size
+   (idea.md, step 3; SAM3's box on the kept pages). The micro arm measured neither. It
+   starts with a forward-only screen of new scenes (18 min a 256 cells), whose scenes keep
+   off the read scenes' artist folders and letter nothing of their own.
 3. A break's place: a label that does not need every line end read (the lines' glyph
    counts, the tokens' attention centres) is what `bplace_1128_1110` leaves to propose.
    Not designed.

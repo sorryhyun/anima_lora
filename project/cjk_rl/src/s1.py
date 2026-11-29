@@ -41,6 +41,10 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   ``hayai_only`` takes hayai's cross-entropy on its window at weight 1 and none of the
   tuned reader's (a row whose glyph the tuned reader reads as a same-shape glyph of
   another script: ニ as 二); it needs ``window_rows = "each"`` and ``hayai_weight``.
+- With ``one_graph`` a render's cotangents go back through one graph a step
+  (:func:`pull_one`) in place of a forward a cotangent (:func:`pull_each`).
+  ``graph_check`` runs both on every render, trains on the first and puts their row
+  gradients' cosine and relative difference, seconds and peak memory in the run's info.
 - A row's score for the guards (``near_score``, ``taper``, ``[back]``, as in G1): over
   the step's renders, the positions of the row's glyph that the aligned read hits, a
   look-alike (``g1.shape``) counting ``near_score``, over the positions asked, times
@@ -285,6 +289,67 @@ def cell_list(cfg: dict) -> list | None:
     return [(int(c[0]), int(c[1])) for c in cells]
 
 
+def pull_each(pol, cots, own, xs, e, e_graph, nback) -> dict:
+    """A render's row gradients, a graph a cotangent: ``cots`` ``[(rows, image
+    cotangent)]``, ``xs`` the render's inputs of the last ``nback`` steps. ``own`` is the
+    render's last step ``[px, e leaf, x leaf]``, which the first cotangent goes back
+    through; every other one, and all of them with ``own`` empty, runs the last step
+    again (``pol.vjp``), as each does the steps before it. ``own`` is emptied."""
+    torch = pol.torch
+    row_g = {}
+    for mine, g_px in cots:
+        if not own:  # the last step again, with a graph of its own
+            g_e, g_x = pol.vjp(pol.steps - 1, xs[-1], e, g_px)
+        else:
+            px, ei, xi = own
+            own.clear()
+            if nback > 1:
+                g_e, g_x = torch.autograd.grad((px * g_px).sum(), (ei, xi))
+            else:
+                g_e = torch.autograd.grad((px * g_px).sum(), ei)[0]
+            del px, ei, xi
+        for k in range(2, nback + 1):  # the steps before the last, backwards
+            ge, g_x = pol.vjp(pol.steps - k, xs[-k], e, g_x)
+            g_e = g_e + ge
+        g_rows = pol.row_grads(e_graph, g_e)[0]
+        for i in mine:
+            row_g[i] = g_rows[i].clone()
+        del g_rows
+    own.clear()
+    return row_g
+
+
+def pull_one(pol, cots, own, xs, e, e_graph, nback) -> dict:
+    """:func:`pull_each`'s gradients from one graph a step (``one_graph``): every
+    cotangent goes back through the render's own last step, then through one forward
+    of each step before it (``pol.vjps``). The cotangents of a render share each step's
+    input and embedding, so the product is the same; a step's forward runs once a
+    render where :func:`pull_each` runs it once a cotangent."""
+    torch = pol.torch
+    px, ei, xi = own
+    own.clear()
+    wrt = (ei, xi) if nback > 1 else (ei,)
+    gs = [
+        torch.autograd.grad((px * g).sum(), wrt, retain_graph=n < len(cots) - 1)
+        for n, (_, g) in enumerate(cots)
+    ]
+    del px, ei, xi
+    g_es = [g[0] for g in gs]
+    g_xs = [g[1] for g in gs] if nback > 1 else []
+    del gs
+    for k in range(2, nback + 1):
+        res = pol.vjps(pol.steps - k, xs[-k], e, g_xs)
+        g_es = [a + r[0] for a, r in zip(g_es, res)]
+        g_xs = [r[1] for r in res]
+    row_g = {}
+    for (mine, _), g_e in zip(cots, g_es):
+        g_rows = pol.row_grads(e_graph, g_e)[0]
+        for i in mine:
+            row_g[i] = g_rows[i].clone()
+        del g_rows
+    return row_g
+
+
 def train(
     pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save, cells=None
 ) -> dict:
@@ -303,6 +368,9 @@ def train(
     each = win and cfg["window_rows"] == "each"
     assert not win or cfg["window_rows"] in ("sum", "each"), cfg["window_rows"]
     skip_hit = bool(cfg.get("skip_hit"))
+    g_check = bool(cfg.get("graph_check"))  # both paths a render, compared
+    one_graph = bool(cfg.get("one_graph")) or g_check
+    checks: list = []
     hy_only = {key(c) for c in cfg.get("hayai_only", "")}
     assert not hy_only or (each and hy is not None), "hayai_only: window, each, hayai"
     assert win or not skip_hit, "skip_hit is the window loss's"
@@ -474,7 +542,7 @@ def train(
                 side = loc.glyph_side(rb, len(au), cfg["window"])
                 cs = loc.centres(m, rb, H // loc.TOK_PX, W // loc.TOK_PX)["raw"]
                 g_by, loss, aux, n_win, n_tuned = {}, 0.0, 0.0, 0, 0
-                hy_w = cfg["hayai_weight"]
+                hy_w = cfg.get("hayai_weight")  # absent with hayai off (hy is None)
                 for c, p in zip(cs, upos):
                     i = at[ak[p]]
                     if i not in live or (skip_hit and hit[p]):
@@ -521,26 +589,47 @@ def train(
                     total = loss + cfg["hayai_weight"] * aux
                 cots = [(live, torch.autograd.grad(total, leaf)[0])]
             t = lap("loss", t)
-            row_g = {}  # row -> its gradient of this render
-            for n_c, (mine, g_px) in enumerate(cots):
-                if n_c:  # the last step again, with a graph of its own
-                    g_e, g_x = pol.vjp(pol.steps - 1, xs[-1][b : b + 1], e, g_px)
-                elif nback > 1:
-                    g_e, g_x = torch.autograd.grad((px * g_px).sum(), (ei, xi))
-                else:
-                    g_e = torch.autograd.grad((px * g_px).sum(), ei)[0]
-                if not n_c:
-                    del px, ei, xi
-                for k in range(2, nback + 1):  # the steps before the last, backwards
-                    ge, g_x = pol.vjp(pol.steps - k, xs[-k][b : b + 1], e, g_x)
-                    g_e = g_e + ge
-                g_rows = pol.row_grads(e_graph, g_e)[0]
-                for i in mine:
-                    row_g[i] = g_rows[i].clone()
-                del g_rows
-            if not cots:
-                del px, ei, xi
-            del cots
+            own = [px, ei, xi]  # the render's last step, its graph
+            del px, ei, xi
+            xb = [x[b : b + 1] for x in xs]
+            if one_graph and cots:
+                torch.cuda.reset_peak_memory_stats()
+                t_c = time.time()
+                row_g = pull_one(pol, cots, own, xb, e, e_graph, nback)
+                if g_check:
+                    torch.cuda.synchronize()
+                    t_one, m_one = time.time() - t_c, torch.cuda.max_memory_allocated()
+                    torch.cuda.reset_peak_memory_stats()
+                    t_c = time.time()
+                    ref = pull_each(pol, cots, [], xb, e, e_graph, nback)
+                    torch.cuda.synchronize()
+                    t_each, m_each = (
+                        time.time() - t_c,
+                        torch.cuda.max_memory_allocated(),
+                    )
+                    twin = pull_each(pol, cots, [], xb, e, e_graph, nback)
+
+                    def apart(u, v) -> tuple:
+                        cos = torch.nn.functional.cosine_similarity(u, v, dim=0)
+                        return float(cos), float(
+                            (u - v).norm() / v.norm().clamp_min(1e-30)
+                        )
+
+                    checks.append(
+                        {
+                            "cots": len(cots),
+                            "s_one": t_one,
+                            "s_each": t_each,
+                            "gib_one": m_one / 2**30,
+                            "gib_each": m_each / 2**30,
+                            "rows": [apart(row_g[i], ref[i]) for i in row_g],
+                            "null": [apart(twin[i], ref[i]) for i in row_g],
+                        }
+                    )
+                    del ref, twin
+            else:
+                row_g = pull_each(pol, cots, own, xb, e, e_graph, nback)
+            del cots, own, xb
             t = lap("bwd", t)
             norms = []
             for i in live:
@@ -632,6 +721,7 @@ def train(
         "s_per_group": {k: round(v / max(n_groups, 1), 3) for k, v in phase.items()},
         "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
         "row_renders": n_backed,
+        "graph_check": graph_table(checks) if checks else None,
         "row_steps": sum(by),
         "rows_stepped": sum(v > 0 for v in by),
         "steps_max": by[-1],
@@ -646,6 +736,38 @@ def train(
         },
     }
     return {"init": init, "trained": trained, "info": info}
+
+
+def graph_table(checks: list) -> dict:
+    """``graph_check``'s renders: :func:`pull_one` against :func:`pull_each` with every
+    cotangent on a graph of its own (one forward of the last step more than the loop's
+    own :func:`pull_each`, whose first cotangent uses the render's graph). ``null`` is
+    :func:`pull_each` against itself run again, what two forwards of one step differ
+    by. The seconds and peaks leave out the first four renders (the compiles)."""
+    rows = [r for c in checks for r in c["rows"]]
+    null = [r for c in checks for r in c["null"]]
+    late = checks[4:] or checks
+
+    def med(k: str) -> float:
+        xs = sorted(c[k] for c in late)
+        return round(xs[len(xs) // 2], 3)
+
+    return {
+        "renders": len(checks),
+        "row_gradients": len(rows),
+        "cos_min": round(min(r[0] for r in rows), 6),
+        "cos_mean": round(sum(r[0] for r in rows) / len(rows), 6),
+        "rel_max": round(max(r[1] for r in rows), 5),
+        "rel_mean": round(sum(r[1] for r in rows) / len(rows), 5),
+        "null_cos_min": round(min(r[0] for r in null), 6),
+        "null_rel_max": round(max(r[1] for r in null), 5),
+        "null_rel_mean": round(sum(r[1] for r in null) / len(null), 5),
+        "cots_mean": round(sum(c["cots"] for c in checks) / len(checks), 2),
+        "s_one_median": med("s_one"),
+        "s_each_median": med("s_each"),
+        "gib_one_max": round(max(c["gib_one"] for c in late), 2),
+        "gib_each_max": round(max(c["gib_each"] for c in late), 2),
+    }
 
 
 def string_table(recs: list) -> dict:

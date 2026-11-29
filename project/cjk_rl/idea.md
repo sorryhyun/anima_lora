@@ -1,11 +1,12 @@
 # Idea — a layout bank for the sentence loop
 
-Status: step 1 ran (2026-11-28), nothing is trained. The forward probe
-([reports/layout_hold_2026_11_27.md](reports/layout_hold_2026_11_27.md)) and the screen
+Status: steps 1 and 2 ran, the bank is not adopted. The forward probe
+([reports/layout_hold_2026_11_27.md](reports/layout_hold_2026_11_27.md)), the screen
 ([reports/layout_screen_2026_11_28.md](reports/layout_screen_2026_11_28.md), on v8_preview)
-are done; the micro arm of step 2 is planned and not queued ([plan.md](plan.md), Next). The
-user (11-27): "아이디어 자체는 좋은거같아"; (11-28) "마이크로 arm은 일단 plan으로만
-달아놓자".
+and the micro arm at 512 strings an arm
+([reports/layout_micro_2026_11_29.md](reports/layout_micro_2026_11_29.md), on v8: level,
+neither arm off the start rows) are done. The user (11-27): "아이디어 자체는 좋은거같아".
+What follows is in [plan.md](plan.md), Next.
 
 ## The idea
 
@@ -70,6 +71,7 @@ there.
 2. A micro arm of `sentw_1126_1528`'s size on the screened cells, against the same recipe on
    the same number of unscreened seeds. Read on val strings at unscreened seeds, the 5 – 8 bin
    and the tall labels apart from the rest. Level with the control is no adoption.
+   Ran at a third of that size, `lbank_1129_1040` against `lctrl_1129_1040`: level.
 3. Only if 2 reads above its control: the draw by room (a string onto cells that hold its
    length) in the run at scale.
 

@@ -401,6 +401,28 @@ class Policy:
             torch.cuda.empty_cache()
             print(f"  out of memory: grad_bs → {self.grad_bs}", flush=True)
 
+    def vjps(self, i: int, x, e, cots: list) -> list:
+        """Step ``i`` once with a graph and a backward a cotangent on it: ``x`` one
+        render ``(1, …)``, ``cots`` cotangents of the step's output → ``[(g_e, g_x)]``,
+        each what :meth:`vjp` gives for it. The cotangents of one render share the
+        step's input and embedding, so the forward is the same for all of them; one
+        graph is alive, as in :meth:`vjp` at ``grad_bs`` 1."""
+        torch = self.torch
+        last = i == self.steps - 1
+        xi = x.detach().requires_grad_(True)
+        ei = e.detach().float().expand(x.shape[0], -1, -1).clone().requires_grad_(True)
+        with torch.enable_grad():
+            v = self.forward(i, xi, ei)
+            out = self.decode(xi) if last else self.euler(i, xi, v)
+            res = [
+                torch.autograd.grad(
+                    (out * c).sum(), (ei, xi), retain_graph=n < len(cots) - 1
+                )
+                for n, c in enumerate(cots)
+            ]
+        del v, out, xi, ei
+        return res
+
 
 class Reader:
     """The detector and the tuned reader, with tensors in. ``attn`` is the reader's
