@@ -1,0 +1,41 @@
+# A row's gradient on the two pages at the treatment's end rows (probes/sent_grad.py, no
+#   training): sgrad_1129_1905 with `[start]` kmix's rows -> kearly_1129_1930's rows at 8
+#   steps and `keys` the seven of its ten rows that the pair trained, nothing else
+#   changed (those rows' strings, scenes and seeds; the reader's stream is the line's
+#   default from 11-29, the same fp32_lean). Its twin reads the other arm's rows.
+# Question: after 8 steps on the σ 0.75 step's page (kearly) or on the last page
+#   (klast), what do the two pages read of a glyph alone and in a string, and does a
+#   string's step 2 part (`win_early`, `win_prev`) gain agreement under kearly's rows.
+#   - `hit_early` up under kearly's rows and `win_early` or `win_prev` over kmix's and
+#     klast's -> practice at σ 0.75 is what the sentence stage's step 2 lacked; a
+#     sentence micro arm on `early` from such rows is proposed.
+#   - the three row sets level -> the page a lone glyph is taught on does not change
+#     what a string's step 2 gives a row.
+# Read: this probe's tables beside its twin's and beside sgrad_1129_1905's own renders
+#   of the same seven rows (kmix's rows, recounted from its grads.pt). Claude reads the
+#   numbers. Bars: `across` against its spread over the 7 rows; spread unknown between
+#   row sets (one probe each).
+# Cost: 84 groups, 336 renders: about 11 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+keys = "いんうあたなか"   # the rows of sgrad_1129_1905 that the pair trained
+win = true    # a string render's other loss: the row's glyph on its attention windows
+early = true  # every loss also on the σ 0.75 step's own page, backed through that step alone
+pixel_head = "models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors"   # x1s75d_1129_1804 (project/pixel_decoder/configs/)
+window = 1.3  # glyph sides, as aloc_1126_1501
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local
+skip = 400
+groups_a_row = 6
+seed0 = 3000
+conf_min = 0.6
+clip = 0.12
+reader_compile = true
+
+[start]
+run = "kearly_1129_1930"
+save = "s08"
+whole = true   # kmix's table with the 16 rows the arm trained

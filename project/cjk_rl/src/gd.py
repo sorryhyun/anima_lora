@@ -438,16 +438,23 @@ class Policy:
         return res
 
 
+STREAM = (
+    "fp32_lean"  # the reader's stream when a config names none (v8's training form)
+)
+
+
 class Reader:
     """The detector and the tuned reader, with tensors in. ``attn`` is the reader's
     attention, its read and its loss forward and backward alike: ``flash_attention_2``
     (the fa2-sm120 wheel holds the tower's head dim 72 and the LM's 128) or ``sdpa``
-    (``anime_tools``' own, every run before 2026-11-25). ``stream`` (``"fp32"`` /
-    ``"fp32_lean"``) puts the reader on the fp32 residual stream it was trained on
-    (``OcrReader.load(stream=…)``, ``anime_tools`` 0.18.2; v8 trained on
-    ``fp32_lean``): the stream, the norms and the tower's embeddings in fp32 around
-    bf16 GEMMs and bf16 attention cores, in the read and in the loss. ``None`` is the
-    all-bf16 model. The stream's attention wrapper casts only the reader's modules."""
+    (``anime_tools``' own, every run before 2026-11-25). ``stream`` is
+    ``OcrReader.load(stream=…)``'s (``anime_tools`` 0.18.2), the read and the loss
+    alike: ``"fp32_lean"`` / ``"fp32"`` put the reader on the fp32 residual stream (the
+    stream, the norms and the tower's embeddings in fp32 around bf16 GEMMs and bf16
+    attention cores), ``"bf16"`` is the all-bf16 model. ``None`` is :data:`STREAM`,
+    the stream v8 was trained on; a run whose config names no stream ran on bf16
+    before 2026-11-29. The stream's attention wrapper casts only the reader's
+    modules."""
 
     def __init__(
         self,
@@ -457,11 +464,11 @@ class Reader:
     ):
         from common.readers import Readers
 
-        assert stream in (None, "fp32", "fp32_lean"), stream
-        self.rd = Readers(device, tight=True, attn=attn, stream=stream or "bf16")
+        stream = stream or STREAM
+        assert stream in ("bf16", "fp32", "fp32_lean"), stream
+        self.rd = Readers(device, tight=True, attn=attn, stream=stream)
         self.det, self.ocr = self.rd.det, self.rd.sfx
-        if stream:
-            print(f"reader on the {stream} stream", flush=True)
+        print(f"reader on the {stream} stream", flush=True)
         self.stream = stream
         self.ocr.model.requires_grad_(False)
         self.det.model.requires_grad_(False)

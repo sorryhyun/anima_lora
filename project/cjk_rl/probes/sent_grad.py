@@ -334,9 +334,6 @@ def main() -> None:
         functorch_config.donated_buffer = False
     pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
     pol.encode([G.framed(sc[si][frame], q) for _, _, _, si, q in jobs])
-    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
-        "reader_stream: its attention wrapper would run hayai's cores on bf16"
-    )
     rdr = gd.Reader(
         "cuda",
         attn=cfg.get("reader_attn", "flash_attention_2"),

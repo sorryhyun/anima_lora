@@ -46,7 +46,8 @@ file then names the run.
   user, 11-29: "ocr 추론에도 적용하면 안되나? 그게 실제로 gradient quality를 바꿀텐데"):
   a page's loss gradient sits 0.116 from fp32's against bf16's 0.246, the reads at the
   same counts ([reader_stream](reports/reader_stream_2026_11_29.md)). Every run before
-  it read and backed on bf16.
+  it read and backed on bf16. From 11-29 evening it is `gd.Reader`'s default and a
+  config needs no key (README, Rules).
 - The bank's list is written and `s1.py` draws from it: 316 cells of 119 scenes, 206 of
   them large ([bank_scenes](reports/bank_scenes_2026_11_29.md)).
   `configs/sents_1129_1330.toml` is the run at scale's config; its smoke ran the two
@@ -150,10 +151,21 @@ Facts:
   the two parts across renders at 0.026; a string's windows 0.007 ± 0.005 and 0.007 ±
   0.006, their sum (`"add"`) 0.017 ± 0.009 against `back_steps = 2`'s 0.010 ± 0.010.
   `probes/sent_grad.py` takes `early`.
+- The glyph-stage pair on that page's loss (the user, 11-29: "let's keep going! or,
+  maybe we can try control / treatment from kmix, not v1?";
+  [x0_page](reports/x0_page_2026_11_29.md), fourth part): `kearly_1129_1930`
+  (`early = "only"`) against `klast_1129_1930`, 16 kana from kmix's rows, 8 steps a row.
+  Solo of 256 read pages: 187 at the start, 188 (`klast`) and 200 (`kearly`) at 8 steps,
+  6 of the 12 on こ; spread unknown. `g1.py` takes `early`, `pixel_head` and `[start]`.
+- The gradient probe on each arm's end rows (`sgradl_1129_1935`, `sgrade_1129_1935`,
+  seven rows, beside kmix's own renders of them): step 2's page hits 45 / 51 / 54 of a
+  string's 188 positions (kmix's / `klast`'s / `kearly`'s rows); `win_early` 0.010 ±
+  0.006 / 0.003 ± 0.003 / 0.014 ± 0.010, `win_prev` 0.004 ± 0.010 / −0.004 ± 0.002 /
+  −0.003 ± 0.002.
 
 Interpretation:
 
-- The glyph stage can take the key (`g1.py` has none yet): a lone glyph's gradient on
+- A lone glyph's gradient on
   step 2's page is the last step's in agreement and direction. A string's is no clearer
   on that page than on the last.
 - `"add"` costs a row what `back_steps = 2` costs it (two step backwards) and one more
@@ -161,14 +173,16 @@ Interpretation:
   the key is an arm beside the `back_steps` 1 against 2 pair above, read on the same
   counts, and what it is for is the signal at the step where a page's lettering is set
   (`tswap_1126_1209`), not the time.
-- Open, the user's: whether the smoke runs; `"add"` or `"only"`; whether a page with no
-  text at step 2 (62 of 288) takes the detector's term there.
-- The glyph-stage pair from `sgrad_1129_1905` (the user, 11-29: "let's keep going! or,
-  maybe we can try control / treatment from kmix, not v1?"): `kearly_1129_1930`
-  (`early = "only"`) against `klast_1129_1930`, 16 frequent kana from kmix's rows, 512
-  groups an arm. `g1.py` takes `early`, `pixel_head` and `[start]`. Then
-  `probes/sent_grad.py` on each arm's end rows: whether rows taught on that page give
-  the sentence stage's step 2 a direction.
+- The pair's read, by `sgrade_1129_1935`'s rule: the three row sets (kmix's, `klast`'s,
+  `kearly`'s) are level on a string's step 2 parts, so no sentence arm on `early` is
+  proposed from it. A lone glyph's row is taught on step 2's page no worse than on the
+  last; the read has no twin, so the 12 pages are not called a gain.
+- A string's parts are weak where its glyph is off the page (under half of a string's
+  positions hit against nine tenths of a lone glyph's, under every row set). On that
+  reading the limit is set before σ 0.75, where neither page's loss reaches.
+- Open, the user's: a twin of either arm (about 32 min) if the glyph stage is to take
+  `early`; whether the sentence smoke on `early` still runs, `"add"` or `"only"`, and
+  whether a page with no text at step 2 (62 of 288) takes the detector's term there.
 
 ## Open (the user's calls)
 

@@ -85,9 +85,10 @@ and the loss on a page tensor).
    a drawn order).
 
 The reader runs on FlashAttention 2 (`reader_attn`) and, with `reader_compile`, compiled
-for the loss forward and backward. With `reader_stream = "fp32_lean"` it runs on the fp32
-residual stream it was trained on, read and loss alike; without the key it is the bf16
-model `anime_tools` loads. A second reader's term (hayai v2.7 on the same crop,
+for the loss forward and backward. It runs on the fp32 residual stream it was trained on
+(`fp32_lean`), read and loss alike, in every loop and probe of the line;
+`reader_stream = "bf16"` in a config is the all-bf16 model `anime_tools` loads by
+default. A second reader's term (hayai v2.7 on the same crop,
 `hayai_weight`) is in the code and off (Rules).
 
 ## Glyph-level RL (`src/g1.py`)
@@ -101,6 +102,11 @@ to that row.
   it run as one forward each for the group.
 - The loss is the reader's cross-entropy of the glyph on the picked crop, or the
   detector's term.
+- With `early = "only"` (and a `pixel_head` trained at σ 0.75) the loss is read on the
+  page of the step before the last, the head's image of that step's own x̂₀, on the last
+  page's picked box, and backed through that step alone; the last step then runs without
+  a graph, for the read the guards count. `"add"` sums the two pages' parts.
+- `[start]` begins the rows at a saved run's (`whole`: every row that run holds).
 - `[start_shift]`: part of what a row learns is common to all rows (letter one glyph,
   plainly, alone). A row can begin at its start plus the mean displacement of an earlier
   run's rows, its own left out, and then needs fewer steps of its own.
@@ -156,7 +162,7 @@ a loss of its own on the place its own token draws.
 - With `one_graph` a render's rows go back through one graph a step: the step's forward
   runs once a render, and each row's cotangent takes a backward on it. The run turns
   torch's donated buffers off, which a compiled graph backed more than once needs.
-- With `early` (off in every run so far) the windows are also read on the page of the
+- With `early` (off in every sentence run so far) the windows are also read on the page of the
   step before the last: the pixel head's image of that step's own x̂₀, from a head
   trained at σ 0.75 (`pixel_head`), each row's windows backed through that step alone.
   `"add"` sums it with the last page's part, which then goes back through the last step
@@ -193,6 +199,10 @@ user, 2026-11-29: "crop 여백은 음.... 그냥 바꾸자. 학습된 모델과 
 맞는거같아". Every read before that, under any reader, was on 12 % of the box a side, and
 `cropr_1129_1150` read the same boxes both ways at one level (0.287 of positions on
 each). The window loss's crop is the attention window and did not change.
+
+The reader runs on its training stream, `fp32_lean`, unless a config says otherwise
+(`gd.STREAM`; the user, 2026-11-29: "ㅇㅇ fp32_lean 으로 하자"). A config written
+before that with no `reader_stream` key ran on bf16; run again, it takes the new default.
 
 The line (the user's calls, 2026-11-13):
 

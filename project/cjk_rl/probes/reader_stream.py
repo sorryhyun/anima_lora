@@ -85,7 +85,7 @@ def main() -> None:
     ]
     random.Random(cfg["page_seed"]).shuffle(recs)
     recs = recs[: 8 if a.smoke else cfg["pages"]]
-    rdr = gd.Reader("cuda", attn="sdpa")
+    rdr = gd.Reader("cuda", attn="sdpa", stream="bf16")  # each arm installs its own
     print(f"{name}: {len(recs)} pages, reader {rdr.ocr.version}", flush=True)
 
     pages = []
