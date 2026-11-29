@@ -1,0 +1,58 @@
+# A row's gradient when its windows share a backward (probes/sent_grad.py, no training):
+#   sgrad_1128_1116 with `cross` true, `kinds` the string groups alone, `split` and
+#   `hayai_weight` absent and the reader on `fp32_lean`, nothing else changed (the same
+#   ten rows' strings, scenes and seeds from kmix's rows; the reader is v8 where that
+#   probe read with v8_preview). The user, 11-29, on a row's backward costing 0.37 s of a
+#   group's 0.77 + 0.37 a row (sents_1129_1330's first 4 000 groups): "아니면 row마다보다
+#   랜덤 row 두개 선택하는건? 어차피 지금 attention 방식으로 row를 특정하는건 되니까",
+#   then "probe는 한번 해보자 혹시 모르니깐".
+# Question: does a row's gradient keep its direction when another position's window
+#   goes back with its own, and under which grouping.
+#   - `far` (or `near`) reads `across` at `own`'s -> rows a distance apart can share a
+#     backward; a grouping rule for s1.py is proposed with a micro arm.
+#   - `miss_all_e` at `miss`'s (the embedding's cotangent kept at the row's own tokens)
+#     -> one backward a render with a mask a row is proposed the same way.
+#   - every grouping under `own` by more than the spread over rows -> the backward a
+#     row stays, and a group's seconds are bought elsewhere (`back_steps`, plan.md Open).
+# Records it rests on:
+#   - sgrad_1126_1511 (v7, hayai on, eight rows): `win_sum` across 0.016, every glyph's
+#     window summed (`wall_sum`) −0.001, norms 0.244 and 0.938. From its grads.pt (read
+#     11-29, no report): the others' part over the row's own in power, median 11, at
+#     10.9 / 10.0 / 12.3 for strings of 2 – 4 / 5 – 8 / 9 – 12 glyphs.
+#   - sgrad_1128_1116 (v8_preview, these rows and renders): the tuned reader's window
+#     term alone (`wint_sum`) across 0.010.
+# The meter: `own` is `win_sum` on another graph (their cosine on a render is printed,
+#   near 1 if the new path is right); `all` is sgrad_1126_1511's `wall` and should read
+#   near 0; `own` against `wint_sum` 0.010 differs by the reader and its stream.
+# Not separated: v8_preview -> v8 and bf16 -> fp32_lean, against sgrad_1128_1116's table.
+#   The groupings are read against this probe's own `own`, on the same renders.
+# Read: the probe's `cross` table (across by grouping, its spread over rows, by row in
+#   result.json) and the power of another position's part by glyphs apart. Claude reads
+#   the numbers; a change of s1.py's backward is the user's call.
+# Bars: `across` against its spread over the rows (printed); a pair of unit vectors of
+#   1 024 dims has a cosine of sd 0.031.
+# Cost: 60 string groups, 240 renders, a two-step backward a glyph position on one
+#   graph a step: about 18 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+keys = "っいんうあたなかニろ"   # sgrad_1128_1116's ten
+kinds = ["string"]
+win = true    # the row's glyph on its attention windows, on a graph of its own (the check of `own`)
+cross = true  # every glyph position's window alone, read at the row: full, and kept at the row's own tokens
+window = 1.3  # glyph sides, as aloc_1126_1501
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local
+skip = 400
+groups_a_row = 6
+seed0 = 3000
+conf_min = 0.6
+clip = 0.12
+reader_compile = true
+reader_stream = "fp32_lean"
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"

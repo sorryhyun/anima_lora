@@ -223,6 +223,11 @@ The sentence stage (the user's calls, 2026-11-26):
 - The read's strings come from the reader's val split and are in no train label.
 - The backward covers the last two steps.
 - Every page is read (`skip_lone_read` does not apply: the breaks and the score need it).
+- A sentence run's read does not need the blind sheets (the user, 2026-11-29, after four
+  of `sents_1129_1330`'s sheets went the way of the reader's positions hit on each: "적어도
+  align되는건 맞긴하네 metric이랑 내가 보는거랑", "blind가 필수는 아닌거같아"). The counts
+  are reported as the read; the sheets are still written and the user reads them when
+  they want to.
 
 ## Files
 

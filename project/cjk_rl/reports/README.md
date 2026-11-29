@@ -61,6 +61,8 @@ archive table below.
 | 12 | the bank's scene search: 128 new text-free scenes and the 16 training scenes × 4 seeds on a no-clause page and six strings, SAM3's bubble boxes | `bscene_1129_1150` | [bank_scenes](bank_scenes_2026_11_29.md) | positions hit at 2 – 4 / 5 – 8 / 9 – 12 glyphs: new cells 0.386 / 0.316 / 0.235, the training scenes' 0.428 / 0.323 / 0.245; a cell's share against its bubble area 0.28 – 0.38, against its read of other strings 0.39 – 0.49 | – |
 | 12 | the same boxes read on the 12 % crop and on the reader's tight crop | `cropr_1129_1150` | [bank_scenes](bank_scenes_2026_11_29.md), second part | 1 728 pages: positions hit 0.287 and 0.287; tight over / under on 133 / 146 pages | level |
 | 13 | the reader's loss gradient on a page against fp32: bf16 and the fp32 stream v8 was trained on | `rstream_1129_1340` | [reader_stream](reader_stream_2026_11_29.md) | 96 pages: relative distance 0.246 on bf16, 0.116 on `fp32_lean` (a bf16 repeat 0.010); reads as fp32's 87 and 92 of 96 | passed |
+| 14 | the sentence run at scale with the bank: 8 000 strings on 316 cells, 96 renders a row, v8 on its tight crop and stream | `sents_1129_1330` | [sents_bank](sents_2026_11_29.md) | val strings' positions hit 0.341 → 0.371 → 0.376 of 288 pages at 4 000 groups and the end (6 178), the end minus the start by string 0.028 ± 0.017; kana alone 340 → 342 of 656 | – |
+| 14 | a row's windows on a backward shared with other positions' | `sgrad_1129_1640` | [sents_bank](sents_2026_11_29.md), third part | a row's renders agree at 0.013 on its own windows, 0.002 – 0.003 with the nearest or farthest other position's, 0.002 with every position's; the missed positions alone 0.028 | – |
 
 - The verdicts on items 2, 3 and 3c are the user's, in each report's Facts. Item 3c's is the
   call for item 4: the shared start at 6 steps.
@@ -96,6 +98,7 @@ archive table below.
 | [one_graph](one_graph_2026_11_29.md) | `gcheck_1129_1150`, `gone_1129_1150` | the backward on one graph a step: the row gradients inside the null, a group a quarter shorter, no memory added |
 | [bank_scenes](bank_scenes_2026_11_29.md) | `bscene_1129_1150`, `cropr_1129_1150` | the bank's scene search: new scenes read at the training scenes' level; the bubble's size as a floor (under 0.015 of the page a cell draws half the glyphs asked); the crop's move from 12 % to the reader's tight crop, level |
 | [reader_stream](reader_stream_2026_11_29.md) | `rstream_1129_1340` | the reader on its training stream (`reader_stream`): a page's gradient 0.116 from fp32 against bf16's 0.246 |
+| [sents_bank](sents_2026_11_29.md) | `sents_1129_1330`, `sgrad_1129_1640` | the run at scale with the bank: val positions hit 0.341 → 0.376, kana alone 340 → 342; a row's step read from the log (its drift walks as directions with no shared part); the probe on a shared backward |
 | [sents](sents_2026_11_26.md) | `sents_1126_1856`, `bplace_1126_2131` | the run at scale: val positions hit 0.345 → 0.391 (sentw 0.422), kana alone 351 → 361; its rows as a pack; the break-place probe on them, stopped |
 
 ### `../archive/reports/` (the GRPO and glyph stages)

@@ -5,7 +5,8 @@ this note collects what the line added or changed when the quote became a string
 piece is, the run or probe it came from, and what is still open. How a run goes step by step
 is in [README.md](README.md) (Sentence RL), what comes next in [plan.md](plan.md), every run
 in [reports/README.md](reports/README.md). The run at scale with the bank
-(`sents_1129_1330`) is submitted and not read; its numbers are not in here.
+(`sents_1129_1330`) ran; its counts are in the runs table and in
+[sents_bank](reports/sents_2026_11_29.md), its sheets have no read.
 
 ## What a string adds
 
@@ -149,7 +150,7 @@ reader.
 | `sentw_1126_1528` | the window loss, a backward a row, 400 groups | 0.345 → 0.422 | 351 → 345 | passed |
 | `sents_1126_1856` | at scale: 8 000 strings, `max_steps = 4` | 0.345 → 0.385 → 0.391 | 351 → 361 | – |
 | `lbank_1129_1040`, `lctrl_1129_1040` | 512 strings on the bank's cells and on control cells | 0.350 → 0.347, 0.353 | 97 → 99, 101 of 164 | level |
-| `sents_1129_1330` | at scale with the bank, `max_steps = 6` | submitted 11-29 13:56, not read | | |
+| `sents_1129_1330` | at scale with the bank, `max_steps = 6` | 0.341 → 0.371 → 0.376 | 340 → 342 | – |
 
 More of `sents_1126_1856` ([sents](reports/sents_2026_11_26.md)):
 

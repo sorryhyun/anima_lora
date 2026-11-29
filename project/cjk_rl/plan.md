@@ -67,10 +67,19 @@ file then names the run.
 
 ## Next
 
-1. The run at scale, with the bank: `sents_1129_1330`, submitted 11-29 13:36 on the
+1. The run at scale, with the bank: `sents_1129_1330` ran (11-29, 6 178 groups of its
+   8 000 strings): val strings' positions hit 0.341 → 0.371 → 0.376 at 4 000 groups and
+   the end, the kana alone 340 → 349 → 342 of 656
+   ([sents_bank](reports/sents_2026_11_29.md)). Its blind sheets
+   (`results/20261129-1650-s1-sents_1129_1330/sheets/`, local): the user read four
+   (11-29; three katakana strings' at the start rows 10, the end rows 6, neither 8 of 24
+   page pairs, and `なんじゃあこいつ` at 1, 4, 3), no verdict; the read decides whether the rows are the candidate of item 4. Proposed beside it and not
+   decided: the same recipe with `max_steps = 12` (the same report, second part). What
+   follows is how the run was set.
+   Submitted 11-29 13:36 on the
    user's word ("바로 학습 시작하자") and again at 13:56 on the list without the two
    scenes (above; job `20261129-135601-b298ea`, its smoke `20261129-135416-1fb5f0`
-   through the end save and read), its read to do.
+   through the end save and read).
    `smoke_gate.toml`'s
    settings (`sents_1126_1856`'s recipe on the norm 13 strings, v8 on its tight crop, no
    hayai term, the one-graph backward, the reader on its fp32 stream) from kmix's rows with `max_steps = 6` and 8 000
@@ -105,6 +114,14 @@ file then names the run.
    matter of scale, and do not hold the preview. The blind sheets of `sents_1126_1856` and
    the user's own renders on the pack (`anima_cjk_vocab_pack_jp_v1_sents`) have no read
    recorded.
+
+Beside these: `sgrad_1129_1640` ran (the user, 11-29: "probe는 한번 해보자 혹시
+모르니깐"), whether a row's windows can share a backward with other positions'. No
+grouping keeps the row's direction (a row alone 0.013, with another position 0.002 –
+0.003, one backward a render 0.002), so the backward a row stays
+([sents_bank](reports/sents_2026_11_29.md), third part). Proposed from it and not decided:
+a pair of micro arms on `back_steps` 1 against 2 (the step before the last adds no
+agreement the probe can read), which would pay for `max_steps = 12`.
 
 ## Open (the user's calls)
 

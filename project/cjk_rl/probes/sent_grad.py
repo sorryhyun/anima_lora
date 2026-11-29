@@ -32,6 +32,16 @@ same render: ``wint_*`` the tuned reader's cross-entropy alone, ``winh_*`` hayai
 at weight 1, and ``win_*`` their sum at ``hayai_weight``; the cosines between the three
 on a render and hayai's weighted norm over the tuned reader's are printed by part.
 
+With ``cross = true`` a ``string`` render keeps, under ``x``, one entry for each glyph
+position of the string that has a row, the row's own or not: the row's gradient of that
+position's window loss alone through the two steps (``sum``; one graph a step for all of
+a render's positions, ``pol.vjps``), and the same with the embedding's cotangent kept
+only at the row's own quote tokens before it goes back through the adapter
+(``own_e``). The parts add, so the row's gradient under any grouping of a render's
+windows into one backward is a sum of entries; :func:`cross_table` prints the row's own
+windows against the ones a shared backward would give it. ``kinds`` (both by default)
+names the kinds of group that run, ``reader_stream`` the reader's stream as in ``s1.py``.
+
 Per kind and part, pooled over the rows: the mean cosine between two renders of one row
 from different groups (``across``) and from the same group (``within``), the median norm,
 the share over ``clip``, and the cosine of ``last`` with ``prev`` on the same render. A
@@ -64,6 +74,114 @@ import s1  # noqa: E402
 LINE = Path(__file__).resolve().parents[1]
 PARTS = ("last", "prev", "sum")
 TAGS = ("own_", "win_", "wall_")  # a string render's other losses, by config key
+BINS = ((1, 1), (2, 2), (3, 4), (5, 99))  # glyphs between a position and the row's own
+
+
+def cross_table(recs: list, rows: list, torch) -> dict:
+    """The ``cross`` entries read as groupings of a render's windows into one backward.
+    For the row a render was drawn for, from its entries: ``own`` its own windows (what
+    a backward a row gives), ``near`` / ``far`` those with the nearest / farthest other
+    position's, ``all`` every position's (one backward a render); ``miss`` and
+    ``miss_all`` the same two over the positions the read missed (``skip_hit``). ``_e``:
+    the embedding's cotangent kept at the row's own tokens. Per grouping the mean cosine
+    of two renders of a row from different strings, as the main table's ``across``; then
+    the power of another position's part over the row's own by its distance in glyphs."""
+
+    def unit(v):
+        return v / v.norm().clamp_min(1e-30)
+
+    def med(v):
+        return round(sorted(v)[len(v) // 2], 4) if v else None
+
+    names = ("own", "near", "far", "all", "miss", "miss_all")
+    names = names + tuple(f"{n}_e" for n in names)
+    made = {n: {k: [] for k in rows} for n in names}  # grouping -> row -> (group, v)
+    ratio = {(b, part): [] for b in BINS for part in ("sum", "own_e")}
+    same_e, same_win = [], []
+    for r in recs:
+        xs = r.get("x")
+        if not xs:
+            continue
+        own = [x for x in xs if x["own"]]
+        oth = [x for x in xs if not x["own"]]
+
+        def far_of(x):
+            return min(abs(x["p"] - o["p"]) for o in own)
+
+        for part, tail in (("sum", ""), ("own_e", "_e")):
+            mine = sum(x[part] for x in own)
+            v = {"own": mine, "all": sum(x[part] for x in xs)}
+            if oth:
+                v["near"] = mine + min(oth, key=far_of)[part]
+                v["far"] = mine + max(oth, key=far_of)[part]
+            if any(not x["hit"] for x in own):
+                v["miss"] = sum(x[part] for x in own if not x["hit"])
+                v["miss_all"] = sum(x[part] for x in xs if not x["hit"])
+            for n, g in v.items():
+                made[n + tail][r["key"]].append((r["group"], g))
+            p_own = float(mine.norm() ** 2)
+            for x in oth:
+                b = next(b for b in BINS if b[0] <= far_of(x) <= b[1])
+                if p_own > 1e-12:
+                    ratio[b, part].append(float(x[part].norm() ** 2) / p_own)
+        a, b = sum(x["sum"] for x in own), sum(x["own_e"] for x in own)
+        same_e.append(float(torch.dot(unit(a), unit(b))))
+        if r.get("win_sum") is not None:  # the same loss on a graph of its own
+            same_win.append(float(torch.dot(unit(a), unit(r["win_sum"]))))
+    out = {"renders": len(same_e)}
+    if not same_e:
+        return out
+    print("| grouping | renders | across | its spread over rows | norm, median |")
+    print("|---|---|---|---|---|")
+    for n in names:
+        across, norms, count = [], [], 0
+        for k in rows:
+            vs = made[n][k]
+            if len({g for g, _ in vs}) < 2:
+                continue
+            U = torch.stack([unit(v) for _, v in vs])
+            g = torch.tensor([g for g, _ in vs])
+            across.append(float((U @ U.T)[g[:, None] != g[None, :]].mean()))
+            norms += [float(v.norm()) for _, v in vs]
+            count += len(vs)
+        if not across:
+            continue
+        m = sum(across) / len(across)
+        sd = (sum((x - m) ** 2 for x in across) / max(len(across) - 1, 1)) ** 0.5
+        out[n] = {
+            "renders": count,
+            "across": round(m, 4),
+            "across_se": round(sd / len(across) ** 0.5, 4),
+            "across_by_row": dict(zip(rows, (round(x, 4) for x in across))),
+            "norm_median": med(norms),
+        }
+        print(
+            f"| {n} | {count} | {out[n]['across']} | ± {out[n]['across_se']} | "
+            f"{out[n]['norm_median']} |",
+            flush=True,
+        )
+    out["own_cos_own_e"] = round(sum(same_e) / len(same_e), 4)
+    print(f"  cosine of own with own_e on a render {out['own_cos_own_e']}")
+    if same_win:
+        out["own_cos_win_sum"] = {
+            "renders": len(same_win),
+            "mean": round(sum(same_win) / len(same_win), 5),
+            "min": round(min(same_win), 5),
+        }
+        print(f"  cosine of own with win_sum on a render {out['own_cos_win_sum']}")
+    for part in ("sum", "own_e"):
+        cell = {
+            f"{lo}-{hi}": {
+                "positions": len(ratio[(lo, hi), part]),
+                "median": med(ratio[(lo, hi), part]),
+            }
+            for lo, hi in BINS
+        }
+        out[f"other_over_own_power/{part}"] = cell
+        print(
+            f"  another position's power over the row's own ({part}), by glyphs apart: {cell}"
+        )
+    return out
 
 
 def main() -> None:
@@ -79,7 +197,9 @@ def main() -> None:
     tr = list(cfg["train_scenes"])
     n_groups = 2 if a.smoke else cfg["groups_a_row"]
     want_own = bool(cfg.get("own"))
-    want_win = bool(cfg.get("win") or cfg.get("wall"))
+    cross = bool(cfg.get("cross"))
+    want_win = bool(cfg.get("win") or cfg.get("wall") or cross)
+    kinds = tuple(cfg.get("kinds", ("glyph", "string")))
     split = bool(cfg.get("split"))
     assert not split or (cfg.get("win") and cfg.get("hayai_weight")), (
         "split: win, hayai"
@@ -95,13 +215,25 @@ def main() -> None:
         have = [s for s in pool if s1.key(k) in s1.keys(s)][:n_groups]
         assert len(have) == n_groups, k
         for j in range(n_groups):
-            jobs.append(("glyph", k, j, tr[j % len(tr)], k))
-            jobs.append(("string", k, j, tr[j % len(tr)], have[j]))
+            for kind, q in (("glyph", k), ("string", have[j])):
+                if kind in kinds:
+                    jobs.append((kind, k, j, tr[j % len(tr)], q))
     kana = [k for _, k, _ in g1.glyphs(cfg | {"fold_small": False}, False)]
 
+    if cross:  # a step's graph is backed once a position: as s1.py under one_graph
+        import torch._functorch.config as functorch_config
+
+        functorch_config.donated_buffer = False
     pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
     pol.encode([G.framed(sc[si][frame], q) for _, _, _, si, q in jobs])
-    rdr = gd.Reader("cuda")
+    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
+        "reader_stream: its attention wrapper would run hayai's cores on bf16"
+    )
+    rdr = gd.Reader(
+        "cuda",
+        attn=cfg.get("reader_attn", "flash_attention_2"),
+        stream=cfg.get("reader_stream"),
+    )
     if cfg.get("reader_compile"):
         rdr.compile()
     hy = gd.Hayai("cuda") if cfg.get("hayai_weight") else None
@@ -112,7 +244,7 @@ def main() -> None:
     pol.raw.data.copy_(start)
     W, H = G.SHAPE
     rec = loc.Recorder(pol.anima) if want_win else None
-    print(f"{name}: {len(rows)} rows × {n_groups} groups × 2 kinds", flush=True)
+    print(f"{name}: {len(rows)} rows × {n_groups} groups × {kinds}", flush=True)
     recs, t0 = [], time.time()
     for n, (kind, k, j, si, q) in enumerate(jobs):
         seeds = [cfg["seed0"] + 4 * j + x for x in range(4)]
@@ -144,6 +276,7 @@ def main() -> None:
             hit = [False] * len(au)
             pos = [p for p, u in enumerate(au) if s1.key(u) == s1.key(k)]
             g_more = {}  # tag -> the image's cotangent of another loss
+            x_cots = []  # with ``cross``: (glyph position, its window's cotangent)
             if r is None:
                 top = rdr.det_scores(p01).max(1).values
                 total = top.clamp_min(1e-6).log().neg().sum()
@@ -174,7 +307,7 @@ def main() -> None:
                     cs = loc.centres(m, rb, H // loc.TOK_PX, W // loc.TOK_PX)["raw"]
                     g_at = {}  # a glyph position -> the image's cotangent of its window
                     g_t, g_h = {}, {}  # with ``split``: the tuned reader's, hayai's
-                    for p in upos if cfg.get("wall") else pos:
+                    for p in upos if cfg.get("wall") or cross else pos:
                         # a graph a window, freed at once: the readers' graphs of a
                         # whole string do not fit beside the last step's
                         leaf3 = img.clone().requires_grad_(True)
@@ -206,6 +339,8 @@ def main() -> None:
                     del g_t, g_h
                     if cfg.get("wall"):
                         g_more["wall_"] = sum(g_at.values())
+                    if cross:
+                        x_cots = [(p, cs[upos.index(p)], g) for p, g in g_at.items()]
                     del g_at
             g_px = torch.autograd.grad(total, leaf)[0]
             ge_last, g_x = torch.autograd.grad((px * g_px).sum(), (ei, xi))
@@ -220,6 +355,28 @@ def main() -> None:
                 parts[tag + "prev"] = pol.row_grads(e_graph, ge_prev)[0, i].cpu()
                 parts[tag + "sum"] = parts[tag + "last"] + parts[tag + "prev"]
             del lasts
+            if x_cots:  # every position's window through one graph a step
+                xb = [x[b : b + 1] for x in xs]
+                g1s = pol.vjps(pol.steps - 1, xb[-1], e, [g for _, _, g in x_cots])
+                g2s = pol.vjps(pol.steps - 2, xb[-2], e, [g[1] for g in g1s])
+                mine = [cols[t] for p in pos for t in groups[upos.index(p)]]
+                parts["x"] = []
+                for (p, c, _), g1_, g2_ in zip(x_cots, g1s, g2s):
+                    ge = g1_[0] + g2_[0]
+                    kept = torch.zeros_like(ge)
+                    kept[:, mine] = ge[:, mine]
+                    parts["x"].append(
+                        {
+                            "p": p,
+                            "key": ak[p],
+                            "own": p in pos,
+                            "hit": bool(hit[p]),
+                            "centre": [float(v) for v in c],
+                            "sum": pol.row_grads(e_graph, ge)[0, i].cpu(),
+                            "own_e": pol.row_grads(e_graph, kept)[0, i].cpu(),
+                        }
+                    )
+                del g1s, g2s, x_cots
             recs.append(
                 {"kind": kind, "key": k, "group": j, "seed": seeds[b], "quote": q}
                 | {"case": case, "hit": sum(hit[p] for p in pos), "pos": len(pos)}
@@ -243,7 +400,7 @@ def main() -> None:
         "| kind | part | renders | across | its spread over rows | within | norm, median | over clip | hit share |"
     )
     print("|---|---|---|---|---|---|---|---|---|")
-    for kind in ("glyph", "string"):
+    for kind in kinds:
         for part in PARTS + (EXTRA if kind == "string" else ()):
             across, within, norms = [], [], []
             for k in rows:
@@ -350,6 +507,9 @@ def main() -> None:
         print(
             f"  {kind}: cosine of last with prev on a render {out[f'{kind}/last_prev_cos']}"
         )
+
+    if cross:
+        out["cross"] = cross_table(recs, rows, torch)
 
     from bench._common import make_run_dir, write_result
 
