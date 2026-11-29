@@ -45,7 +45,8 @@ class X1Request(Request):
     up: int = _f(1, "fresh head: blocks after the one 2x upsample")
     points: str = _f(
         "0.0577-0.1364:real 0.5:adapter",
-        "decode points, in turn per rollout: SIGMA[-SIGMA][:adapter][:real]",
+        "decode points, in turn per rollout: SIGMA[-SIGMA][:adapter][:real|:dino] "
+        "(:dino = the DINO term against the point's own target)",
     )
     target: str = _f(
         "xhat0",
@@ -138,6 +139,9 @@ def run(req: X1Request) -> Path:
     )
     assert cfg.pegan_ratio == 0 or any(p.target == "real" for p in train_points), (
         "pegan_ratio needs a :real point: the original image is the term's real"
+    )
+    assert cfg.pegan_ratio == 0 or not any(p.dino for p in train_points), (
+        "pegan_ratio with a :dino point: the GAN term's real would be the VAE's decode"
     )
     device = torch.device(req.device)
     torch.manual_seed(req.seed)
@@ -379,7 +383,7 @@ def run(req: X1Request) -> Path:
             if key == "real" and isinstance(item, Path):
                 key = req.page_target
             f, lat, tgts = rollout(item, r, sg, pt.adapter, (key,))
-            trainer.push(f, lat, tgts[key], pt.target == "real")
+            trainer.push(f, lat, tgts[key], pt.target == "real" or pt.dino)
             for k, v in trainer.update().items():
                 ema[k] = v if k not in ema else 0.98 * ema[k] + 0.02 * v
             done = r + 1

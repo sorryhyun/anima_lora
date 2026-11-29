@@ -15,6 +15,7 @@ gitignored; in git under this folder up to 7cc7cbbf). The trainers' field defaul
 | `x1sig_1124_1250` | decode-point read over σ 0 – 0.1364, two named images | | same |
 | `x1sig_1124_1252` | the same on a third image | | same |
 | `x1pxh_1127_2135` | 3,000-rollout finetune of the base with the pages' target at the base points VAE(x̂0) | | `../reports/x1_page_target_2026_11_27.md` |
+| `x1s75d_1129_1804` | 3,000-rollout finetune of the base at σ 0.5 and 0.75 with the turbo LoRA on merged15, VAE(x̂0) target with the DINO term (`:dino`), no base point; cjk_rl's policy head, local `models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors` | | `../x1_plan.md`, `project/cjk_rl/reports/x0_page_2026_11_29.md` |
 | `rgbacache_1123_2254` | the RGBA cache `pixel_alpha_r4` with every cutout's colour | | `../rgba_plan.md`, Data |
 | `rgbar5_1123_2305` | R5, the first four-channel run | baseline | `../reports/rgba_r2_r6_2026_11_24.md` |
 | `rgbar6_1124_0034` | R6, R5 at LR 5e-5 | shipped | Hub `x1/anima_pixel_decoder_rgba_preview` |

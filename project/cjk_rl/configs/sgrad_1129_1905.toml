@@ -1,0 +1,60 @@
+# A row's gradient from the σ 0.75 step's own page (probes/sent_grad.py, no training):
+#   sgrad_1129_1640 with `cross` true -> absent, `kinds` the string groups alone -> both,
+#   `early` true and the policy's head the catalog's -> x1s75d_1129_1804, nothing else
+#   changed (the same ten rows' strings, scenes and seeds from kmix's rows, v8 on its
+#   fp32 stream, no hayai term). The user, 11-29, on whether the glyph stage could train
+#   at σ 0.75 -> 0.5: "sent에서 0.75->0.5 가 잘 안되는게 이게 이유는 아닐까... 싶어서
+#   그래. 한번 체크해보자 0.75에서 되나".
+# Question: does a loss read on the σ 0.75 step's own page give a row a direction its
+#   renders agree on, for a glyph alone (`glyph / early`) and for its glyph in a string
+#   (`string / win_early`).
+#   - `early` at `last`'s size or over on either kind -> the step holds a signal that the
+#     last page's loss does not carry back to it (`prev`); a micro arm on `early`
+#     (`s1.py` has the key, `g1.py` would take it) is proposed, "add" or "only" by
+#     `add`'s across and by `last · early`.
+#   - `early` near 0 where `last` is not -> the step's page is not where a row is
+#     taught, read on the page or through the last step; `early` stays off.
+#   - `glyph / early` over 0 and `string / win_early` near 0 -> the glyph stage's
+#     question and the sentence stage's part; the glyph stage's is proposed alone.
+# Records it rests on:
+#   - sgrad_1126_1511 (v7, hayai on, eight rows from jp_v1's): glyph / last 0.032,
+#     prev 0.015, sum 0.024; string / win_last 0.014, win_prev 0.007, win_sum 0.016.
+#   - sgrad_1129_1640 (these string renders, the catalog's head): win_last 0.0103,
+#     win_prev 0.0004, win_sum 0.0128.
+#   - xhead_1129_1804: the head 34.09 dB from the VAE at step 2 on the policy's states,
+#     35.36 at the last step; step 2's page hits 0.234 of val positions, the last 0.343.
+# The meter: `last`, `prev` and `win_*` are measured again under the new head and stand
+#   beside sgrad_1129_1640's as a repeat. The early page is read on the last page's box
+#   and windows (what `s1.pull_early` does); its own read is counted beside (`hit_e`).
+# Not separated: the rows are kmix's, taught through the last step alone, so a low
+#   `early` does not say what rows taught on that page would give.
+# Read: the probe's main table and its `early` table (across by part, over all renders
+#   and over those whose last page hits or misses the row's glyph; `last · early` across
+#   renders; what the two pages read). Claude reads the numbers; an arm is the user's call.
+# Bars: `across` against its spread over the 10 rows (printed); a pair of unit vectors
+#   of 1 024 dims has a cosine of sd 0.031.
+# Cost: 120 groups, 480 renders, each with a two-step backward and the early page's
+#   forward, read and backward (twice on a string): about 18 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+keys = "っいんうあたなかニろ"   # sgrad_1128_1116's ten
+win = true    # a string render's other loss: the row's glyph on its attention windows
+early = true  # every loss also on the σ 0.75 step's own page, backed through that step alone
+pixel_head = "models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors"   # x1s75d_1129_1804 (project/pixel_decoder/configs/)
+window = 1.3  # glyph sides, as aloc_1126_1501
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126.json"  # local
+skip = 400
+groups_a_row = 6
+seed0 = 3000
+conf_min = 0.6
+clip = 0.12
+reader_compile = true
+reader_stream = "fp32_lean"
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"

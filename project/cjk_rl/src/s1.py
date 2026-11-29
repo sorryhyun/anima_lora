@@ -49,6 +49,15 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   (:func:`pull_one`) in place of a forward a cotangent (:func:`pull_each`).
   ``graph_check`` runs both on every render, trains on the first and puts their row
   gradients' cosine and relative difference, seconds and peak memory in the run's info.
+- With ``early`` the windows are also read on the page of the step before the last:
+  that step's own x̂₀ as the pixel head decodes it (``pixel_head``, a head trained at
+  that σ), each row's windows backed through that step alone (:func:`pull_early`).
+  ``"add"`` sums it with the last page's part, which then goes back through the last
+  step alone (``back_steps`` 1); ``"only"`` leaves the last page's part out, and the
+  last page is still what is read, picked and scored. A group's log holds the windows'
+  cross-entropy on that page (``ce_early``) and the cosine of a row's two parts
+  (``cos_parts``). It needs the window loss a row, ``one_graph`` and no hayai term; a
+  page with no box takes the detector's term on the last page as before.
 - A row's score for the guards (``near_score``, ``taper``, ``[back]``, as in G1): over
   the step's renders, the positions of the row's glyph that the aligned read hits, a
   look-alike (``g1.shape``) counting ``near_score``, over the positions asked, times
@@ -370,6 +379,41 @@ def pull_one(pol, cots, own, xs, e, e_graph, nback) -> dict:
     return row_g
 
 
+def pull_early(pol, rdr, wins, x, e, e_graph) -> tuple:
+    """A render's row gradients from the page of the step before the last (``early``):
+    ``wins`` ``[(row, window, glyph)]``, the windows the last page's loss takes, read
+    on the pixel head's image of that step's own x̂₀ and backed through that step alone
+    (``pol.page``), a backward a row on one graph. → ``({row: gradient}, the windows'
+    mean cross-entropy)``."""
+    torch = pol.torch
+    px, ei = pol.page(pol.steps - 2, x, e)
+    img = px.detach()
+    bgrs = rdr.bgr(img)
+    g_by, ce = {}, 0.0
+    for i, wbox, u in wins:
+        leaf = img.clone().requires_grad_(True)
+        w01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
+        tk = []
+        rdr.ce([w01[0]], bgrs, [wbox], [u], tokens=tk)
+        seen = own_ce(tk[0], [(0, len(u))], [0])
+        if seen is None:
+            seen = tk[0][0].mean()
+        ce += float(seen.detach())
+        g = torch.autograd.grad(seen, leaf)[0]
+        g_by[i] = g_by[i] + g if i in g_by else g
+        del seen, tk, w01, leaf
+    rows = list(g_by)
+    g_es = [
+        torch.autograd.grad((px * g_by[i]).sum(), ei, retain_graph=k < len(rows) - 1)[0]
+        for k, i in enumerate(rows)
+    ]
+    del px, ei, g_by
+    row_g = {}
+    for i, g_e in zip(rows, g_es):
+        row_g[i] = pol.row_grads(e_graph, g_e)[0][i].clone()
+    return row_g, ce / len(wins)
+
+
 def train(
     pol, rdr, cfg, strings, sc, scenes, out, hy, at, name, on_save, cells=None
 ) -> dict:
@@ -390,6 +434,11 @@ def train(
     skip_hit = bool(cfg.get("skip_hit"))
     g_check = bool(cfg.get("graph_check"))  # both paths a render, compared
     one_graph = bool(cfg.get("one_graph")) or g_check
+    early = cfg.get("early")  # the step before the last's own page: "add" | "only"
+    assert early in (None, "add", "only"), early
+    assert not early or (each and one_graph and nback == 1 and hy is None), (
+        "early: the window loss a row, one_graph, back_steps 1, no hayai term"
+    )
     checks: list = []
     hy_only = {key(c) for c in cfg.get("hayai_only", "")}
     assert not hy_only or (each and hy is not None), "hayai_only: window, each, hayai"
@@ -528,7 +577,7 @@ def train(
             cols, groups, upos = loc.token_cols(pol, caption, ak, at)
             cols = torch.tensor(cols, device=pol.dev)
             rec.cols = cols
-        xs = pol.inputs(pol.noise(seeds, G.SHAPE), e, nback)
+        xs = pol.inputs(pol.noise(seeds, G.SHAPE), e, max(nback, 2 if early else 1))
         m_prev = rec.sets()[:, 0] if win else None  # (4, tokens, Nq), σ 0.75
         t = lap("head", t)
         pages = []
@@ -536,7 +585,12 @@ def train(
             xi = None
             if win:
                 rec.cols = cols
-            if nback > 1:
+            if early == "only":  # the last page is read and not backed
+                with torch.no_grad():
+                    pol.forward(pol.steps - 1, xs[-1][b : b + 1], e)
+                    px, ei = pol.decode(xs[-1][b : b + 1]), None
+                pol.feat = None
+            elif nback > 1:
                 px, ei, xi = pol.last(xs[-1][b : b + 1], e, wrt_x=True)
             else:
                 px, ei = pol.last(xs[-1][b : b + 1], e)
@@ -552,6 +606,7 @@ def train(
             leaf = img.clone().requires_grad_(True)
             p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
             aux = None
+            wins = []  # with ``early``: (row, window, glyph) of each backed position
             hit, near, got = [False] * len(au), [False] * len(au), ""
             if r is None:
                 top = rdr.det_scores(p01).max(1).values
@@ -569,11 +624,15 @@ def train(
                     i = at[ak[p]]
                     if i not in live or (skip_hit and hit[p]):
                         continue
+                    wbox = loc.window(c, side, W, H)
+                    u, tk, htk = au[p], [], []
+                    if early:
+                        wins.append((i, wbox, u))
+                        if early == "only":
+                            continue
                     # a graph a window, freed at once (a string's do not fit)
                     leaf_w = img.clone().requires_grad_(True)
                     w01 = (gd.ste_clamp(leaf_w, -1.0, 1.0) + 1) / 2
-                    wbox = loc.window(c, side, W, H)
-                    u, tk, htk = au[p], [], []
                     seen = None
                     if ak[p] not in hy_only:
                         rdr.ce([w01[0]], bgrs, [wbox], [u], tokens=tk)
@@ -611,10 +670,12 @@ def train(
                     total = loss + cfg["hayai_weight"] * aux
                 cots = [(live, torch.autograd.grad(total, leaf)[0])]
             t = lap("loss", t)
-            own = [px, ei, xi]  # the render's last step, its graph
+            own = (
+                [] if ei is None else [px, ei, xi]
+            )  # the render's last step, its graph
             del px, ei, xi
             xb = [x[b : b + 1] for x in xs]
-            if one_graph and cots:
+            if one_graph and cots and own:
                 torch.cuda.reset_peak_memory_stats()
                 t_c = time.time()
                 row_g = pull_one(pol, cots, own, xb, e, e_graph, nback)
@@ -651,8 +712,25 @@ def train(
                     del ref, twin
             else:
                 row_g = pull_each(pol, cots, own, xb, e, e_graph, nback)
-            del cots, own, xb
             t = lap("bwd", t)
+            ce_early = cos_parts = None
+            if wins:
+                row_e, ce_early = pull_early(pol, rdr, wins, xb[-2], e, e_graph)
+                both = [i for i in row_e if i in row_g]
+                if both:  # the two pages' parts of a row, on this render
+                    cos_parts = sum(
+                        float(
+                            torch.nn.functional.cosine_similarity(
+                                row_e[i], row_g[i], dim=0
+                            )
+                        )
+                        for i in both
+                    ) / len(both)
+                for i, g in row_e.items():
+                    row_g[i] = row_g[i] + g if i in row_g else g
+                del row_e
+                t = lap("early", t)
+            del cots, own, xb, wins
             norms = []
             for i in live:
                 gn = None  # None: the render backed nothing of this row
@@ -682,6 +760,8 @@ def train(
                     "exact": keys(got) == ak,
                     "norm": max(norms, default=0.0),
                     "backed": len(norms),
+                    "ce_early": ce_early,
+                    "cos_parts": cos_parts,
                 }
             )
         del e_graph
@@ -715,7 +795,21 @@ def train(
                     ),
                     "norm_max": round(max(x["norm"] for x in pages), 4),
                     "min": round((time.time() - t_run) / 60, 2),
-                },
+                }
+                | (
+                    {  # the windows' cross-entropy on the step before's page, and
+                        # the cosine of a row's two parts (its mean over the renders)
+                        k: (
+                            sum(x[k] for x in pages if x[k] is not None)
+                            / max(sum(x[k] is not None for x in pages), 1)
+                            if any(x[k] is not None for x in pages)
+                            else None
+                        )
+                        for k in ("ce_early", "cos_parts")
+                    }
+                    if early
+                    else {}
+                ),
                 ensure_ascii=False,
             )
             + "\n"
@@ -913,7 +1007,10 @@ def main() -> None:
     listed = list(dict.fromkeys([*tr, *rd_sc]))  # a smoke's too: its cells are a few
     if a.smoke:
         tr = list(dict.fromkeys(c[0] for c in cells)) if cells else tr[:2]
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
+    assert not cfg.get("early") or cfg.get("pixel_head"), (
+        "early: a head trained at the step before the last's σ (pixel_head)"
+    )
+    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
     pol.encode(
         [
             G.framed(sc[cells[n][0] if cells else tr[n % len(tr)]][frame], s)

@@ -100,7 +100,10 @@ def area_matrix(n_in: int, n_out: int, device):
 class Policy:
     """``m15v11`` with the rows trainable; everything else frozen."""
 
-    def __init__(self, shapes, rows: str = ROWS, grad_bs: int = T.BATCH):
+    def __init__(
+        self, shapes, rows: str = ROWS, grad_bs: int = T.BATCH, head: str | None = None
+    ):
+        """``head``: a pixel head file in place of the catalog's (repo-relative)."""
         import gc
 
         import torch
@@ -119,6 +122,10 @@ class Policy:
         _, tabs = tables([rows])
         r = Renderer(T.MODEL)
         r.args.decoder = "pixel_head"
+        if head:
+            from library.env import resolve_under_home
+
+            r.args.pixel_head = str(resolve_under_home(head))
         r.vae = None
         gc.collect()
         torch.cuda.empty_cache()
@@ -360,6 +367,21 @@ class Policy:
         self.feat = None
         return (px, ei, x) if wrt_x else (px, ei)
 
+    def page(self, i: int, x, e):
+        """Step ``i`` with a graph: ``(px, e_leaf)``, the pixel head's image of that
+        step's own x̂₀ (the head on the step's feature and x_t, not clamped) and the
+        embedding leaf its graph ends in. ``x`` carries no gradient: the step's input
+        is taken as given, so a loss on this page goes back through this step alone.
+        The head has to be trained at the step's σ (``head``)."""
+        torch = self.torch
+        x = x.detach()
+        ei = e.detach().float().expand(x.shape[0], -1, -1).clone().requires_grad_(True)
+        with torch.enable_grad():
+            self.forward(i, x, ei)
+            px = self.decode(x)
+        self.feat = None
+        return px, ei
+
     def vjp(self, i: int, x, e, cot):
         """Step ``i`` again with a graph, ``grad_bs`` renders a forward. ``cot``: the
         cotangent of the step's output, the image for the last step and x_{i+1} for
@@ -467,6 +489,18 @@ class Reader:
             f"reader compiled on {self.attn}: {n_t} tower + {n_l} LM layers", flush=True
         )
 
+    @staticmethod
+    def bgr(px) -> list:
+        """Pages ``(B, 3, H, W)`` in [-1, 1] as the BGR arrays the readers see."""
+        import numpy as np
+
+        from library.inference.output import pixels_to_pil
+
+        return [
+            np.ascontiguousarray(np.asarray(pixels_to_pil(p))[:, :, ::-1])
+            for p in px.detach()
+        ]
+
     def read(self, px, skip_lone: bool = False) -> tuple[list, list]:
         """The ordinary read of pages ``(B, 3, H, W)`` in [-1, 1]: the BGR arrays the
         readers saw and their records.
@@ -474,14 +508,7 @@ class Reader:
         With ``skip_lone`` a page where the detector finds one box is not read: the
         box's record holds no text and ``unread``, and :func:`pick` returns it as
         ``lone``. The other pages' records are ``Readers.read_images``'s."""
-        import numpy as np
-
-        from library.inference.output import pixels_to_pil
-
-        bgrs = [
-            np.ascontiguousarray(np.asarray(pixels_to_pil(p))[:, :, ::-1])
-            for p in px.detach()
-        ]
+        bgrs = self.bgr(px)
         if not skip_lone:
             return bgrs, self.rd.read_images(bgrs)
         found = [

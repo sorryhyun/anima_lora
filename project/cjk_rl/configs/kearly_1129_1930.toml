@@ -1,0 +1,69 @@
+# The treatment of the pair (src/g1.py): klast_1129_1930 with `early` absent -> "only",
+#   nothing else changed. The loss is read on the σ 0.75 step's own page (the pixel
+#   head's image of that step's x̂₀, on the last page's picked box) and backed through
+#   that step alone; the last step is run with no graph.
+# Question: does a row taught on the σ 0.75 step's page keep or lift its glyph on the
+#   last page, and does it lift what that step's own page holds (the user, 11-29, on
+#   why the sentence stage's σ 0.75 step gives a row so little: "그러면 0.5->0 과정에서
+#   쓰는 연습을 row한테 시킨느게 아니라 0.75->0.5 과정에서 쓰는 연습을 시키게 되느건가?").
+#   - solo at the control's or over, and step 2's page reading more of the glyph than
+#     under the control's rows -> `early` is a way to teach a row; whether the sentence
+#     stage's step 2 part gains a direction on these rows is read from the probe, and a
+#     sentence micro arm on `early` is proposed on it.
+#   - solo under the control's by more than the two start reads differ -> the step's
+#     page alone does not hold the last page; "add" is what is left to try.
+#   - both arms at the start read -> kmix's rows have no room under the guards on a
+#     lone glyph, and the question goes to the sentence stage's own `early` arm.
+# Records it rests on:
+#   - sgrad_1129_1905 (kmix's rows, ten rows, this head): a glyph alone agrees across
+#     renders at 0.030 on the σ 0.75 step's own page and 0.025 on the last, the two parts
+#     across renders at 0.026; the last page holds the glyph on 187 of 240 training
+#     renders and step 2's page on 168.
+#   - sents_1129_1330's start read: kmix's kana alone 340 of 656 pages on the read scenes.
+# Not separated: kmix's rows were taught under v7 with hayai's term on the catalog's
+#   head; both arms run v8 on its fp32 stream, no hayai term and the σ 0.75 head, so an
+#   arm's move from the start holds the change of reader and head beside its 8 steps.
+#   The guards count the last page in both arms: a row whose last page reads steps short
+#   whichever page its loss is on.
+# Read: each arm's own read (16 glyphs × the 4 read scenes × 4 seeds, 256 pages, at the
+#   start rows and at 4 and 8 steps: solo, on_page, extra), the two arms beside each
+#   other on the same pages; then probes/sent_grad.py on each arm's end rows (what the
+#   two pages read of a glyph alone and in a string, and the string parts' agreement).
+#   Claude reads the counts and the sheets, labelled; what follows is the user's call.
+# Bars: spread unknown. The two arms share their start read (the same rows, pages and
+#   seeds): the gap between the two start reads is the read's repeat.
+# Cost: 512 groups of 4 renders and three reads of 256 pages: about 32 min.
+
+rows = "seed_1008"
+hira = "いんなあうかたしだはこそ"   # the 12 full-size hiragana most often in the sentence stage's training strings
+kata = "ンイアカ"                   # the 4 katakana, the same count
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+passes = 2
+save_passes = [1, 2]  # saves at 4 and 8 steps
+train_seed0 = 4000  # pass p: train_seed0 + 4p … + 3
+read_seeds = [0, 1, 2, 3]
+shuffle_seed = 1129
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+fold_small = true    # as the runs kmix's rows came from
+near_score = 0.5     # a look-alike read in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders)), the score the last page's
+reader_compile = true
+reader_stream = "fp32_lean"   # the reader on the stream v8 was trained on, read and loss
+pixel_head = "models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors"   # x1s75d_1129_1804, both arms (project/pixel_decoder/configs/)
+early = "only"   # the loss on the σ 0.75 step's own page, backed through that step alone
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+whole = true   # every row kmix holds, so a save's table is kmix's with these 16 rows trained
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5

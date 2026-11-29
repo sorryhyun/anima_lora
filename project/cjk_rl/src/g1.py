@@ -79,6 +79,18 @@ unshifted rows, and a row's ``drift`` counts from the shifted start. The shifted
 are read as arm ``s00`` only with ``read_shift = true`` (the runs before 11-26 read
 them always).
 
+With ``[start]`` in the config (``run``, ``save``, ``whole``) the run begins at that
+save's rows (:func:`saved_rows`), and they are its ``start`` arm and what ``drift``
+counts from. ``pixel_head`` names a pixel head file in place of the catalog's.
+
+With ``early`` the loss is read on the page of the step before the last: the pixel
+head's image of that step's own x̂₀ (``pixel_head``, a head trained at that σ), on the
+box the last page's read picked, backed through that step alone (``gd.Policy.page``).
+``"only"``: that part alone, the last step run with no graph. ``"add"``: summed with
+the last page's part before the clip. The last page is what is read, picked and scored
+either way; a page with no box takes the detector's term on the page its loss is read
+on. A step's log holds ``ce_early``, and ``ce`` is absent under ``"only"``.
+
 ``frame`` is one frame or a list of them (``["plain", "bubble"]``). With a list a
 group's frame is drawn by its glyph, its scene and the pass, so a row meets each scene
 in each frame in turn and each pass holds the frames in equal parts; the read runs
@@ -259,7 +271,9 @@ def start_records(cfg: dict, gl: list, scenes: list, hayai: bool) -> list | None
 
 def saved_rows(spec: dict, row: dict, start):
     """``start`` with each row of ``row`` as save ``spec["save"]`` of run
-    ``spec["run"]`` holds it."""
+    ``spec["run"]`` holds it. With ``spec["whole"]`` every row that run trained comes
+    with them, and a row of ``row`` it did not train is taken as its table holds it
+    (the rows it started from)."""
     import torch
 
     sv = torch.load(
@@ -268,9 +282,13 @@ def saved_rows(spec: dict, row: dict, start):
         weights_only=False,
     )
     table = start.clone()
+    whole = bool(spec.get("whole"))
     for k, i in row.items():
-        assert sv["rows"][k] == i, (k, i, sv["rows"][k])
+        assert sv["rows"].get(k, i if whole else None) == i, (k, i, sv["rows"].get(k))
         table[i] = sv["raw"][i].to(start)
+    if whole:
+        for i in sv["rows"].values():
+            table[i] = sv["raw"][i].to(start)
     return table
 
 
@@ -312,6 +330,11 @@ def train(
     W, H = G.SHAPE
     frames, accum = frames_of(cfg), cfg["accum"]
     skip_lone = bool(cfg.get("skip_lone_read"))
+    early = cfg.get("early")  # the step before the last's own page: "add" | "only"
+    assert early in (None, "add", "only"), early
+    assert not early or (cfg.get("pixel_head") and hy is None and not skip_lone), (
+        "early: a head trained at that step's σ (pixel_head), no hayai, every page read"
+    )
     dim = pol.raw.shape[1]
     init = pol.raw.detach().clone()
     cap = {
@@ -377,10 +400,19 @@ def train(
             fr = frames[(turn[key] + turn[si] + p) % len(frames)]
             e_graph = pol.embed(cap[(key, si, fr)], grad=True)
             e = e_graph.detach()
-            x3 = pol.head_steps(pol.noise(seeds, G.SHAPE), e)
+            if early:
+                x2, x3 = pol.inputs(pol.noise(seeds, G.SHAPE), e, 2)
+            else:
+                x3 = pol.head_steps(pol.noise(seeds, G.SHAPE), e)
             t = lap("head", t)
             for b in range(len(seeds)):
-                px, ei = pol.last(x3[b : b + 1], e)
+                if early == "only":  # the last page is read and not backed
+                    with torch.no_grad():
+                        pol.forward(pol.steps - 1, x3[b : b + 1], e)
+                        px, ei = pol.decode(x3[b : b + 1]), None
+                    pol.feat = None
+                else:
+                    px, ei = pol.last(x3[b : b + 1], e)
                 t = lap("last_fwd", t)
                 img = px.detach()
                 bgrs, reads = rdr.read(img, skip_lone=skip_lone)
@@ -388,32 +420,49 @@ def train(
                 tgt = ok[key][0]
                 case, r = gd.pick(tgt, reads[0], cfg["conf_min"])
                 hit: list = []  # a lone page's exact, from the loss forward
-                leaf = img.clone().requires_grad_(True)
-                p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
-                aux = None
-                if r is None:
-                    top = rdr.det_scores(p01).max(1).values
-                    loss = top.clamp_min(1e-6).log().neg().sum()
-                    total = loss
-                else:
-                    box = rdr.rect(r["box"], W, H)
-                    loss = rdr.ce(
-                        [p01[0]],
-                        bgrs,
-                        [box],
-                        [tgt],
-                        hit=hit if case == "lone" else None,
-                    ).sum()
-                    total = loss
-                    if hy is not None:
-                        aux = hy.ce([p01[0]], [box], [tgt]).sum()
-                        total = loss + cfg["hayai_weight"] * aux
-                g_px = torch.autograd.grad(total, leaf)[0]
-                t = lap("loss", t)
-                g_e = torch.autograd.grad((px * g_px).sum(), ei)[0]
-                g = pol.row_grads(e_graph, g_e)[0, row[key]]
+                box = None if r is None else rdr.rect(r["box"], W, H)
+                aux = loss = loss_e = g = None
+                if early != "only":
+                    leaf = img.clone().requires_grad_(True)
+                    p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
+                    if r is None:
+                        top = rdr.det_scores(p01).max(1).values
+                        loss = top.clamp_min(1e-6).log().neg().sum()
+                        total = loss
+                    else:
+                        loss = rdr.ce(
+                            [p01[0]],
+                            bgrs,
+                            [box],
+                            [tgt],
+                            hit=hit if case == "lone" else None,
+                        ).sum()
+                        total = loss
+                        if hy is not None:
+                            aux = hy.ce([p01[0]], [box], [tgt]).sum()
+                            total = loss + cfg["hayai_weight"] * aux
+                    g_px = torch.autograd.grad(total, leaf)[0]
+                    t = lap("loss", t)
+                    g_e = torch.autograd.grad((px * g_px).sum(), ei)[0]
+                    g = pol.row_grads(e_graph, g_e)[0, row[key]]
+                    t = lap("last_bwd", t)
                 del px, ei
-                t = lap("last_bwd", t)
+                if early:  # the same box on the step before the last's own page
+                    pxe, eie = pol.page(pol.steps - 2, x2[b : b + 1], e)
+                    imge = pxe.detach()
+                    leaf = imge.clone().requires_grad_(True)
+                    p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
+                    if r is None:
+                        top = rdr.det_scores(p01).max(1).values
+                        loss_e = top.clamp_min(1e-6).log().neg().sum()
+                    else:
+                        loss_e = rdr.ce([p01[0]], rdr.bgr(imge), [box], [tgt]).sum()
+                    g_px = torch.autograd.grad(loss_e, leaf)[0]
+                    g_e = torch.autograd.grad((pxe * g_px).sum(), eie)[0]
+                    g_early = pol.row_grads(e_graph, g_e)[0, row[key]]
+                    g = g_early if g is None else g + g_early
+                    del pxe, eie
+                    t = lap("early", t)
                 n = float(g.norm())
                 acc[key] += g * min(1.0, cfg["clip"] / max(n, 1e-30))
                 read_as = G.boxes([r]) if r is not None and r.get("sfx") else []
@@ -421,7 +470,9 @@ def train(
                     {
                         "case": case,
                         "frame": fr,
-                        "loss": float(loss.detach()),  # the tuned reader's term
+                        # the tuned reader's term, on the last page and the early one
+                        "loss": None if loss is None else float(loss.detach()),
+                        "loss_e": None if loss_e is None else float(loss_e.detach()),
                         "hy": None if aux is None else float(aux.detach()),
                         "norm": n,
                         "exact": hit[0]
@@ -495,7 +546,16 @@ def train(
                     "length": length,  # of eta; None: the row returned
                     "window": window,
                     "back": verdict == "back",
-                    "ce": sum(x["loss"] for x in crop) / len(crop) if crop else None,
+                    "ce": (
+                        sum(x["loss"] for x in crop) / len(crop)
+                        if crop and early != "only"
+                        else None
+                    ),
+                    "ce_early": (
+                        sum(x["loss_e"] for x in crop) / len(crop)
+                        if crop and early
+                        else None
+                    ),
                     "ce_hy": (
                         sum(x["hy"] for x in crop) / len(crop)
                         if crop and hy is not None
@@ -880,7 +940,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "log.jsonl").unlink(missing_ok=True)
 
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
+    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
     frames = frames_of(cfg)
     pol.encode(
         [G.framed(sc[i][f], k) for _, k, _ in gl for i in tr + rd_sc for f in frames]
@@ -900,6 +960,12 @@ def main() -> None:
     )
     per_pass = len(tr) * 4 // cfg["accum"]  # steps a row a pass
     start = pol.raw.detach().clone()
+    row = {k: pol.row_of(G.framed(sc[tr[0]][frames[0]], k)) for _, k, _ in gl}
+    if cfg.get("start"):  # another run's rows as this run's start
+        start = saved_rows(cfg["start"], row, start)
+        moved = int(((start - pol.raw.detach()).norm(dim=1) > 0).sum())
+        print(f"  start {cfg['start']}: {moved} rows differ from `rows`", flush=True)
+        assert not cfg.get("start_from") and not cfg.get("start_shift"), "start: alone"
     recs = None
     if cfg.get("start_from"):
         recs = start_records(cfg, gl, rd_sc, hy is not None)
@@ -943,7 +1009,6 @@ def main() -> None:
         taken = min(p * per_pass, cfg.get("max_steps") or p * per_pass)
         read_arm(f"s{taken:02d}", rows)
 
-    row = {k: pol.row_of(G.framed(sc[tr[0]][frames[0]], k)) for _, k, _ in gl}
     for arm, spec in cfg.get("read_refs", {}).items():
         read_arm(arm, saved_rows(spec, row, start))
     pol.raw.data.copy_(start)

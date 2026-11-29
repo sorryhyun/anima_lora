@@ -9,6 +9,9 @@ loses". Records: [reports/x1_recipe_2026_11_22.md](reports/x1_recipe_2026_11_22.
 
 ### Facts
 
+- The user (2026-11-29): the range's other purpose is a gradient at cjk_rl's σ 0.75 → 0.5
+  step (the loss read on that step's own page).
+
 - The user (2026-11-26): "당분간은 rgba가 crisp하게 혹은 x1이 좀 더 넓은 0.75 - 0 범위를 커버하도록
   학습하는 데 집중하려고 해".
 - What the files on the Hub cover (`configs/pixel_head/base_x1.toml`,
@@ -62,10 +65,32 @@ loses". Records: [reports/x1_recipe_2026_11_22.md](reports/x1_recipe_2026_11_22.
 - Far above: a head trained at σ 0.0577 reads 13.73 dB on the turbo's σ 0.5 colour renders, 34.58
   after a warm-started training at σ 0.5 (`archive/p4_t2_2026_11_19.md`, local). One head over
   the base range and the turbo point: `mixr_1119_1455` (`archive/p4_mix_2026_11_19.md`, local).
-- No head has been read at σ 0.6 or 0.75, or on the base DiT at σ 0.5.
+- With the turbo LoRA at σ 0.6, 0.75 and 0.9, on merged15 + the turbo v1.1 delta (the
+  cjk_rl policy's DiT), dB against VAE(x̂0), test / text / manga:
+
+  | σ | `x1dll_1123_0821` | `x1s75d_1129_1804` |
+  |---|---|---|
+  | 0.5 | 37.65 / 31.06 / 30.57 | 37.14 / 30.75 / 30.20 |
+  | 0.6 | 34.27 / 29.26 / 28.77 | 36.23 / 30.08 / 29.56 |
+  | 0.75 | 27.16 / 24.45 / 23.88 | 34.70 / 29.11 / 28.61 |
+  | 0.9 | 18.90 / 17.38 / 16.96 | 29.99 / 26.72 / 25.94 |
+
+  `x1s75d_1129_1804` is a 3,000-rollout finetune of `x1dll` at σ 0.5 and 0.75 with the
+  LoRA on, both against VAE(x̂0) with the DINO term on that target (the `:dino` point
+  tag), no base point; σ 0.6 and 0.9 were read and not trained. On the policy's own
+  four-step states (288 renders) it is 34.09 dB from the VAE at σ 0.75 and 35.36 at the
+  last step, `x1dll` 27.41 and 35.74. Record:
+  `project/cjk_rl/reports/x0_page_2026_11_29.md`. It is a file for that line's loss, not
+  the wide-range head: its base points are not read.
+- No head has been read above σ 0.14 on the base DiT.
 
 ### Interpretation
 
+- For the turbo's steps the first open point above is answered by the use: the LoRA on,
+  VAE(x̂0) as target, the sampler's own σ. One head held σ 0.5 within 0.5 dB while it
+  learned σ 0.75, and σ 0.9 came with it untrained, so a head over all four turbo steps
+  looks like this recipe with two more points. What the base points lose under those
+  points is not read.
 - The 2026-11-22 report did not take the wide range up: `x1wide` lost more than the twin gap
   inside the range and gained 0.1 – 0.2 dB off it. That was a 3,000-rollout arm up to σ 0.25; it
   does not say what a full-length run or a range up to 0.75 gives.

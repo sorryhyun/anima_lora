@@ -96,6 +96,7 @@ class TrainPoint(NamedTuple):
     hi: float
     adapter: bool
     target: str  # "real" | "xhat0" | "x0"
+    dino: bool = False  # the DINO term against the point's own target
 
 
 class ReadPoint(NamedTuple):
@@ -107,9 +108,10 @@ class ReadPoint(NamedTuple):
 def parse_points(
     points: str, eval_points: str = "", target: str = "xhat0"
 ) -> tuple[list[TrainPoint], list[ReadPoint]]:
-    """Space-separated ``SIGMA[-SIGMA][:adapter][:real]`` → (trained, read) points.
+    """Space-separated ``SIGMA[-SIGMA][:adapter][:real|:dino]`` → (trained, read) points.
 
-    A range is read at its two ends and the middle. ``eval_points``
+    ``:dino`` gives a point without ``:real`` the DINO term against its own target (the
+    VAE's decode), and no GAN term. A range is read at its two ends and the middle. ``eval_points``
     (``SIGMA[:adapter]``) are read and not trained on; one already read is skipped."""
 
     def split(spec: str, allowed: set[str]) -> tuple[str, list[str]]:
@@ -126,13 +128,19 @@ def parse_points(
     train: list[TrainPoint] = []
     read: list[ReadPoint] = []
     for spec in points.split():
-        sigma, tags = split(spec, {"adapter", "real"})
+        sigma, tags = split(spec, {"adapter", "real", "dino"})
+        if {"real", "dino"} <= set(tags):
+            raise ValueError(f"point {spec}: :real takes the DINO term already")
         lo_s, _, hi_s = sigma.partition("-")
         lo, hi = float(lo_s), float(hi_s or lo_s)
         if lo > hi:
             raise ValueError(f"point {spec}: LO-HI")
         adapter = "adapter" in tags
-        train.append(TrainPoint(lo, hi, adapter, "real" if "real" in tags else target))
+        train.append(
+            TrainPoint(
+                lo, hi, adapter, "real" if "real" in tags else target, "dino" in tags
+            )
+        )
         for sg in dict.fromkeys((lo, (lo + hi) / 2, hi)):
             read.append(named(sg, adapter))
     if not train:

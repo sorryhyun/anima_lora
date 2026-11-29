@@ -48,6 +48,8 @@ There is no linear skip from f. Output layers run in fp32. A ×2 file has no ×1
 | loss | rec; + 331.6 DINO on original-image targets | rec + 245.2 DINO + 1.0 dc |
 
 - rec = 0.5 L1 + 5 MSE + 0.05 gradient L1.
+- A point tagged `:dino` takes the DINO term against its own target, the VAE's decode,
+  and no GAN term (`points`, `SIGMA[:adapter][:real|:dino]`).
 - dc = L1 on 32-px block means (the tone term).
 - DINO = the frozen DINOv3 ViT-S/16 distance (`DinoFeat`, after ViTok-v2): 4 random 224-px tiles
   per update at the same places of output and target, patch tokens after blocks 3 / 6 / 9 / 12,

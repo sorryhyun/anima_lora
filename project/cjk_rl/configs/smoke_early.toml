@@ -1,0 +1,58 @@
+# Smoke of src/s1.py's `early` path (run with --smoke): smoke_gate.toml's settings with the
+#   loss also read on the σ 0.75 step's own page (`early = "add"`, `back_steps` 2 -> 1) and
+#   the policy's head x1s75d_1129_1804. It checks that the path runs through its end save and
+#   read, and gives the first look at the two parts on the same renders: a group's `ce_early`
+#   beside `ce`, and `cos_parts`, the cosine of a row's early part with its last-page part
+#   (groups.jsonl). 24 renders: nothing is read from its rows.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12, on norm 13 labels)
+groups = 400
+save_groups = [200, 400]
+train_seed0 = 2000  # lap n of the scenes: train_seed0 + 4n … + 3
+shuffle_seed = 1126
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+back_steps = 1       # the last page's part goes back through the last step alone
+early = "add"        # the windows read on the σ 0.75 step's own page too, backed through that step alone
+pixel_head = "models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors"   # x1s75d_1129_1804: the head at σ 0.5 and 0.75 on m15v11 (project/pixel_decoder/configs/)
+loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
+window = 1.3           # glyph sides, as aloc_1126_1501
+window_rows = "each"   # a backward a row
+skip_hit = true        # a position the page's read hits has no window and no backward
+train_seeds = 1        # a seed a string: train_seed0 + n
+max_steps = 4          # 64 renders that backed a row
+near_score = 0.5     # a look-alike position in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders))
+reader_compile = true
+reader_stream = "fp32_lean"   # the reader on the stream v8 was trained on, read and loss (reports/reader_stream_2026_11_29.md)
+one_graph = true       # a render's cotangents through one graph a step (reports/one_graph_2026_11_29.md)
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5
+
+[read]
+val_per_bin = 12
+seen = 12
+seeds = [0, 1]
+kana_scenes = [6, 45]
+kana_seeds = [0, 1]
+
+[draw]
+glyphs = "ー~"   # a string where these run longer than run_max or are over share_max of it is left out
+run_max = 2
+share_max = 0.5

@@ -123,6 +123,53 @@ grouping keeps the row's direction (a row alone 0.013, with another position 0.0
 a pair of micro arms on `back_steps` 1 against 2 (the step before the last adds no
 agreement the probe can read), which would pay for `max_steps = 12`.
 
+### The loss on the σ 0.75 step's own page
+
+Facts:
+
+- The user (11-29): the ×1 pixel head's range up to σ 0.75 has this line as a second
+  purpose, a gradient at the step σ 0.75 → 0.5; the read of that step's page first, then
+  the head, and the gradient looked at in a sentence smoke.
+- The page reads and the head exists ([x0_page](reports/x0_page_2026_11_29.md)):
+  VAE(step 2's x̂₀) hits 0.226 of val positions against the last step's 0.351
+  (`xread_1129_1746`); the head `x1s75d_1129_1804` (σ 0.5 and 0.75 on m15v11;
+  `models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors`, local) is 34.09
+  dB from the VAE at step 2 on the policy's states and 35.36 at the last step
+  (`xhead_1129_1804`).
+- `s1.py` takes `pixel_head` and `early` (`"add"`: the window loss on step 2's page
+  through that step alone, summed with the last page's part through the last step
+  alone; `"only"`: step 2's part alone). `configs/smoke_early.toml` is its smoke
+  (`--smoke`); it has not run (the user, 11-29: "4번은 안해도 돼").
+- The last page's loss reaches step 2 through the last step's backward at an agreement
+  across renders of 0.007 ± 0.005 (`sgrad_1126_1511`) and 0.000 ± 0.005
+  (`sgrad_1129_1640`); the last step's own part reads 0.010 – 0.014.
+
+- A row's gradient from that page (`sgrad_1129_1905`, the user, 11-29: "한번 체크해보자
+  0.75에서 되나"; [x0_page](reports/x0_page_2026_11_29.md), third part): a glyph alone
+  agrees across renders at 0.030 ± 0.006 on step 2's page and 0.025 ± 0.005 on the last,
+  the two parts across renders at 0.026; a string's windows 0.007 ± 0.005 and 0.007 ±
+  0.006, their sum (`"add"`) 0.017 ± 0.009 against `back_steps = 2`'s 0.010 ± 0.010.
+  `probes/sent_grad.py` takes `early`.
+
+Interpretation:
+
+- The glyph stage can take the key (`g1.py` has none yet): a lone glyph's gradient on
+  step 2's page is the last step's in agreement and direction. A string's is no clearer
+  on that page than on the last.
+- `"add"` costs a row what `back_steps = 2` costs it (two step backwards) and one more
+  reader forward and backward a window; `"only"` costs what `back_steps = 1` costs. So
+  the key is an arm beside the `back_steps` 1 against 2 pair above, read on the same
+  counts, and what it is for is the signal at the step where a page's lettering is set
+  (`tswap_1126_1209`), not the time.
+- Open, the user's: whether the smoke runs; `"add"` or `"only"`; whether a page with no
+  text at step 2 (62 of 288) takes the detector's term there.
+- The glyph-stage pair from `sgrad_1129_1905` (the user, 11-29: "let's keep going! or,
+  maybe we can try control / treatment from kmix, not v1?"): `kearly_1129_1930`
+  (`early = "only"`) against `klast_1129_1930`, 16 frequent kana from kmix's rows, 512
+  groups an arm. `g1.py` takes `early`, `pixel_head` and `[start]`. Then
+  `probes/sent_grad.py` on each arm's end rows: whether rows taught on that page give
+  the sentence stage's step 2 a direction.
+
 ## Open (the user's calls)
 
 The sentence stage:
@@ -144,8 +191,6 @@ The sentence stage:
   (`orient`). Levers named and not tried: a render weighted by whether its box stands that
   way, `back_steps = 4`, scenes with tall bubbles. The tall pages' lower count is the model's
   lettering, not the reader's (the user, 11-26), so no reader-side fix comes first.
-- Half the backward by reading the loss off the σ 0.75 step's own x̂₀
-  ([sentw](reports/sentw_2026_11_26.md), last part). Not looked at.
 
 Before the v2 preview ships (from the archived glyph proposal's G3, not run): the rows
 against jp_v1's in the ruler's frame on `m15v11` (`turbo_read.py`'s ruler part), on the base

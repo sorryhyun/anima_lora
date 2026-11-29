@@ -156,6 +156,12 @@ a loss of its own on the place its own token draws.
 - With `one_graph` a render's rows go back through one graph a step: the step's forward
   runs once a render, and each row's cotangent takes a backward on it. The run turns
   torch's donated buffers off, which a compiled graph backed more than once needs.
+- With `early` (off in every run so far) the windows are also read on the page of the
+  step before the last: the pixel head's image of that step's own x̂₀, from a head
+  trained at σ 0.75 (`pixel_head`), each row's windows backed through that step alone.
+  `"add"` sums it with the last page's part, which then goes back through the last step
+  alone; `"only"` leaves the last page's part out. The last page is what is read,
+  picked and scored either way.
 - A row steps when 16 renders that backed it are in, whatever strings they were. A render
   that leaves a row nothing to back (every position of its glyph hit) is in the row's
   score and not in its 16. With `max_steps` a string whose rows are all at the cap is
@@ -274,6 +280,7 @@ The sentence stage (the user's calls, 2026-11-26):
 | `probes/layout_screen.py` | the layout bank's screen: every (training scene, seed) on the same long strings, and the cell lists `s1.py`'s `[cells]` takes |
 | `probes/bank_scenes.py` | the bank's scene search: new text-free scenes at a few seeds on a no-clause page and strings of three lengths, SAM3's bubble boxes on the kept pages, a row a cell and a scene; `--cells` writes the list `s1.py`'s `[cells]` takes and the bank's scenes |
 | `probes/crop_read.py` | the same detector boxes read on the line's crop and on the reader's own |
+| `probes/x0_read.py` | a render read on the last step's page and on an earlier step's own x̂₀ (the VAE, the pixel head): whether a page is legible there, and a head's decode on the policy's states |
 | `probes/reader_stream.py` | the reader's loss gradient on saved pages against fp32, on bf16 and on its fp32 stream |
 | `probes/arm_pair.py` (CPU) | two `s1.py` runs on the read pages they share: the end rows paired by page, the two start reads as the read's repeat, blind sheets of the two end arms |
 | `probes/word_read.py`, `multi_read.py` (CPU), `templ_read.py` | string pages per position; clauses of several strings; pool templates of two dialogue strings |

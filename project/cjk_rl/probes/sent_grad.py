@@ -42,6 +42,16 @@ windows into one backward is a sum of entries; :func:`cross_table` prints the ro
 windows against the ones a shared backward would give it. ``kinds`` (both by default)
 names the kinds of group that run, ``reader_stream`` the reader's stream as in ``s1.py``.
 
+With ``early = true`` (it needs ``pixel_head``, a head trained at σ 0.75) a render's
+losses are also read on the page of the step before the last, the head's image of that
+step's own x̂₀, on the last page's picked box and windows, and backed through that step
+alone (``gd.Policy.page``): ``early`` the whole loss, ``win_early`` the window loss,
+and ``add`` / ``win_add`` their sums with ``last`` / ``win_last`` (what ``s1.py``'s
+``early = "add"`` trains on). That page is read as a page too (``case_e``, ``hit_e``:
+whether the step's own page holds the glyph). :func:`early_table` prints the parts'
+agreement across renders of a row beside each other, over all renders and over those
+whose last page hits or misses the row's glyph, and the parts' cosines with each other.
+
 Per kind and part, pooled over the rows: the mean cosine between two renders of one row
 from different groups (``across``) and from the same group (``within``), the median norm,
 the share over ``clip``, and the cosine of ``last`` with ``prev`` on the same render. A
@@ -184,6 +194,96 @@ def cross_table(recs: list, rows: list, torch) -> dict:
     return out
 
 
+def early_table(recs: list, rows: list, kinds: tuple, win: bool, torch) -> dict:
+    """The ``early`` parts beside the last page's. Per kind and subset of renders (all;
+    the last page hits every position of the row's glyph; it misses one or has no box):
+    ``across`` of each part (two renders of a row from different groups), and the same
+    cosine taken between two parts (a render's ``last`` with another render's ``early``:
+    whether the two pages give a row one direction). Then, per kind, what the two pages
+    read and the two parts' cosine on one render."""
+
+    def unit(v):
+        return v / v.norm().clamp_min(1e-30)
+
+    def across(xs, pa, pb):
+        """→ (mean over rows, its standard error, renders) or ``None``."""
+        per, count = [], 0
+        for k in rows:
+            ys = [r for r in xs if r["key"] == k and r.get(pa) is not None]
+            ys = [r for r in ys if r.get(pb) is not None]
+            if len({r["group"] for r in ys}) < 2:
+                continue
+            A = torch.stack([unit(r[pa]) for r in ys])
+            B = torch.stack([unit(r[pb]) for r in ys])
+            g = torch.tensor([r["group"] for r in ys])
+            per.append(float((A @ B.T)[g[:, None] != g[None, :]].mean()))
+            count += len(ys)
+        if not per:
+            return None
+        m = sum(per) / len(per)
+        sd = (sum((x - m) ** 2 for x in per) / max(len(per) - 1, 1)) ** 0.5
+        return round(m, 4), round(sd / len(per) ** 0.5, 4), count, len(per)
+
+    out = {}
+    print(
+        "| kind | renders of | part | renders | rows | across | its spread over rows |"
+    )
+    print("|---|---|---|---|---|---|---|")
+    for kind in kinds:
+        tag = "win_" if kind == "string" and win else ""
+        of = [r for r in recs if r["kind"] == kind]
+        subsets = {
+            "all": of,
+            "hit": [r for r in of if r["pos"] and r["hit"] == r["pos"]],
+            "miss": [r for r in of if r["hit"] < r["pos"]],
+        }
+        pairs = [(p, p) for p in ("last", "prev", "early", "add")]
+        pairs += [("last", "early"), ("prev", "early")]
+        for sub, xs in subsets.items():
+            for pa, pb in pairs:
+                name = tag + pa if pa == pb else f"{tag}{pa} · {tag}{pb}"
+                got = across(xs, tag + pa, tag + pb)
+                if got is None:
+                    continue
+                out[f"{kind}/{sub}/{name}"] = dict(
+                    zip(("across", "across_se", "renders", "rows"), got)
+                )
+                print(
+                    f"| {kind} | {sub} | {name} | {got[2]} | {got[3]} | {got[0]} | "
+                    f"± {got[1]} |",
+                    flush=True,
+                )
+        ys = [r for r in of if r.get(tag + "early") is not None]
+        same = [
+            float(torch.dot(unit(r[tag + "last"]), unit(r[tag + "early"]))) for r in ys
+        ]
+        ratio = sorted(
+            float(r[tag + "early"].norm() / r[tag + "last"].norm().clamp_min(1e-30))
+            for r in ys
+        )
+        ce = [r for r in of if r.get("ce_e") is not None]
+        cell = {
+            "renders": len(of),
+            "positions": sum(r["pos"] for r in of),
+            "hit_last": sum(r["hit"] for r in of),
+            "hit_early": sum(r["hit_e"] for r in of),
+            "no_box_last": sum(r["case"] == "none" for r in of),
+            "no_box_early": sum(r["case_e"] == "none" for r in of),
+            "hit_both": sum(min(r["hit"], r["hit_e"]) for r in of),
+            "cos_last_early_a_render": round(sum(same) / max(len(same), 1), 4),
+        }
+        if ce:
+            cell["ce_last_median"] = round(sorted(r["ce"] for r in ce)[len(ce) // 2], 4)
+            cell["ce_early_median"] = round(
+                sorted(r["ce_e"] for r in ce)[len(ce) // 2], 4
+            )
+        if ratio:
+            cell["norm_early_over_last_median"] = round(ratio[len(ratio) // 2], 4)
+        out[f"{kind}/pages"] = cell
+        print(f"  {kind}: {cell}", flush=True)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", required=True, help="its stem names the run")
@@ -201,11 +301,17 @@ def main() -> None:
     want_win = bool(cfg.get("win") or cfg.get("wall") or cross)
     kinds = tuple(cfg.get("kinds", ("glyph", "string")))
     split = bool(cfg.get("split"))
+    early = bool(cfg.get("early"))
+    assert not early or (cfg.get("pixel_head") and not cfg.get("hayai_weight")), (
+        "early: a head trained at the step before the last's σ (pixel_head), no hayai"
+    )
+    parts_of = PARTS + (("early", "add") if early else ())
     assert not split or (cfg.get("win") and cfg.get("hayai_weight")), (
         "split: win, hayai"
     )
     on = [t for t in TAGS if cfg.get(t[:-1])] + (["wint_", "winh_"] if split else [])
-    EXTRA = tuple(f"{t}{p}" for t in on for p in PARTS)
+    assert not early or set(on) <= {"win_"}, "early: the whole loss and `win` alone"
+    EXTRA = tuple(f"{t}{p}" for t in on for p in parts_of)
     rows = list(cfg["keys"])[: 1 if a.smoke else None]
     pool = json.loads((T.REPO / cfg["strings_file"]).read_text("utf-8"))["train"]
     pool = pool[cfg["skip"] :]
@@ -220,11 +326,13 @@ def main() -> None:
                     jobs.append((kind, k, j, tr[j % len(tr)], q))
     kana = [k for _, k, _ in g1.glyphs(cfg | {"fold_small": False}, False)]
 
-    if cross:  # a step's graph is backed once a position: as s1.py under one_graph
+    if (
+        cross or early
+    ):  # a step's graph is backed once a cotangent: as s1.py under one_graph
         import torch._functorch.config as functorch_config
 
         functorch_config.donated_buffer = False
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
+    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
     pol.encode([G.framed(sc[si][frame], q) for _, _, _, si, q in jobs])
     assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
         "reader_stream: its attention wrapper would run hayai's cores on bf16"
@@ -276,6 +384,8 @@ def main() -> None:
             hit = [False] * len(au)
             pos = [p for p, u in enumerate(au) if s1.key(u) == s1.key(k)]
             g_more = {}  # tag -> the image's cotangent of another loss
+            box = target = None
+            wins = []  # the row's own windows, read again on the early page
             x_cots = []  # with ``cross``: (glyph position, its window's cotangent)
             if r is None:
                 top = rdr.det_scores(p01).max(1).values
@@ -313,6 +423,8 @@ def main() -> None:
                         leaf3 = img.clone().requires_grad_(True)
                         w01 = (gd.ste_clamp(leaf3, -1.0, 1.0) + 1) / 2
                         win = loc.window(cs[upos.index(p)], side, W, H)
+                        if p in pos:
+                            wins.append((win, au[p]))
                         u, tk, htk = au[p], [], []
                         rdr.ce([w01[0]], bgrs, [win], [u], tokens=tk)
                         seen = s1.own_ce(tk[0], [(0, len(u))], [0])
@@ -342,6 +454,7 @@ def main() -> None:
                     if cross:
                         x_cots = [(p, cs[upos.index(p)], g) for p, g in g_at.items()]
                     del g_at
+            ce_last = float(total.detach()) if r is not None else None
             g_px = torch.autograd.grad(total, leaf)[0]
             ge_last, g_x = torch.autograd.grad((px * g_px).sum(), (ei, xi))
             del px, ei, xi
@@ -355,6 +468,49 @@ def main() -> None:
                 parts[tag + "prev"] = pol.row_grads(e_graph, ge_prev)[0, i].cpu()
                 parts[tag + "sum"] = parts[tag + "last"] + parts[tag + "prev"]
             del lasts
+            seen_e = {}
+            if early:  # the step before the last's own page, backed through it alone
+                pxe, eie = pol.page(pol.steps - 2, xs[-2][b : b + 1], e)
+                imge = pxe.detach()
+                bgre, reade = rdr.read(imge)
+                case_e, r_e = gd.pick(q, reade[0], cfg["conf_min"])
+                hit_e = [False] * len(au)
+                if r_e is not None:
+                    hit_e, _, _ = s1.score(au, r_e["sfx"] or "")
+                leaf = imge.clone().requires_grad_(True)
+                p01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
+                if r is None:
+                    top = rdr.det_scores(p01).max(1).values
+                    total = top.clamp_min(1e-6).log().neg().sum()
+                else:
+                    total = rdr.ce([p01[0]], bgre, [box], [target]).sum()
+                cots = {"": torch.autograd.grad(total, leaf)[0]}
+                seen_e = {
+                    "case_e": case_e,
+                    "hit_e": sum(hit_e[p] for p in pos),
+                    "ce": ce_last,
+                    "ce_e": float(total.detach()) if r is not None else None,
+                }
+                del total, p01, leaf
+                if cfg.get("win") and wins:
+                    for wbox, u in wins:
+                        leaf = imge.clone().requires_grad_(True)
+                        w01 = (gd.ste_clamp(leaf, -1.0, 1.0) + 1) / 2
+                        tk = []
+                        rdr.ce([w01[0]], bgre, [wbox], [u], tokens=tk)
+                        seen = s1.own_ce(tk[0], [(0, len(u))], [0])
+                        if seen is None:
+                            seen = tk[0][0].mean()
+                        g = torch.autograd.grad(seen, leaf)[0]
+                        cots["win_"] = cots["win_"] + g if "win_" in cots else g
+                        del seen, tk, w01, leaf
+                for n_c, (tag, g) in enumerate(cots.items()):
+                    ge = torch.autograd.grad(
+                        (pxe * g).sum(), eie, retain_graph=n_c < len(cots) - 1
+                    )[0]
+                    parts[tag + "early"] = pol.row_grads(e_graph, ge)[0, i].cpu()
+                    parts[tag + "add"] = parts[tag + "last"] + parts[tag + "early"]
+                del pxe, eie, cots
             if x_cots:  # every position's window through one graph a step
                 xb = [x[b : b + 1] for x in xs]
                 g1s = pol.vjps(pol.steps - 1, xb[-1], e, [g for _, _, g in x_cots])
@@ -380,6 +536,7 @@ def main() -> None:
             recs.append(
                 {"kind": kind, "key": k, "group": j, "seed": seeds[b], "quote": q}
                 | {"case": case, "hit": sum(hit[p] for p in pos), "pos": len(pos)}
+                | seen_e
                 | parts
             )
         del e_graph
@@ -401,7 +558,7 @@ def main() -> None:
     )
     print("|---|---|---|---|---|---|---|---|---|")
     for kind in kinds:
-        for part in PARTS + (EXTRA if kind == "string" else ()):
+        for part in parts_of + (EXTRA if kind == "string" else ()):
             across, within, norms = [], [], []
             for k in rows:
                 xs = [
@@ -510,6 +667,8 @@ def main() -> None:
 
     if cross:
         out["cross"] = cross_table(recs, rows, torch)
+    if early:
+        out["early"] = early_table(recs, rows, kinds, bool(cfg.get("win")), torch)
 
     from bench._common import make_run_dir, write_result
 

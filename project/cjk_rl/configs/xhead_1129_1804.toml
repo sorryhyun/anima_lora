@@ -1,0 +1,34 @@
+# xread_1129_1746's pages again with the policy's head replaced (probes/x0_read.py): the same
+#   288 renders, `pixel_head` = x1s75d_1129_1804 (project/pixel_decoder/configs/, the ×1 head
+#   finetuned at σ 0.5 and 0.75 on m15v11, DINO term) in place of the catalog's x1dll_1123_0821.
+# Question: on the policy's own states, does the head at σ 0.75 decode what the VAE decodes of
+#   that step's x̂₀, with the last step held? Yes → the file is the policy's head in a sentence
+#   smoke with a loss on step 2's page. `early_head` low where the trainer's held-out read is
+#   high → the policy's states are not the trainer's noised latents; the head needs generated
+#   latents. `final_head` down → the two points do not share a head at this budget.
+# Read: `early_head` against `early_vae` (dB, positions hit, the sheets viewed) and
+#   `final_head` against xread_1129_1746's (35.74 dB, 0.341 of positions; a render is not the
+#   same page under another head, so the counts are compared and the pages are not paired).
+#   Claude's read; sheets to the user.
+# Bars: spread unknown.
+# Cost: 288 renders, 5 reads each, about 7 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local, the run's
+conf_min = 0.6
+reader_stream = "fp32_lean"
+step = 2        # the forward at σ 0.75 (σ 1 → 0.9 → 0.75 → 0.5 → 0)
+sigma = 0.75
+pixel_head = "output/pixel_head/x1s75d_1129_1804/head.safetensors"
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+
+[read]
+val_per_bin = 12
+seeds = [0, 1]
