@@ -885,9 +885,6 @@ def main() -> None:
     pol.encode(
         [G.framed(sc[i][f], k) for _, k, _ in gl for i in tr + rd_sc for f in frames]
     )
-    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
-        "reader_stream: its attention wrapper would run hayai's cores on bf16"
-    )
     rdr = gd.Reader(
         "cuda",
         attn=cfg.get("reader_attn", "flash_attention_2"),

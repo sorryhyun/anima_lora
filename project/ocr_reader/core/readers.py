@@ -119,7 +119,12 @@ class Vl16Reader:
 
     ``tower_attn``: the vision tower's attention. ``auto`` = FlashAttention (one varlen
     call per layer) when ``flash_attn`` imports, else SDPA, which transformers runs one
-    image at a time; the LM stays on SDPA."""
+    image at a time; the LM stays on SDPA.
+
+    ``stream``: ``"bf16"`` (all-bf16, the eval records) or ``"fp32"`` / ``"fp32_lean"``,
+    the residual stream the trainer runs (``vl16_stream.install``). ``merge=False``
+    keeps the peft adapter unmerged (its delta not rounded into the bf16 weight; on a
+    stream it lands on the fp32 stream as in training)."""
 
     name = "vl16"
     max_tokens = MAX_NEW_TOKENS
@@ -132,10 +137,13 @@ class Vl16Reader:
         device: str,
         task: str = "OCR:",
         tower_attn: str = "auto",
+        stream: str = "bf16",
+        merge: bool = True,
     ):
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
+        assert stream in ("bf16", "fp32", "fp32_lean"), stream
         base = str(VL16_BASE)
         adapter = (
             ckpt if ckpt and (Path(ckpt) / "adapter_config.json").is_file() else None
@@ -145,11 +153,24 @@ class Vl16Reader:
         model = AutoModelForImageTextToText.from_pretrained(
             path, dtype=torch.bfloat16, attn_implementation="sdpa"
         )
-        if adapter:  # a peft LoRA on the LM, merged for the read
+        if tower_attn == "auto":
+            import importlib.util
+
+            tower_attn = (
+                "flash_attention_2"
+                if importlib.util.find_spec("flash_attn")
+                else "sdpa"
+            )
+        if tower_attn != "sdpa":
+            model.set_attn_implementation({"vision_config": tower_attn})
+        self.tower_attn = tower_attn
+        self.proc = AutoProcessor.from_pretrained(path)
+        if adapter and merge:  # a peft LoRA on the tower, merged for the read
             from peft import PeftModel
 
             model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
-            # full-finetuned weights: tower + projector, LM layers
+        if adapter:
+            # full-finetuned weights: tower + projector, LM layers (base key names)
             for name in ("tower.safetensors", "lm.safetensors"):
                 full = Path(adapter) / name
                 if not full.is_file():
@@ -160,23 +181,28 @@ class Vl16Reader:
                 unexpected = model.load_state_dict(sd, strict=False).unexpected_keys
                 assert not unexpected, unexpected[:5]
                 print(f"loaded {full} ({len(sd)} tensors)")
-        self.model = model.to(device).eval()
-        if tower_attn == "auto":
-            import importlib.util
-
-            tower_attn = (
-                "flash_attention_2"
-                if importlib.util.find_spec("flash_attn")
-                else "sdpa"
-            )
-        if tower_attn != "sdpa":
-            self.model.set_attn_implementation({"vision_config": tower_attn})
-        self.tower_attn = tower_attn
-        self.proc = AutoProcessor.from_pretrained(path)
         # ♡ / 💢 as tokens when the checkpoint carries their rows
         from .vocab_ext import load as load_vocab_ext
 
-        load_vocab_ext(adapter or ckpt, self.model, self.proc.tokenizer)
+        load_vocab_ext(adapter or ckpt, model, self.proc.tokenizer)
+        if stream != "bf16":
+            from . import vl16_stream
+
+            # before peft wraps the base, as the trainer installs it
+            n = vl16_stream.install(model, lean=stream == "fp32_lean")
+            print(f"{stream} stream: {n} bf16 block linears", flush=True)
+        if adapter and not merge:
+            from peft import PeftModel
+
+            # peft's default autocast keeps the adapter in fp32
+            model = PeftModel.from_pretrained(model, adapter)
+            print(
+                "adapter unmerged:",
+                sorted({p.dtype for n, p in model.named_parameters() if "lora_" in n}),
+                flush=True,
+            )
+        self.model = model.to(device).eval()
+        self.stream, self.merge = stream, merge
         self.device = device
         self.min_edge = self.proc.image_processor.size["shortest_edge"]
         self.task = task
@@ -517,9 +543,21 @@ class HunyuanReader:
         return out
 
 
+def _vl16_arm(stream: str, merge: bool):
+    """A :class:`Vl16Reader` on ``stream`` / ``merge`` under the gates' ``(ckpt, device)``."""
+
+    def make(ckpt, device):
+        return Vl16Reader(ckpt, device, stream=stream, merge=merge)
+
+    return make
+
+
 READERS = {
     "manga_ocr": MangaOcrReader,
     "vl16": Vl16Reader,
+    "vl16_unmerged": _vl16_arm("bf16", False),
+    "vl16_lean": _vl16_arm("fp32_lean", True),
+    "vl16_lean_unmerged": _vl16_arm("fp32_lean", False),
     "hayai": HayaiReader,
     "hayai27": Hayai27Reader,
     "hunyuan": HunyuanReader,

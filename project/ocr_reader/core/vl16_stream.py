@@ -48,10 +48,15 @@ def _fp32_embedding(m: torch.nn.Embedding):
     return forward
 
 
+MARK = "_vl16_stream"
+"""Set on every module of an installed model: the attention wrapper casts only those."""
+
+
 def _bf16_attention(orig):
     def attn(module, query, key, value, attention_mask, *args, **kw):
         dt = query.dtype
-        if dt == BF:
+        # another model in the process (the tagger, SAM3, hayai) runs as it came
+        if dt == BF or not getattr(module, MARK, False):
             return orig(module, query, key, value, attention_mask, *args, **kw)
         if attention_mask is not None and attention_mask.is_floating_point():
             attention_mask = attention_mask.clamp(min=torch.finfo(BF).min).to(BF)
@@ -71,6 +76,7 @@ def install(base, lean: bool = False) -> int:
     base.float()
     n = 0
     for name, m in base.named_modules():
+        setattr(m, MARK, True)
         if isinstance(m, torch.nn.Linear) and BLOCK.search(name + "."):
             m.to(BF)
             writer = name.rsplit(".", 1)[-1] in WRITERS

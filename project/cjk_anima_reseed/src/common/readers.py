@@ -107,17 +107,24 @@ def crop(bgr, box):
 
 
 class Readers:
-    def __init__(self, device: str, tight: bool = False, attn: str | None = None):
+    def __init__(
+        self,
+        device: str,
+        tight: bool = False,
+        attn: str | None = None,
+        stream: str = "bf16",
+    ):
         """``tight``: a box is cut as the reader's version was trained
         (``OcrReader.crop``: 4 px at most from v7 on) and not by :func:`crop`'s 12 % a
         side. ``attn``: the reader's attention implementation (``anime_tools``' own
-        when ``None``)."""
+        when ``None``). ``stream``: ``OcrReader.load``'s (``"bf16"``, ``"fp32_lean"``,
+        ``"fp32"``)."""
         from anime_tools.ocr.animetext import AnimeTextDetector
         from anime_tools.ocr.reader import DEFAULT_ATTN, OcrReader
 
         self.det = AnimeTextDetector.load(device=device)
         self.sfx = OcrReader.load(
-            device=device, batch_size=16, attn=attn or DEFAULT_ATTN
+            device=device, batch_size=16, attn=attn or DEFAULT_ATTN, stream=stream
         )
         self.tight = tight
 

@@ -929,9 +929,6 @@ def main() -> None:
     # every pack row of a caption is taken as its quote's (rows_in, loc.token_cols)
     stray = [i for i in listed if S.pack_tokens(sc[i][frame])]
     assert not stray, f"a pack row in the scene prompt: scenes {stray}"
-    assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
-        "reader_stream: its attention wrapper would run hayai's cores on bf16"
-    )
     rdr = gd.Reader(
         "cuda",
         attn=cfg.get("reader_attn", "flash_attention_2"),

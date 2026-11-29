@@ -422,11 +422,10 @@ class Reader:
     (the fa2-sm120 wheel holds the tower's head dim 72 and the LM's 128) or ``sdpa``
     (``anime_tools``' own, every run before 2026-11-25). ``stream`` (``"fp32"`` /
     ``"fp32_lean"``) puts the reader on the fp32 residual stream it was trained on
-    (``project/ocr_reader/core/vl16_stream.py``; v8 trained on ``fp32_lean``): the
-    stream, the norms and the tower's embeddings in fp32 around bf16 GEMMs and bf16
-    attention cores, in the read and in the loss. ``None`` is the bf16 model as
-    ``anime_tools`` loads it. The stream's attention wrapper is set for the process and
-    casts any fp32 query of transformers' ``sdpa`` / ``flash_attention_2`` to bf16."""
+    (``OcrReader.load(stream=…)``, ``anime_tools`` 0.18.2; v8 trained on
+    ``fp32_lean``): the stream, the norms and the tower's embeddings in fp32 around
+    bf16 GEMMs and bf16 attention cores, in the read and in the loss. ``None`` is the
+    all-bf16 model. The stream's attention wrapper casts only the reader's modules."""
 
     def __init__(
         self,
@@ -436,14 +435,11 @@ class Reader:
     ):
         from common.readers import Readers
 
-        self.rd = Readers(device, tight=True, attn=attn)
-        self.det, self.ocr = self.rd.det, self.rd.sfx
         assert stream in (None, "fp32", "fp32_lean"), stream
+        self.rd = Readers(device, tight=True, attn=attn, stream=stream or "bf16")
+        self.det, self.ocr = self.rd.det, self.rd.sfx
         if stream:
-            from project.ocr_reader.core import vl16_stream
-
-            n = vl16_stream.install(self.ocr.model, lean=stream == "fp32_lean")
-            print(f"reader on the {stream} stream: {n} bf16 block linears", flush=True)
+            print(f"reader on the {stream} stream", flush=True)
         self.stream = stream
         self.ocr.model.requires_grad_(False)
         self.det.model.requires_grad_(False)
