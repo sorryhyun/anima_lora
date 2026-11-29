@@ -47,10 +47,17 @@ file then names the run.
   a page's loss gradient sits 0.116 from fp32's against bf16's 0.246, the reads at the
   same counts ([reader_stream](reports/reader_stream_2026_11_29.md)). Every run before
   it read and backed on bf16.
-- The bank's list is written and `s1.py` draws from it: 324 cells of 121 scenes, 212 of
+- The bank's list is written and `s1.py` draws from it: 316 cells of 119 scenes, 206 of
   them large ([bank_scenes](reports/bank_scenes_2026_11_29.md)).
   `configs/sents_1129_1330.toml` is the run at scale's config; its smoke ran the two
-  rounds on new scenes through the end save and read, and the run is going.
+  rounds on new scenes through the end save and read.
+- The first submit of the run (job `20261129-133606-4fa58c`) stopped 12.4 min in, after
+  its start read, on the loop's assertion that a caption's rows are its string's: scenes
+  2001 and 2074 carry a title tag with an ASCII `~`, which the tokenizer gives the `~`
+  row. `bank_scenes.py --cells` now leaves out a scene whose prompt holds a token of
+  the vocab pack (2001, 2074 and 2111, which had no cell), and `s1.py` stops before its
+  start read on such a scene, a smoke included. The 8 000 strings on their cells pass
+  the assertion on the tokenizer alone.
 
 ### Interpretation
 
@@ -61,7 +68,9 @@ file then names the run.
 ## Next
 
 1. The run at scale, with the bank: `sents_1129_1330`, submitted 11-29 13:36 on the
-   user's word ("바로 학습 시작하자"; job `20261129-133606-4fa58c`), its read to do.
+   user's word ("바로 학습 시작하자") and again at 13:56 on the list without the two
+   scenes (above; job `20261129-135601-b298ea`, its smoke `20261129-135416-1fb5f0`
+   through the end save and read), its read to do.
    `smoke_gate.toml`'s
    settings (`sents_1126_1856`'s recipe on the norm 13 strings, v8 on its tight crop, no
    hayai term, the one-graph backward, the reader on its fp32 stream) from kmix's rows with `max_steps = 6` and 8 000
@@ -73,11 +82,13 @@ file then names the run.
      new cells of 106 scenes. The clean no-clause page is not asked, and the other 256
      candidates do not run first.
    - The training scenes' 38 cells under the same rule join them (324 cells of 121
-     scenes). This is Claude's default, not the user's word.
+     scenes; 316 of 119 with scenes 2001 and 2074 out). This is Claude's default, not
+     the user's word.
    - The draw: a string of 5 glyphs or more goes round the cells whose bubble is over the
-     median (0.026 of the page; 189 of the 286 and 23 of the 38), a string of 2 – 4 round
-     all of them. On the run's 8 000 strings (3 217 of 2 – 4 glyphs, 4 783 longer) a
-     large cell takes 32 or 33 strings and another cell 9 or 10.
+     median (0.026 of the page; 189 of the 286 and 23 of the 38; 183 and 23 in the
+     list as it stands), a string of 2 – 4 round all of them. On the run's 8 000 strings
+     (3 217 of 2 – 4 glyphs, 4 783 longer) a large cell takes 33 or 34 strings and
+     another cell 10 or 11.
    - Saves and reads at 4 000 groups and the end, on the read scenes as before (6, 12,
      45, 15; no cell is on their folders). Read as `sents_1126_1856` was: val strings'
      positions hit by length bin and the kana alone at the start rows and each save,

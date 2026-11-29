@@ -1,6 +1,6 @@
 # The sentence run at scale with the layout bank (src/s1.py; plan.md, Next 1):
 #   sents_1126_1856 with `max_steps` 4 -> 6, `[cells]` added (a string on a screened
-#   (scene, seed) of 121 scenes, where that run took 16 scenes at a fresh seed a
+#   (scene, seed) of 119 scenes, where that run took 16 scenes at a fresh seed a
 #   string), `one_graph` on, `hayai_weight` 0.2 -> absent and the strings drawn on the
 #   norm 13 labels; under the reader v8 on its tight crop and on the fp32 stream it was
 #   trained on, `reader_stream` (that run: v7, 12 % a side, bf16).
@@ -104,10 +104,12 @@ run_max = 2
 share_max = 0.5
 
 # The bank: probes/bank_scenes.py --cells on bscene_1129_1150 (its [bank] rule). The
-# cells' scenes are the training scenes: 121, the 106 new ones in assets/bank_scenes.json
-# (ids from 2000) and 15 of the 16 that sents_1126_1856 trained on.
+# cells' scenes are the training scenes: 119, the 104 new ones in assets/bank_scenes.json
+# (ids from 2000) and 15 of the 16 that sents_1126_1856 trained on. The list as first
+# written held 8 cells of scenes 2001 and 2074, whose title tag's `~` is the `~` row;
+# the first submit (job 20261129-133606-4fa58c) stopped on one after its start read.
 [cells]
 file = "output/cjk_rl/bank_scenes/bscene_1129_1150/bank.json"  # local
-set = "all"          # 324 cells: the 3 217 strings of 2 - 4 glyphs go round them
-long_set = "large"   # 212 cells with a bubble of 0.0257 of the page or over: the 4 783 of 5 or more
+set = "all"          # 316 cells: the 3 217 strings of 2 - 4 glyphs go round them
+long_set = "large"   # 206 cells with a bubble of 0.0257 of the page or over: the 4 783 of 5 or more
 long_from = 5        # glyphs

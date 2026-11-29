@@ -910,6 +910,7 @@ def main() -> None:
     assert not {sc[i]["artist"] for i in tr} & held, (
         "a read scene's folder is trained on"
     )
+    listed = list(dict.fromkeys([*tr, *rd_sc]))  # a smoke's too: its cells are a few
     if a.smoke:
         tr = list(dict.fromkeys(c[0] for c in cells)) if cells else tr[:2]
     pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
@@ -925,6 +926,9 @@ def main() -> None:
             for i in ss
         ]
     )
+    # every pack row of a caption is taken as its quote's (rows_in, loc.token_cols)
+    stray = [i for i in listed if S.pack_tokens(sc[i][frame])]
+    assert not stray, f"a pack row in the scene prompt: scenes {stray}"
     assert not (cfg.get("reader_stream") and cfg.get("hayai_weight")), (
         "reader_stream: its attention wrapper would run hayai's cores on bf16"
     )

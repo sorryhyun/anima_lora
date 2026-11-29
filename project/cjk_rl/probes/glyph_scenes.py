@@ -78,6 +78,23 @@ def scenes() -> dict:
     return out
 
 
+def pack_tokens(text: str) -> int:
+    """How many of ``text``'s tokens are rows of the vocab pack (CPU, the tokenizer
+    alone). A scene prompt has to hold none: the loops take every pack row of a caption
+    as its quote's (``gd.Policy.rows_in``, ``loc.token_cols``), and an ASCII ``~`` in a
+    title tag is the ``~`` row."""
+    from library.anima.ext_vocab import T5_TABLE_SIZE
+    from library.env import default_checkpoints
+    from library.inference.text import ensure_text_strategies, process_escape
+
+    tok, _ = ensure_text_strategies(default_checkpoints().text_encoder)
+    out = tok.tokenize([process_escape(text)])
+    return sum(
+        bool(m) and int(v) >= T5_TABLE_SIZE
+        for v, m in zip(out[2][0].tolist(), out[3][0].tolist())
+    )
+
+
 def free_pool() -> tuple[dict, dict]:
     """``(rate, free)``: per artist folder ``[captions, with a text clause, textish]``
     and the ``(stem, parsed)`` of its text-free captions, the ruler's images and the

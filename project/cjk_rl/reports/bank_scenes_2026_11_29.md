@@ -78,7 +78,10 @@ admission and the draw's rule are proposed and not decided.
   289 new cells), and `large` at the median, 0.0257. 324 cells of 121 scenes, 286 new of
   106 and 38 of 15 training scenes; 212 of them large, 189 new and 23.
   `output/cjk_rl/bank_scenes/bscene_1129_1150/bank.json`, the 106 scenes' prompts in
-  `assets/bank_scenes.json` (both local). The SAM3 pass on `anime_tools` 0.18.1's
+  `assets/bank_scenes.json` (both local). Written again the same day without the scenes
+  whose prompt holds a token of the vocab pack (2001 and 2074, 8 cells, 6 of them large;
+  2111 had no cell; the `~` of a title tag is the `~` row): 316 cells of 119 scenes, 278
+  new of 104; 206 large, 183 new and 23. The SAM3 pass on `anime_tools` 0.18.1's
   `Sam3Grounder` gave the smoke run's 112 pages the same 191 boxes as before.
 - Claude's read of the sheets `rows_000` and `rows_032` (the eight scenes of the smallest
   bubbles and the four of the largest; SAM3's boxes drawn, the labels visible): the red

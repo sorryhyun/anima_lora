@@ -26,7 +26,8 @@ the scenes on disk). The scenes of ``also`` (ids ``glyph_scenes.scenes`` knows) 
                 ``cells.json`` by ``[bank]``: a cell is in with a bubble of
                 ``bubble_min`` of the page or over, at most ``none_max`` string pages
                 with no box and at most ``extra_max`` letters a page outside the picked
-                box → the pages folder's ``bank.json`` (``all``: every such
+                box, and its scene's prompt holds no token of the vocab pack
+                (``glyph_scenes.pack_tokens``) → the pages folder's ``bank.json`` (``all``: every such
                 ``[scene, seed]``; ``large``: those with a bubble of ``large_min`` or
                 over), which ``s1.py``'s ``[cells]`` reads. The new scenes in it go to
                 ``assets/bank_scenes.json`` (local), where ``glyph_scenes.scenes``
@@ -415,6 +416,15 @@ def write_bank(cfg: dict, run: Path, cands: dict, pages: Path, smoke: bool) -> N
     in a row land on different scenes."""
     rule = cfg["bank"]
     rows = json.loads((run / "cells.json").read_text("utf-8"))["cells"]
+    known = S.scenes() | cands
+    out = sorted(
+        s
+        for s in {r["scene"] for r in rows}
+        if S.pack_tokens(known[s][cfg["frame"]])
+    )
+    if out:  # a prompt that holds a pack row outside the quote is no scene
+        print(f"left out, a pack row in the prompt: scenes {out}", flush=True)
+        rows = [r for r in rows if r["scene"] not in out]
     ok = sorted(
         (
             r

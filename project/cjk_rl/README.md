@@ -8,9 +8,10 @@ the asked string, in order, at its length, with no invented dialogue around it.
 
 This file describes how the method works and holds the line's rules. What comes next is in
 [plan.md](plan.md); every run done, with its report and numbers, is in
-[reports/README.md](reports/README.md). [turbo_refl.md](turbo_refl.md) is a note on the
-method (the conditions it rests on, open points, related work), and [idea.md](idea.md) a
-proposal for the sentence stage.
+[reports/README.md](reports/README.md). [draft_emb.md](draft_emb.md) is a note on the
+method (the conditions it rests on, open points, related work),
+[draft_emb_sent.md](draft_emb_sent.md) the same for the sentence stage (a draft), and
+[idea.md](idea.md) a proposal for the sentence stage.
 
 ## The method
 
@@ -46,7 +47,9 @@ Code: `src/gd.py` (`Policy`: the render and its step-by-step backward; `Reader`:
 and the loss on a page tensor).
 
 1. Render. The caption is `<scene>. Text reads as "<text>".`, the scene a text-free scene
-   prompt with `speech bubble` in it and no text tag (the bubble frame). 4 Euler steps, cfg
+   prompt with `speech bubble` in it and no text tag (the bubble frame). A scene prompt
+   holds no token of the vocab pack (`glyph_scenes.pack_tokens`): every pack row of a
+   caption is taken as its quote's. 4 Euler steps, cfg
    1, shift 3, 768², decoded by the pixel head. The steps run with no graph and every
    step's input is kept.
 2. Read. The page is read as any page is: the detector finds the boxes and the reader
@@ -227,8 +230,10 @@ The sentence stage (the user's calls, 2026-11-26):
 - [reports/README.md](reports/README.md) — every run and probe done, with its report, number
   and verdict; the report files; what the reports say.
 - [issues.md](issues.md) — what was found and is not fixed or planned yet.
-- [turbo_refl.md](turbo_refl.md) — the method as a note: the conditions it seems to need,
+- [draft_emb.md](draft_emb.md) — the method as a note: the conditions it seems to need,
   open points, related work.
+- [draft_emb_sent.md](draft_emb_sent.md) — the same for the sentence stage, a draft: what
+  the stage added to the glyph stage's method, the run each piece came from, open questions.
 - [idea.md](idea.md) — the layout bank for the sentence loop.
 - `src/` — the loops and the path (below).
 - `probes/`, `configs/`, `reports/` — the sentence stage's, and the probes the live code
