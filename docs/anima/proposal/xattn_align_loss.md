@@ -1,7 +1,10 @@
 # Anima: an attention-alignment loss for OCR text in LoRA training
 
-Status: proposal, 2026-11-20. Two probes are run (`bench/xattn_loc/`); the loss and the A/B below
-are not built. The next step is the A/B in § 5.
+Status: proposal, 2026-11-20. The probes (§ 2), the loss and the first A/B (§ 5a) ran; § 6 is
+next. On 2026-11-30 the code left the public tree for the private research checkout
+(`parked/xattn_align/`, private): `bench/xattn_loc/`, `bench/xattn_align/`,
+`configs/xattn_align/` and `library/training/xattn_align.py`, whose wiring (the
+`use_xattn_align` network kwargs, its method adapter and loss entry) is removed with it.
 
 The idea (user, 2026-11-20): a caption's quoted OCR string has a known place on its training
 image, the OCR line box. During LoRA training, add a term that puts the string tokens'
