@@ -10,7 +10,8 @@ taken literally. Existing process env wins over file values (so a CLI
 ``CAPTION_CORPUS_DIR=… make foo`` overrides the file).
 
 Looks for ``.env`` at the project root by default — the directory two levels
-up from this file (``anima_lora/``).
+up from this file (``anima_lora/``) — after the file ``$ANIMA_DOTENV`` names,
+if set (see :func:`load_dotenv`).
 """
 
 from __future__ import annotations
@@ -57,13 +58,23 @@ def resolve_under_home(path) -> Path:
 def load_dotenv(path: Optional[Path] = None) -> dict[str, str]:
     """Read a ``.env`` file into ``os.environ`` (without overriding existing keys).
 
+    With no ``path``, the file named by ``$ANIMA_DOTENV`` is read first, then
+    ``<anima_home>/.env`` fills the keys it leaves out. The private research
+    checkout's Makefile sets ``ANIMA_DOTENV`` to its own ``.env``; the daemon
+    carries ``ANIMA_*`` to a queued job, so the job reads the same layering.
+
     Returns the dict of values that were *added* (useful for logging /
     test introspection). A missing file is a no-op — callers shouldn't
     depend on .env being present.
     """
     if path is None:
-        path = anima_home() / ".env"
-    added: dict[str, str] = {}
+        added: dict[str, str] = {}
+        extra = os.environ.get("ANIMA_DOTENV")
+        if extra:
+            added.update(load_dotenv(Path(extra).expanduser()))
+        added.update(load_dotenv(anima_home() / ".env"))
+        return added
+    added = {}
     if not path.exists():
         return added
     for line in path.read_text(encoding="utf-8").splitlines():
