@@ -91,15 +91,6 @@ class AnimaStep:
         for adapter in self.adapters:
             adapter.on_step_start(step_ctx, batch, is_train=is_train)
 
-    def run_after_backward(self, ctx: TrainCtx):
-        """Dispatch the post-backward hook to adapters (between
-        ``accelerator.backward`` and gradient clipping)."""
-        if not self.adapters:
-            return
-        step_ctx = self._step_ctx(ctx)
-        for adapter in self.adapters:
-            adapter.after_backward(step_ctx)
-
     # endregion
 
     def attach_network(self, args, network, unet) -> None:
@@ -214,9 +205,6 @@ class AnimaStep:
             is_train=is_train,
             warmup_step=int(self._hydra_warmup_step),
             max_train_steps=int(getattr(args, "max_train_steps", 0) or 0),
-            gradient_accumulation_steps=int(
-                getattr(args, "gradient_accumulation_steps", 1) or 1
-            ),
         )
         if is_train:
             sig = sampler_out.sigmas
@@ -243,7 +231,6 @@ class AnimaStep:
             text_encoder_conds=text_encoder_conds,
             batch=batch,
             text_encoding_strategy=ctx.text_encoding_strategy,
-            network=network,
             device=ctx.accelerator.device,
             weight_dtype=ctx.weight_dtype,
             uncond_crossattn_emb=self.state.uncond_crossattn_1,
@@ -278,13 +265,9 @@ class AnimaStep:
     ):
         """ALWAYS per step. Single, branch-free forward call site: both
         text-conditioning modes normalize to one ``ForwardConditioning`` in
-        ``build_forward_conditioning``. Must run inside the primary forward's
-        autocast/grad scope (the postfix splice runs learned modules).
-        Returns ``(model_pred, cond)``.
+        ``build_forward_conditioning``. Returns ``(model_pred, cond)``.
         """
-        cond = build_forward_conditioning(
-            network=ctx.network, tc=tc, timesteps=timesteps
-        )
+        cond = build_forward_conditioning(tc=tc)
         model_pred = anima(
             noisy_model_input,
             timesteps,
@@ -328,8 +311,6 @@ class AnimaStep:
                 noisy_model_input=noisy_model_input,
                 timesteps=timesteps,
                 padding_mask=padding_mask,
-                has_postfix=cond.has_postfix,
-                kw=cond.kw,
                 device=ctx.accelerator.device,
                 dtype=ctx.weight_dtype,
             )
@@ -418,7 +399,7 @@ class AnimaStep:
         self, ctx: TrainCtx, primary: ForwardArtifacts
     ) -> None:
         """ALWAYS per step, on both text-conditioning paths. Method-adapter
-        extra forwards (soft-tokens, REPA, …). Gating on cached crossattn would
+        extra forwards (REPA). Gating on cached crossattn would
         silently skip every adapter's aux loss on the in-model text path
         (crossattn_emb=None, EasyControl's default)."""
         if not self.adapters:

@@ -1523,8 +1523,8 @@ def cmd_caption_full(extra):
         print("  [caption-full] dry run — nothing written (--dry_run).")
 
 
-# Fetched on demand by `cmd_preprocess` (best-effort): soft-tokens contrastive
-# training needs the caption index it gates.
+# Fetched on demand by `cmd_preprocess` (best-effort): the caption index it gates
+# feeds the i2i pair builders (`i2i_tasks/`).
 _CAPTION_INDEX_VOCAB = "models/captioners/anima-tagger-pixai/vocab.json"
 
 
@@ -1570,7 +1570,7 @@ def cmd_preprocess(extra):
             f"  [preprocess] skipping caption-index: tagger vocab not found at "
             f"{_CAPTION_INDEX_VOCAB} and auto-download failed. Run "
             f"`make download-tagger`, then `make caption-index` "
-            f"(soft-tokens contrastive training needs it)."
+            f"(the i2i pair builders read it)."
         )
 
     # train.py errors without the REPA PE sidecars.

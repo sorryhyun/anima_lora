@@ -18,7 +18,7 @@ TOOLS = [
             "properties": {
                 "method": {
                     "type": "string",
-                    "description": "Method/adapter config name (e.g. 'lora', 'soft_tokens', 'easycontrol').",
+                    "description": "Method/adapter config name (e.g. 'lora', 'easycontrol').",
                 },
                 "preset": {
                     "type": "string",

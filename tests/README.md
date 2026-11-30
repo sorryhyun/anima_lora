@@ -80,7 +80,7 @@ the `skipped` count.
 | `NETWORK_KWARGS` derives from the factory; string bools parse | `test_network_registry.py::test_factory_only_keys_are_derived`, `test_network_cfg.py::test_string_bool_parsing_matches_old_factory_path` |
 | T-LoRA mask per rank group: same schedule fraction, restored on clear | `test_timestep_mask_mixed_rank.py::{test_rank_groups_follow_the_same_schedule_fraction, test_clear_restores_full_rank_on_every_group}` |
 | Hydra routing reaches every module after a device move and at each denoising step; training kernels are the inference kernels | `test_global_router.py`, `test_hydra_sigma_band.py`, `test_inference_hydra_sigma.py`, `test_router_compute.py` (core marks) |
-| Method adapters run on both text branches; method checkpoints round-trip; EasyControl's zero-init body equals the frozen modules; dual bank loads as ψ⁺ | `test_adapter_dispatch.py`, `test_method_network_lifecycle.py`, `test_easycontrol_body.py`, `test_soft_tokens_contrastive.py` (core marks) |
+| Method adapters run on both text branches; method checkpoints round-trip; EasyControl's zero-init body equals the frozen modules | `test_adapter_dispatch.py`, `test_method_network_lifecycle.py`, `test_easycontrol_body.py` (core marks) |
 | Inference never imports training | `test_adapter_protocol.py::test_inference_surface_does_not_import_training` |
 | REPA (shipped path): layout-agnostic, portrait and landscape PE grids, weight gate, DoG target and gradient; a redirected TE cache still finds the PE sidecar | `test_repa.py` (core marks), `test_repa_pe_sidecar.py::test_redirected_te_falls_back_to_latent_cache_dir` |
 | The reentrant checkpoint keeps gradients on LoRA params | `test_unsloth_checkpoint.py` |

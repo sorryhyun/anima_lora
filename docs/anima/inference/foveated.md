@@ -58,7 +58,7 @@ python inference.py ... --fovea_sigma_c 0.75 --fovea_frac 0.25   # faster, knee 
   sane schedules, baseline collapse at aggressive ones — don't re-propose.
 - SMC-CFG / FSG / CFG++ are warn-and-ignored — sampler-boundary
   plug-ins unvalidated against group-shared periphery velocities.
-- Composes with LoRA / Hydra / soft-tokens / P-GRAFT — per-step adapter
+- Composes with LoRA / Hydra / P-GRAFT — per-step adapter
   setters mirror the standard loop; the per-Linear LoRA delta is
   token-count-agnostic.
 - Compile: unvalidated. The merged stack introduces one extra token count

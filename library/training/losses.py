@@ -368,25 +368,6 @@ def _repa_loss(ctx: LossContext) -> torch.Tensor:
     return weight * repa.float()
 
 
-def _soft_tokens_contrastive_loss(ctx: LossContext) -> torch.Tensor:
-    """SoftREPA-style contrastive term on the soft-tokens bank.
-
-    Computed by ``SoftTokensMethodAdapter`` and stashed under
-    ``aux["soft_tokens_contrastive"]``; applies the warmup-gated weight
-    ``network._contrastive_weight``. Training-only — gated on ``ctx.is_train``
-    so validation FM-MSE stays a clean per-token regression metric.
-    """
-    if not ctx.is_train:
-        return ctx.model_pred.new_zeros(())
-    weight = float(getattr(ctx.network, "_contrastive_weight", 0.0) or 0.0)
-    if weight <= 0.0:
-        return ctx.model_pred.new_zeros(())
-    con_loss = ctx.aux.get("soft_tokens_contrastive")
-    if con_loss is None:
-        return ctx.model_pred.new_zeros(())
-    return weight * con_loss.float()
-
-
 def _multiscale_loss(ctx: LossContext) -> torch.Tensor:
     """Additional MSE term at 2x-downsampled resolution; the composer blends
     it via `(scalar + ms*ms_w) / (1 + ms_w)`. Returns the raw MSE."""
@@ -408,7 +389,6 @@ LOSS_REGISTRY: dict[str, LossFn] = {
     "hydra_balance": _hydra_balance_loss,
     "functional": _functional_loss,
     "multiscale": _multiscale_loss,
-    "soft_tokens_contrastive": _soft_tokens_contrastive_loss,
     "repa": _repa_loss,
 }
 
@@ -426,9 +406,6 @@ LOSS_REGISTRY: dict[str, LossFn] = {
 _LIVENESS_PROBES: dict[str, Callable[[dict], bool]] = {
     "flow_matching_vr": lambda aux: (aux.get("vr") or {}).get("z") is not None,
     "functional": lambda aux: aux.get("func_loss") is not None,
-    "soft_tokens_contrastive": lambda aux: (
-        aux.get("soft_tokens_contrastive") is not None
-    ),
     "repa": lambda aux: aux.get("repa") is not None,
 }
 
@@ -519,7 +496,6 @@ _STAGE_PER_SAMPLE = ("flow_match", "flow_matching_vr")
 _STAGE_SCALAR_BROADCAST = (
     "hydra_balance",
     "functional",
-    "soft_tokens_contrastive",
     "repa",
 )
 _STAGE_SCALAR_POST = ("multiscale",)
@@ -606,9 +582,7 @@ def build_loss_composer(
     """Inspect args + network and return the active LossComposer.
 
     Exactly one of flow_match / flow_matching_vr is active (VR wins when
-    args.vr_loss_weight > 0). Others activate on their respective weight > 0;
-    soft_tokens_contrastive gates on the *target* weight, not the live
-    warmup-held value.
+    args.vr_loss_weight > 0). Others activate on their respective weight > 0.
     """
     fm_name = (
         "flow_matching_vr"
@@ -623,9 +597,6 @@ def build_loss_composer(
         active.append("functional")
     if float(getattr(args, "multiscale_loss_weight", 0.0) or 0.0) > 0.0:
         active.append("multiscale")
-    # Gate on the *target* weight — warmup may hold the live weight at 0.
-    if float(getattr(network, "_contrastive_target_weight", 0.0) or 0.0) > 0.0:
-        active.append("soft_tokens_contrastive")
     if float(getattr(network, "_repa_weight", 0.0) or 0.0) > 0.0:
         active.append("repa")
 

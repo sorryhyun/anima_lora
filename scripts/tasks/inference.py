@@ -1,8 +1,7 @@
 """Inference entry-points for shipped methods (test / test-* commands).
 
 All variants share ``INFERENCE_BASE`` from ``_common`` and add method-specific
-flags. Experimental inference commands (exp-test-soft)
-live in ``scripts/experimental_tasks/inference.py``.
+flags.
 """
 
 from __future__ import annotations

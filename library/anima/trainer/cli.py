@@ -60,14 +60,6 @@ def setup_parser() -> argparse.ArgumentParser:
 # ``NETWORK_KWARGS`` allowlist in ``networks/__init__.py``.
 NETWORK_KWARG_ALLOWLIST: tuple[str, ...] = _all_network_kwargs()
 
-# Top-level training args that flow through ``net_kwargs`` though they aren't
-# network kwargs.
-_EXTRA_FORWARDED_TOP_LEVEL_ARGS: tuple[str, ...] = (
-    # Postfix contrastive resets its intra-step reference set on step
-    # boundary, so it needs the grad-accum window.
-    "gradient_accumulation_steps",
-)
-
 
 def resolve_network_kwargs(args) -> dict[str, str]:
     """The single intake for network kwargs, merging both config paths
@@ -84,7 +76,7 @@ def resolve_network_kwargs(args) -> dict[str, str]:
         key, value = net_arg.split("=", 1)
         net_kwargs[key] = value
 
-    for key in NETWORK_KWARG_ALLOWLIST + _EXTRA_FORWARDED_TOP_LEVEL_ARGS:
+    for key in NETWORK_KWARG_ALLOWLIST:
         if (
             key not in net_kwargs
             and hasattr(args, key)

@@ -223,11 +223,6 @@ class BaseDataset(torch.utils.data.Dataset):
         self._sigma_demote2: Optional[Tuple[int, int]] = None
         self._demote_npz_cache = None  # one-slot (path, NpzFile) memo, both routes
 
-        # Soft-tokens contrastive negatives; see setup_contrastive_negatives.
-        self.contrastive_neg_sampler = None  # IdentityPairSampler | None
-        self.contrastive_neg_k: int = 1
-        self.contrastive_neg_mode: str = "shuffled"
-
         # Per-image sidecar registry: each spec bundles a loader with its batch
         # collation policy (see SidecarSpec).
         self._sidecar_specs: List[SidecarSpec] = []
@@ -1273,112 +1268,6 @@ class BaseDataset(torch.utils.data.Dataset):
             cond = cond_flipped
         return torch.FloatTensor(cond)
 
-    def _caption_key(self, info: ImageInfo) -> str:
-        """Caption-index key for an image (posix relpath under its subset's
-        ``image_dir``, extension stripped — matches ``build_caption_index``,
-        keeps duplicate bare stems across folders distinct).
-        """
-        from library.io.cache import caption_key
-
-        subset = self.image_to_subset.get(info.image_key)
-        image_dir = getattr(subset, "image_dir", None) if subset is not None else None
-        return caption_key(info.absolute_path, image_dir)
-
-    def setup_contrastive_negatives(
-        self,
-        index_path: str,
-        *,
-        k: int,
-        mode: str,
-        is_validation: bool,
-    ) -> None:
-        """Attach an IdentityPairSampler so ``__getitem__`` surfaces ``k``
-        cached negative text embeddings (``neg_crossattn_emb``) per example for
-        the soft-tokens contrastive objective.
-
-        ``mode`` is one of ``shuffled`` / ``jaccard`` / ``hard`` /
-        ``hard_backoff`` (:meth:`IdentityPairSampler.draw`). Candidates are
-        restricted to this dataset's registered stems so negatives never leak
-        in from another split."""
-        if mode not in ("shuffled", "jaccard", "hard", "hard_backoff"):
-            raise ValueError(
-                "contrastive_negative_mode must be shuffled/jaccard/hard/"
-                f"hard_backoff, got {mode!r}"
-            )
-        from library.datasets.identity_pairs import IdentityPairSampler
-
-        registered = {self._caption_key(info) for info in self.image_data.values()}
-        self.contrastive_neg_sampler = IdentityPairSampler(
-            index_path,
-            min_level="artist",
-            cross_artist=False,
-            restrict_stems=registered,
-        )
-        self.contrastive_neg_k = int(k)
-        self.contrastive_neg_mode = str(mode)
-        n_missing = sum(
-            1 for s in registered if not self.contrastive_neg_sampler.has(s)
-        )
-        if n_missing:
-            logger.warning(
-                f"[contrastive] {n_missing}/{len(registered)} registered stems "
-                f"are absent from {index_path} (will skip negatives for those). "
-                f"Re-run `make caption-index` if the dataset changed."
-            )
-
-        # Log the negative-level mix each registered stem would draw (hard modes
-        # only; shuffled/jaccard always draw shuffled).
-        if mode in ("hard", "hard_backoff"):
-            from collections import Counter
-
-            diag_rng = random.Random(0)
-            hist: Counter[str] = Counter()
-            for s in sorted(registered):
-                if self.contrastive_neg_sampler.has(s):
-                    _, lvl = self.contrastive_neg_sampler.draw(s, mode, diag_rng)
-                    hist[lvl] += 1
-            total = sum(hist.values())
-            if total:
-                breakdown = ", ".join(
-                    f"{lvl}={n} ({100 * n / total:.0f}%)"
-                    for lvl, n in sorted(hist.items(), key=lambda kv: -kv[1])
-                )
-                logger.info(
-                    f"[contrastive] negative-level mix ({mode}, n={total}): {breakdown}"
-                )
-
-    def _load_te_for_stem(
-        self, stem: str, subset, rel_dir: str
-    ) -> Optional[torch.Tensor]:
-        """Load a *negative* stem's cached ``crossattn_emb`` by reconstructing
-        its nested cache path (with a flat fallback). Returns ``(S, D)``."""
-        from safetensors import safe_open
-
-        suffix = "_anima_te.safetensors"
-        cache_dir = getattr(subset, "cache_dir", None) if subset is not None else None
-        candidates: list[str] = []
-        if cache_dir:
-            if rel_dir:
-                candidates.append(os.path.join(str(cache_dir), rel_dir, stem + suffix))
-            candidates.append(os.path.join(str(cache_dir), stem + suffix))
-        cache_path = next((c for c in candidates if os.path.exists(c)), None)
-        if cache_path is None:
-            raise FileNotFoundError(
-                f"TE cache missing for contrastive negative stem {stem!r}. "
-                f"Looked in: {candidates}. Run `make preprocess-te` with "
-                f"cache_llm_adapter_outputs=true."
-            )
-        with safe_open(cache_path, framework="pt") as f:
-            keys = set(f.keys())
-            # Prefer the pristine v0 variant; fall back to single-variant cache.
-            for key in ("crossattn_emb_v0", "crossattn_emb"):
-                if key in keys:
-                    return f.get_tensor(key)
-        raise KeyError(
-            f"TE cache {cache_path} has no 'crossattn_emb' key — the negative "
-            f"requires cache_llm_adapter_outputs=true. Re-run `make preprocess-te`."
-        )
-
     def register_sidecar(self, spec: SidecarSpec) -> None:
         """Attach a per-image sidecar channel (see ``SidecarSpec``)."""
         self._sidecar_specs.append(spec)
@@ -1694,49 +1583,6 @@ class BaseDataset(torch.utils.data.Dataset):
 
         return image, latents, alpha_mask, original_size, crop_ltrb
 
-    def _draw_contrastive_negatives(self, target_stem, subset):
-        """Draw k soft-tokens contrastive negatives for one target, or (None, None).
-
-        Returns ``(neg_crossattn, neg_jaccard)`` — a (k, S, D) stack of negative
-        embeddings and, in jaccard mode, a (k,) tag-overlap weight vector.
-        Either is None when no sampler is attached, the target is absent from
-        the index, or k distinct negatives couldn't be reached.
-        """
-        neg_sampler = self.contrastive_neg_sampler
-        if neg_sampler is None or not neg_sampler.has(target_stem):
-            return None, None
-
-        k = self.contrastive_neg_k
-        mode = self.contrastive_neg_mode
-        nrng = random.Random(self.seed ^ (hash(target_stem) & 0xFFFFFFFF))
-        neg_feats: List[torch.Tensor] = []
-        neg_jacc: List[float] = []
-        for _ in range(k):
-            neg_stem, _lvl = neg_sampler.draw(target_stem, mode, nrng)
-            if neg_stem == target_stem:
-                continue  # no distinct negative reachable
-            # neg_stem is a caption-index key (posix ``subdir/stem``); the TE
-            # cache filename uses the *bare* stem while rel_dir supplies the
-            # subdir, so split them here to avoid a doubled subdir in the path.
-            feat = self._load_te_for_stem(
-                os.path.basename(neg_stem), subset, neg_sampler.rel_dir(neg_stem)
-            )
-            if feat is not None:
-                neg_feats.append(feat)
-                neg_jacc.append(
-                    neg_sampler.tag_jaccard(target_stem, neg_stem)
-                    if mode == "jaccard"
-                    else 0.0
-                )
-        ok = len(neg_feats) == k
-        neg_crossattn = torch.stack(neg_feats, dim=0) if ok else None
-        neg_jaccard = (
-            torch.tensor(neg_jacc, dtype=torch.float32)
-            if (ok and mode == "jaccard")
-            else None
-        )
-        return neg_crossattn, neg_jaccard
-
     @staticmethod
     def _guard_item_load(image_info, what: str, thunk):
         """Run a per-item disk load, re-raising a loader exception with the
@@ -1778,9 +1624,6 @@ class BaseDataset(torch.utils.data.Dataset):
         flippeds = []
         text_encoder_outputs_list = []
         custom_attributes = []
-        # Soft-tokens contrastive negatives, per image: (k, S, D) and (k,).
-        neg_crossattn_list: List[Optional[torch.Tensor]] = []
-        neg_jaccard_list: List[Optional[torch.Tensor]] = []
         # Registered per-image sidecars (inversion runs, REPA PE…).
         sidecar_values: Dict[str, List[Optional[Any]]] = {
             spec.name: [] for spec in self._sidecar_specs
@@ -1831,8 +1674,6 @@ class BaseDataset(torch.utils.data.Dataset):
             target_sizes_hw.append((int(target_size[1]), int(target_size[0])))
             flippeds.append(flipped)
 
-            target_stem = self._caption_key(image_info)
-
             caption = image_info.caption
 
             tokenization_required = (
@@ -1871,12 +1712,6 @@ class BaseDataset(torch.utils.data.Dataset):
                     spec.loader(image_info) if enabled else None
                 )
 
-            neg_crossattn, neg_jaccard = self._draw_contrastive_negatives(
-                target_stem, subset
-            )
-            neg_crossattn_list.append(neg_crossattn)
-            neg_jaccard_list.append(neg_jaccard)
-
         return self._collate_examples(
             bucket=bucket,
             image_index=image_index,
@@ -1894,8 +1729,6 @@ class BaseDataset(torch.utils.data.Dataset):
             target_sizes_hw=target_sizes_hw,
             flippeds=flippeds,
             sidecar_values=sidecar_values,
-            neg_crossattn_list=neg_crossattn_list,
-            neg_jaccard_list=neg_jaccard_list,
         )
 
     def _collate_examples(
@@ -1917,12 +1750,10 @@ class BaseDataset(torch.utils.data.Dataset):
         target_sizes_hw,
         flippeds,
         sidecar_values,
-        neg_crossattn_list,
-        neg_jaccard_list,
     ):
         """Stack the per-sample lists gathered in ``__getitem__`` into one batch
         dict consumed by the collator (pixels, latents, cond latents, alpha
-        masks, text encoder outputs, sidecars, contrastive negatives, etc)."""
+        masks, text encoder outputs, sidecars, etc)."""
         example = {}
         example["custom_attributes"] = custom_attributes
         example["loss_weights"] = torch.FloatTensor(loss_weights)
@@ -2003,18 +1834,6 @@ class BaseDataset(torch.utils.data.Dataset):
         # Registered sidecars — see SidecarSpec for the collation policies.
         for spec in self._sidecar_specs:
             self._collate_sidecar(spec, sidecar_values[spec.name], example)
-
-        # Soft-tokens contrastive negatives: (B, k, S, D). None when no sampler
-        # is attached or any target couldn't reach k distinct negatives.
-        if neg_crossattn_list and all(t is not None for t in neg_crossattn_list):
-            example["neg_crossattn_emb"] = torch.stack(neg_crossattn_list, dim=0)
-        else:
-            example["neg_crossattn_emb"] = None
-        # Per-negative tag-overlap weights (B, k) for jaccard mode; None otherwise.
-        if neg_jaccard_list and all(t is not None for t in neg_jaccard_list):
-            example["neg_jaccard"] = torch.stack(neg_jaccard_list, dim=0)
-        else:
-            example["neg_jaccard"] = None
 
         # Per-item identity (absolute paths). Always present: the debug walker
         # and library/training/mem_reweight.py key state off these.

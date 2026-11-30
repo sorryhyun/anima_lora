@@ -23,7 +23,6 @@ def apply_router_conditioning(
     is_train: bool,
     warmup_step: int,
     max_train_steps: int,
-    gradient_accumulation_steps: int = 1,
 ) -> int:
     """Run all per-step router conditioning. Returns the next warmup_step value."""
     if hasattr(network, "set_timestep_mask"):
@@ -48,13 +47,5 @@ def apply_router_conditioning(
     incremented = False
     if is_train and hasattr(network, "step_balance_loss_warmup"):
         network.step_balance_loss_warmup(warmup_step, max_train_steps)
-        incremented = True
-    # Soft-tokens contrastive warmup (a different network class from the one above).
-    if is_train and hasattr(network, "step_contrastive_warmup"):
-        # ``warmup_step`` is the micro-batch counter; soft_tokens converts it to
-        # the optimizer-step clock with ``accum`` for its cadence gate.
-        network.step_contrastive_warmup(
-            warmup_step, max_train_steps, gradient_accumulation_steps
-        )
         incremented = True
     return warmup_step + 1 if incremented else warmup_step

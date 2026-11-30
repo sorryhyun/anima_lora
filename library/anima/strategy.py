@@ -556,8 +556,8 @@ class AnimaTextEncoderOutputsCachingStrategy(TextEncoderOutputsCachingStrategy):
                     "caption_dropout_rate": caption_dropout_rate,
                 }
                 if ce_i is not None:
-                    # Adapter-output cache: only crossattn_emb (+ t5_attn_mask for
-                    # postfix) is consumed; prune the Qwen tensors. Mirrors
+                    # Adapter-output cache: only crossattn_emb (+ t5_attn_mask)
+                    # is kept; prune the Qwen tensors. Mirrors
                     # library/preprocess/text.py.
                     save_dict["crossattn_emb"] = ce_i
                 else:

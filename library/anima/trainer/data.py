@@ -5,7 +5,6 @@ pass (plus sample-prompt encoding)."""
 from __future__ import annotations
 
 import logging
-import os
 from multiprocessing import Value
 from typing import Optional, Union
 
@@ -202,8 +201,7 @@ def configure_dataset_features(
     val_dataset_group: Optional[DatasetGroup],
 ) -> None:
     """Check the TE-cache / offload flags against the datasets and switch on
-    per-feature batch loading (inversion runs, REPA PE features, soft-token
-    negatives). May flip ``args`` (cache_llm_adapter_outputs,
+    per-feature batch loading (inversion runs, REPA PE features). May flip ``args`` (cache_llm_adapter_outputs,
     gradient_checkpointing)."""
     # use_text_cache is expanded to cache_text_encoder_outputs in
     # verify_training_args (runs first).
@@ -286,34 +284,6 @@ def configure_dataset_features(
             f"batches carry repa_pe_features ({present}/{total} cached)."
         )
 
-    # Soft-tokens contrastive negatives, on when contrastive_weight > 0.
-    if str(getattr(args, "network_module", "") or "") == (
-        "networks.methods.soft_tokens"
-    ):
-        con_weight = float(net_kwargs.get("contrastive_weight", 0.0) or 0.0)
-        if con_weight > 0.0:
-            con_k = int(net_kwargs.get("contrastive_k", 1) or 1)
-            con_mode = str(net_kwargs.get("contrastive_negative_mode", "shuffled"))
-            con_index = "post_image_dataset/captions/caption_index.json"
-            if not os.path.exists(con_index):
-                raise FileNotFoundError(
-                    f"contrastive_index not found: {con_index}. Run `make caption-index`."
-                )
-            if not getattr(args, "cache_llm_adapter_outputs", False):
-                raise ValueError(
-                    "soft_tokens contrastive requires "
-                    "cache_llm_adapter_outputs=true (negatives are cached "
-                    "crossattn_emb swapped off disk)."
-                )
-            # Train only: validation FM-MSE stays a clean baseline.
-            for dataset in train_dataset_group.datasets:
-                dataset.setup_contrastive_negatives(
-                    con_index, k=con_k, mode=con_mode, is_validation=False
-                )
-            logger.info(
-                f"Soft-tokens contrastive: weight={con_weight} k={con_k} "
-                f"mode={con_mode} index={con_index}"
-            )
 
 
 def derive_token_budget(args, train_group, val_group):

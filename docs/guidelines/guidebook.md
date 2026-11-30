@@ -321,7 +321,6 @@ make lora-gui GUI_PRESETS=tlora                  # Recommended combo (same per-v
 PRESET=low_vram make lora-gui GUI_PRESETS=tlora  # 8–12 GB VRAM
 make lora-gui GUI_PRESETS=lora                   # Plain LoRA
 make lora-gui GUI_PRESETS=hydralora              # MoE multi-head
-make exp-soft-tokens                             # Soft Tokens (experimental)
 
 make lora                                        # Method config (configs/methods/lora.toml)
 PRESET=half make lora                            # Half the dataset, for quick experiments

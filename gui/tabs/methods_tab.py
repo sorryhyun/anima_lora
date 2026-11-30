@@ -33,7 +33,7 @@ class MethodsTab(QWidget):
         self,
         tb_panel=None,
         *,
-        flat_methods=("soft_tokens",),
+        flat_methods=(),
         distill_methods=(),
         preprocess_tab=None,
     ):
@@ -43,14 +43,17 @@ class MethodsTab(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        self._config = ConfigTab(
-            methods=list(self._flat_methods),
-            tb_panel=tb_panel,
-            preprocess_tab=preprocess_tab,
-        )
-        # The wrapper owns method selection; ConfigTab's variant picker stays.
-        self._config._method_label.setVisible(False)
-        self._config.method_combo.setVisible(False)
+        # No flat methods (the Experimental tab: soup only) → no ConfigTab page.
+        self._config = None
+        if self._flat_methods:
+            self._config = ConfigTab(
+                methods=list(self._flat_methods),
+                tb_panel=tb_panel,
+                preprocess_tab=preprocess_tab,
+            )
+            # The wrapper owns method selection; ConfigTab's variant picker stays.
+            self._config._method_label.setVisible(False)
+            self._config.method_combo.setVisible(False)
         # Distill tabs are LazyTabMixin — their TOML scan is deferred until picked.
         self._distill: dict[str, QWidget] = {
             name: self._DISTILL_EDITORS[name]() for name in distill_methods
@@ -73,7 +76,8 @@ class MethodsTab(QWidget):
         picker_row.addWidget(self._combo)
 
         self._stack = QStackedWidget()
-        self._stack.addWidget(self._config)  # one page serves all flat methods
+        if self._config is not None:
+            self._stack.addWidget(self._config)  # one page serves all flat methods
         for w in self._distill.values():
             self._stack.addWidget(w)
         lay.addWidget(self._stack)
@@ -95,6 +99,8 @@ class MethodsTab(QWidget):
         """App-shutdown hook — forward to every embedded editor (each leaves its
         detached daemon job alive; this only stops the observers)."""
         for w in (self._config, *self._distill.values()):
+            if w is None:
+                continue
             cleanup = getattr(w, "cleanup_subprocess", None)
             if callable(cleanup):
                 cleanup()

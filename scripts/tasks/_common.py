@@ -24,8 +24,7 @@ from anima_daemon.record import STATE_DONE, UNFINISHED_STATES
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Shared so the shipped and experimental inference modules agree on what counts
-# as a REF_IMAGE for the test-* commands.
+# What counts as a REF_IMAGE for the test-* commands.
 _REF_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 

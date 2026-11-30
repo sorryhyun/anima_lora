@@ -186,7 +186,7 @@ def spectrum_denoise(
             matches the window schedule's own fraction at this geometry (it
             varies with step count).
         sea_beta: natural-image power-law exponent for the SEA filter.
-        ctx: shared conditioning side-channels (SMC-CFG/soft-tokens/P-GRAFT/
+        ctx: shared conditioning side-channels (SMC-CFG/P-GRAFT/
             pooled-text/FSG, see library.inference.sampler_context). ctx.fsg,
             when set, forces its scheduled σ-band steps to actual forwards and
             calibrates the latent before each.
@@ -205,9 +205,6 @@ def spectrum_denoise(
             "(unvalidated against pooled periphery velocities) — ignoring it."
         )
         smc_cfg = None
-    soft_tokens_net = ctx.soft_tokens_net
-    soft_tokens_embed_seqlens = ctx.soft_tokens_embed_seqlens
-    soft_tokens_neg_seqlens = ctx.soft_tokens_neg_seqlens
     fsg = ctx.fsg
     cfgpp_lambda = ctx.cfgpp_lambda
     # --xattn_boost: actual cond forwards at σ >= band (reset before uncond);
@@ -381,10 +378,6 @@ def spectrum_denoise(
                         if foveation is not None
                         else latents
                     )
-                    if soft_tokens_net is not None:
-                        soft_tokens_net.append_postfix(
-                            embed, soft_tokens_embed_seqlens, timesteps=t_exp
-                        )
                     _boost_step = (
                         xattn_boost is not None and float(sigmas[i]) >= xattn_boost_band
                     )
@@ -417,12 +410,6 @@ def spectrum_denoise(
                     cond_fc.update(float(i), feat)
 
                     if do_cfg:
-                        if soft_tokens_net is not None:
-                            soft_tokens_net.append_postfix(
-                                negative_embed,
-                                soft_tokens_neg_seqlens,
-                                timesteps=t_exp,
-                            )
                         with torch.no_grad():
                             _neg_kw = (
                                 {"pooled_text_override": pooled_text_neg}

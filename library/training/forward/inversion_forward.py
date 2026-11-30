@@ -29,8 +29,6 @@ def compute_inversion_func_loss(
     noisy_model_input: torch.Tensor,
     timesteps: torch.Tensor,
     padding_mask: torch.Tensor,
-    has_postfix: bool,
-    kw: Mapping[str, Any],
     device: torch.device,
     dtype: torch.dtype,
 ) -> Optional[torch.Tensor]:
@@ -67,19 +65,12 @@ def compute_inversion_func_loss(
         torch.arange(B_inv, device=inv_runs_dev.device), run_idx
     ]  # [B, S, D]
 
-    # Same pooled_text_override so AdaLN modulation is identical;
-    # only cross-attn K/V differs between the two forwards.
-    inv_kw: dict[str, Any] = {}
-    if has_postfix and "pooled_text_override" in kw:
-        inv_kw["pooled_text_override"] = kw["pooled_text_override"]
-
     with torch.no_grad():
         _ = anima_call(
             noisy_model_input,
             timesteps,
             sampled_inv,
             padding_mask=padding_mask,
-            **inv_kw,
         )
 
     cap_inv = {bi: captures[bi].detach() for bi in block_indices}

@@ -4,8 +4,8 @@ The trainer and the inference engine never import a concrete network class;
 they ``hasattr``-probe and call. Implementations:
 
   * ``networks.lora_anima.network.LoRANetwork`` (the whole LoRA family),
-  * the ``networks.methods.base.AdapterNetworkBase`` subclasses —
-    ``EasyControlNetwork``, ``SoftTokensNetwork``.
+  * the ``networks.methods.base.AdapterNetworkBase`` subclass
+    ``EasyControlNetwork``.
 
 The ``typing.Protocol``s here describe the surface; the ``hasattr`` probes
 (``apply_router_conditioning``) remain the runtime contract.
@@ -70,8 +70,7 @@ class RouterConditionableNetwork(Protocol):
     These are the setters ``library.training.forward.router_conditioning``
     ``hasattr``-probes each step (timestep_mask → sigma → fei) plus the
     cross-attn content router fired by the inference engine. The method
-    networks (EasyControl / SoftTokens) do not implement it — their probes
-    no-op.
+    network (EasyControl) does not implement it — its probes no-op.
     """
 
     def set_timestep_mask(

@@ -37,7 +37,7 @@ Scope:
   * **No SMC-CFG / FSG / CFG++** (unvalidated on group-shared periphery
     velocities; warn-and-ignore). Spectrum is mutually exclusive at dispatch:
     it buys ~5 % at visible periphery cost.
-  * Composes with LoRA / Hydra / soft-tokens / P-GRAFT.
+  * Composes with LoRA / Hydra / P-GRAFT.
   * ``compile_blocks``: the merged stack adds a token count outside the tier's
     ``dynamic_seq`` band, so expect a recompile per mask (one-time warning).
 """
@@ -305,7 +305,6 @@ def foveated_denoise(
 
     pgraft_network = ctx.pgraft_network
     lora_cutoff_step = ctx.lora_cutoff_step
-    soft_tokens_net = ctx.soft_tokens_net
     # --traj_stats: passive recorder, post-combine, pre-Euler-step, on the
     # full-grid x5.
     traj_stats = getattr(ctx, "traj_stats", None)
@@ -337,10 +336,6 @@ def foveated_denoise(
         compute_and_set_hydra_fei(anima, x)
         merge_kw = {"token_merger": merger} if merger is not None else {}
         set_hydra_crossattn(anima, embed)
-        if soft_tokens_net is not None:
-            soft_tokens_net.append_postfix(
-                embed, ctx.soft_tokens_embed_seqlens, timesteps=t
-            )
         _pos_kw = (
             {"pooled_text_override": ctx.pooled_text_pos}
             if ctx.pooled_text_pos is not None
@@ -361,10 +356,6 @@ def foveated_denoise(
         if not do_cfg:
             return v_c, None
         set_hydra_crossattn(anima, negative_embed)
-        if soft_tokens_net is not None:
-            soft_tokens_net.append_postfix(
-                negative_embed, ctx.soft_tokens_neg_seqlens, timesteps=t
-            )
         _neg_kw = (
             {"pooled_text_override": ctx.pooled_text_neg}
             if ctx.pooled_text_neg is not None

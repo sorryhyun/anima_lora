@@ -1,7 +1,7 @@
 """Save/load round-trip for AdapterNetworkBase subclasses.
 
-Track 3 of refactoring_proposal.md: networks/methods/{easycontrol, soft_tokens}
-all subclass AdapterNetworkBase. These tests pin:
+Track 3 of refactoring_proposal.md: networks/methods/easycontrol subclasses
+AdapterNetworkBase. These tests pin:
 
   - save_weights produces a .safetensors file with the required ss_* metadata
     (ss_network_module, ss_network_spec, sshs_model_hash, sshs_legacy_hash)
@@ -22,17 +22,6 @@ from safetensors import safe_open
 #  - factory() returns a freshly constructed adapter network.
 #  - must_have_metadata_keys are method-specific ss_* stamps that should
 #    appear in the saved file's metadata.
-def _make_soft_tokens():
-    from networks.methods.soft_tokens import SoftTokensNetwork
-
-    return SoftTokensNetwork(
-        num_tokens=2,
-        embed_dim=16,
-        n_layers=3,
-        n_t_buckets=8,
-    )
-
-
 def _make_easycontrol():
     from networks.methods.easycontrol import EasyControlNetwork
 
@@ -50,14 +39,6 @@ def _make_easycontrol():
 
 
 CASES = [
-    pytest.param(
-        "soft_tokens",
-        _make_soft_tokens,
-        "networks.methods.soft_tokens",
-        "soft_tokens",
-        {"ss_num_tokens": "2", "ss_n_layers": "3", "ss_n_t_buckets": "8"},
-        id="soft_tokens",
-    ),
     pytest.param(
         "easycontrol",
         _make_easycontrol,

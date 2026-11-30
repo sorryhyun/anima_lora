@@ -64,7 +64,6 @@ saturates.
 | Family | Config | Train target |
 |--------|--------|--------------|
 | EasyControl | `easycontrol/easycontrol.toml` | `make easycontrol` |
-| Soft Tokens (SoftREPA) | `methods/soft_tokens.toml` | `make exp-soft-tokens` |
 
 Deep dives in `docs/anima/methods/` (shipped) and `docs/anima/experimental/`.
 

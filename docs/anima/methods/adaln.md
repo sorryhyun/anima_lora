@@ -135,9 +135,6 @@ _derive_network_kwargs`) and `library/anima/trainer/cli.py::resolve_network_kwar
 (lora / soup) with no per-method opt-in. Verify a merge with
 `make print-config METHOD=<m> PRESET=<p>`.
 
-`soft_tokens` takes `**kwargs` and ignores the adaln keys, so the base default is
-a no-op there.
-
 ### EasyControl
 
 EasyControl reads the same three knobs. `configs/easycontrol/easycontrol.toml`

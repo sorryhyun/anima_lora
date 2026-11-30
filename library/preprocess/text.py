@@ -431,7 +431,7 @@ def cache_text_embeddings(
                 }
                 if crossattn_emb is not None:
                     # Adapter-output cache: training reads only crossattn_emb
-                    # (+ t5_attn_mask for postfix; text_conds.py), so the Qwen
+                    # (+ t5_attn_mask; text_conds.py), so the Qwen
                     # keys are dropped (~half the file). crossattn_emb stays
                     # max-padded (512).
                     save_dict["crossattn_emb"] = crossattn_emb[flat]

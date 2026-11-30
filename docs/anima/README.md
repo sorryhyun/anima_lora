@@ -27,7 +27,6 @@ Wired and runnable, but not part of the default stack — may break or change.
 | Doc | Description |
 |-----|-------------|
 | [experimental/easycontrol.md](experimental/easycontrol.md) | EasyControl — extended self-attn image conditioning; frozen DiT, per-block cond LoRA + scalar gate |
-| [experimental/soft_tokens.md](experimental/soft_tokens.md) | Soft Tokens — SoftREPA per-layer × per-t soft text tokens (~1M params); frozen DiT, optional B=1 contrastive |
 | [experimental/vr_loss.md](experimental/vr_loss.md) | Variance-reduced FM loss — AsymFlow §5.2 control-variate correction at the loss level |
 | [experimental/pixel_decoder.md](experimental/pixel_decoder.md) | Pixel decoder — 25M ConvNeXt head on the DiT's last features in place of the VAE: structure, training, phases, the ×2 output in progress |
 | [experimental/easycontrol_region.md](experimental/easycontrol_region.md) | EasyControl · Region — paint-to-character inpainting task on the EasyControl stack |

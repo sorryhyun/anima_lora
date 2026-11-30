@@ -193,9 +193,6 @@ class AnimaTrainer:
     def process_batch(self, ctx: TrainCtx, batch, *, is_train=True) -> torch.Tensor:
         return self.step.process_batch(ctx, batch, is_train=is_train)
 
-    def run_after_backward(self, ctx: TrainCtx):
-        self.step.run_after_backward(ctx)
-
     def on_validation_step_end(self, ctx: TrainCtx, batch):
         if self.is_swapping_blocks:
             # prepare for next forward: because backward pass is not called, we need to prepare it here

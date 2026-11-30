@@ -1,9 +1,7 @@
 """Training entry-points for shipped methods (lora family + lora-gui + EasyControl).
 
 Each ``cmd_*`` is a thin shim that translates env vars + extra argv into the
-right ``train.py`` call (see ``_common.build_launch_cmd``). Experimental
-methods live in ``scripts/experimental_tasks/training.py`` and are wired up
-under ``make exp-*`` in ``tasks.py``.
+right ``train.py`` call (see ``_common.build_launch_cmd``).
 """
 
 from __future__ import annotations

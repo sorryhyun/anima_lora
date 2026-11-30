@@ -87,7 +87,7 @@ def _make_ctx(anima) -> TrainCtx:
     return TrainCtx(
         args=_make_args(),
         accelerator=_StubAccelerator(),
-        network=SimpleNamespace(),  # no routers, no postfix
+        network=SimpleNamespace(),  # no routers
         unet=anima,
         vae=None,
         text_encoders=[],
@@ -182,30 +182,3 @@ def test_dispatch_runs_on_in_model_text_path():
         assert primary.forward_kwargs[key] is value
     assert pred.shape == target.shape == (B, C, H, W)
 
-
-def test_postfix_path_normalizes_into_uniform_conditioning():
-    # build_forward_conditioning (issues.md P2.3) must keep the postfix
-    # splice semantics: positional cond IS the extended crossattn_emb, and
-    # the pooled override sees only the real (pre-splice) text.
-    from library.training.forward import build_forward_conditioning
-    from library.training.forward.text_conds import PreparedTextConds
-
-    class _PostfixNet:
-        def append_postfix(self, emb, seqlens, *, timesteps):
-            return torch.cat([emb, torch.zeros(emb.shape[0], 2, emb.shape[2])], dim=1)
-
-    emb = torch.randn(B, SEQ, DIM)
-    tc = PreparedTextConds(
-        crossattn_emb=emb,
-        prompt_embeds=None,
-        attn_mask=None,
-        t5_input_ids=None,
-        t5_attn_mask=torch.ones(B, SEQ),
-    )
-    cond = build_forward_conditioning(
-        network=_PostfixNet(), tc=tc, timesteps=torch.rand(B)
-    )
-    assert cond.has_postfix
-    assert cond.cond is cond.crossattn_emb
-    assert cond.cond.shape == (B, SEQ + 2, DIM)
-    torch.testing.assert_close(cond.kw["pooled_text_override"], emb.max(dim=1).values)

@@ -75,7 +75,7 @@ are not limited to:
   * Replacing the dataset/caching, strategy, and model-loading layers with new
     Anima-specific implementations.
   * Adding new adapter families (OrthoLoRA, T-LoRA, HydraLoRA, FeRA,
-    ChimeraHydra, IP-Adapter, EasyControl, Soft Tokens) and inference
+    ChimeraHydra, IP-Adapter, EasyControl) and inference
     accelerators (Spectrum, SPD, SMC-CFG, modulation guidance).
   * Restructuring the codebase into the library/, networks/, and anima_lora/
     packages with a new configuration system and task runner.

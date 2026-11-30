@@ -2,7 +2,7 @@
 
 Two guards, both cheap and instantiation-free:
 
-1. The three shipped adapter networks structurally satisfy
+1. The shipped adapter networks structurally satisfy
    ``networks.protocol.AdapterNetwork``; the LoRA family additionally satisfies
    the optional ``RouterConditionableNetwork`` per-step routing surface. This is
    the payoff test for B3 — if someone renames a trainer-facing method on one
@@ -29,12 +29,11 @@ REPO = Path(__file__).resolve().parents[1]
 def _networks():
     from networks.lora_anima.network import LoRANetwork
     from networks.methods.easycontrol import EasyControlNetwork
-    from networks.methods.soft_tokens import SoftTokensNetwork
 
-    return LoRANetwork, EasyControlNetwork, SoftTokensNetwork
+    return LoRANetwork, EasyControlNetwork
 
 
-@pytest.mark.parametrize("idx", [0, 1, 2])
+@pytest.mark.parametrize("idx", [0, 1])
 def test_networks_satisfy_core_protocol(idx):
     cls = _networks()[idx]
     # Non-data, @runtime_checkable protocol → issubclass checks method presence

@@ -35,7 +35,6 @@ def prepare_text_conds(
     text_encoder_conds: Sequence[Optional[torch.Tensor]],
     batch: Mapping[str, Any],
     text_encoding_strategy: Any,
-    network: Any,
     device: torch.device,
     weight_dtype: torch.dtype,
     uncond_crossattn_emb: Optional[torch.Tensor] = None,
@@ -56,8 +55,6 @@ def prepare_text_conds(
         t5_attn_mask = t5_attn_mask.to(device)
     else:
         crossattn_emb = crossattn_emb.to(device, dtype=weight_dtype)
-        if hasattr(network, "append_postfix"):
-            t5_attn_mask = t5_attn_mask.to(device)
 
     # The fresh GPU copies are not aliased to the dataloader's CPU tensors, so
     # dropout can write in place.
@@ -74,15 +71,10 @@ def prepare_text_conds(
                 t5_attn_mask=t5_attn_mask,
             )
         else:
-            # Only the tensors moved above are consumed; the rest stay on CPU.
+            # Only crossattn_emb was moved above; the rest stay on CPU.
             text_encoding_strategy.apply_caption_dropout_inplace(
                 caption_dropout_rates,
                 crossattn_emb=crossattn_emb,
-                t5_attn_mask=(
-                    t5_attn_mask
-                    if t5_attn_mask is not None and t5_attn_mask.is_cuda
-                    else None
-                ),
                 uncond_crossattn_emb=uncond_crossattn_emb,
             )
 
@@ -91,5 +83,5 @@ def prepare_text_conds(
         prompt_embeds=prompt_embeds if crossattn_emb is None else None,
         attn_mask=attn_mask if crossattn_emb is None else None,
         t5_input_ids=t5_input_ids if crossattn_emb is None else None,
-        t5_attn_mask=t5_attn_mask,
+        t5_attn_mask=t5_attn_mask if crossattn_emb is None else None,
     )

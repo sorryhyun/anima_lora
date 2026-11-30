@@ -1,7 +1,7 @@
 """H2 guard: ``getattr(args, …)`` read keys must be declared argparse flags.
 
 H2 is the argparse side of the config-key closure smell (H1 is the network
-kwarg allowlist): the inference long-tail (SMC-CFG / spectrum / soft-tokens) and the training loop read
+kwarg allowlist): the inference long-tail (SMC-CFG / spectrum) and the training loop read
 config off ``args`` by name via ``getattr(args, "k", default)``. Rename or drop
 the flag and the read silently falls back to its default — feature off, all
 static tests still green.

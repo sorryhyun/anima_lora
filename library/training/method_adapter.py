@@ -100,7 +100,7 @@ class MethodAdapter:
 
     # sigma_lowres (σ>threshold → demote-tier latent swap) compatibility. An
     # adapter that runs its own forwards / cond streams at a fixed grid
-    # (EasyControl, soft-tokens) stays False; True only for grid-agnostic ones
+    # (EasyControl) stays False; True only for grid-agnostic ones
     # (REPA pools the primary tokens to the encoder grid adaptively).
     sigma_demote_safe: bool = False
 
@@ -128,16 +128,6 @@ class MethodAdapter:
         ``{"func_loss": tensor}``). Return ``None`` (or omit the override)
         when inactive for this step."""
         return None
-
-    def after_backward(self, ctx: StepCtx) -> None:
-        """Called once per train micro-step, AFTER ``accelerator.backward`` and
-        BEFORE gradient clipping / the optimizer step.
-
-        Lets an adapter inject extra gradient contributions that can't share the
-        primary forward/backward (e.g. soft-tokens gradient-cached contrastive
-        negatives, which can't reuse the anchor's block-swap cycle). Manual
-        backwards here accumulate into the trainable params' ``.grad`` alongside
-        the primary loss and are clipped/stepped with it. No-op by default."""
 
     def validation_baselines(self) -> list[ValidationBaseline]:
         """Return baselines to evaluate alongside the primary validation
@@ -169,12 +159,8 @@ def resolve_adapters(args, network) -> list[MethodAdapter]:
         from networks.methods.easycontrol import EasyControlMethodAdapter
 
         adapters.append(EasyControlMethodAdapter())
-    # Soft-tokens contrastive and REPA are detected off weights the factory
-    # stamps on the network (their config rides the network kwargs, not args).
-    if float(getattr(network, "_contrastive_target_weight", 0.0) or 0.0) > 0.0:
-        from networks.methods.soft_tokens import SoftTokensMethodAdapter
-
-        adapters.append(SoftTokensMethodAdapter())
+    # REPA is detected off a weight the factory stamps on the network (its
+    # config rides the network kwargs, not args).
     if float(getattr(network, "_repa_weight", 0.0) or 0.0) > 0.0:
         from library.training.repa import REPAMethodAdapter
 

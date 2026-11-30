@@ -26,7 +26,7 @@ You only get the prompt the caller sent you (usually a run name, an output_name,
 
 ## Two log dialects — know which one you're reading
 
-**`train.py` (LoRA family / EasyControl / soft-tokens / etc.):**
+**`train.py` (LoRA family / EasyControl / etc.):**
 - Loss/opt: `loss/current`, `loss/average`, `norm/avg_grad_norm`, `norm/avg_key_norm`, `lr/<group>`, `vr/lambda_ema`.
 - Validation: `*_cmmd` (**the signal that matters**), `loss/validation/{step,epoch}_average`, `*_fm_mse`.
 - Regularizers: `reg/balance`.

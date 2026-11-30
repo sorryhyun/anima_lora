@@ -50,8 +50,7 @@ can fail on the torch index split. Weights are rows in the model catalog
 ## Running work
 
 - **`tasks.py` is the source of truth** for every `make` target (the `Makefile` only
-  forwards); bodies live in `scripts/tasks/` and `scripts/experimental_tasks/` (`exp-*`,
-  may break or be removed). `make help` lists them all.
+  forwards); bodies live in `scripts/tasks/`. `make help` lists them all.
 - **Agent-launched GPU work goes through the daemon**: a GPU process started from a
   Claude Code background Bash is SIGKILLed by the harness sandbox after ~1 min, no trace.
   Load the `daemon` skill before any GPU launch: it holds the submit / wait / read loop.
@@ -251,7 +250,6 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 | **CJK vocab pack** — T5-side rows for JA / KO / ZH spans; `vocab_pack` in `configs/base.toml` (on by default) drives training, TE caching and inference | Changing the pack is invisible to the mtime check — `make preprocess-te ARGS=--overwrite`; TE caches carry the pack digest. `docs/anima/methods/cjk_vocab_pack.md` |
 | **Turbo** — DP-DMD, 4-step student (`huggingface.co/sorryhyun/anima-turbo-4step`) | see Commands; `docs/anima/structure/turbo.md` |
 | **EasyControl** — extended self-attn image conditioning, per-block cond LoRA + `b_cond` gate | source `easycontrol-dataset/` or the i2i staging tree. `docs/anima/experimental/easycontrol.md` |
-| **Soft Tokens** — per-layer × per-t soft text tokens | shipped config uses `softrank` (code default `infonce`). `configs/methods/soft_tokens.toml` |
 
 ## Papers
 

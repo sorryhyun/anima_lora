@@ -114,13 +114,12 @@ def preprocess_guide() -> str:
 
 # Not a plain weight delta, so merge_to_dit.py cannot bake them; shown with the
 # "not mergeable" callout.
-_NOT_MERGEABLE = frozenset({"hydralora", "soft_tokens"})
+_NOT_MERGEABLE = frozenset({"hydralora"})
 _KNOWN_METHODS = frozenset(
     {
         "lora",
         "tlora",
         "hydralora",
-        "soft_tokens",
         "turbo",
         "soup",
         "easycontrol",

@@ -59,6 +59,5 @@ _METHOD_ORDER = (
     "lora",
     "tlora",
     "hydralora",
-    "soft_tokens",
     "easycontrol",
 )

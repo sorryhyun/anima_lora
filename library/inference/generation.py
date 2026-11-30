@@ -86,48 +86,6 @@ _SPD_RUNNER = None
 _FOVEATED_RUNNER = None
 
 
-def _setup_soft_tokens(args, anima, device):
-    """Build + apply the soft_tokens network from ``--soft_tokens_weight``.
-
-    ``None`` when unset. The ``Block.forward`` patches are live, but the
-    caller must fire ``network.append_postfix(..., timesteps=t)`` each step.
-    """
-    soft_weight = getattr(args, "soft_tokens_weight", None)
-    if soft_weight is None:
-        return None
-    from networks.methods.soft_tokens import create_network_from_weights
-
-    net, _ = create_network_from_weights(
-        multiplier=1.0,
-        file=soft_weight,
-        ae=None,
-        text_encoders=None,
-        unet=anima,
-        for_inference=True,
-    )
-    net.load_weights(soft_weight)
-    net.to(device, dtype=torch.bfloat16)
-    net.apply_to(
-        text_encoders=None, unet=anima, apply_text_encoder=False, apply_unet=True
-    )
-    logger.info(
-        f"soft_tokens: loaded {soft_weight} "
-        f"(n_layers={net.n_layers}, K={net.num_tokens}, "
-        f"n_t_buckets={net.n_t_buckets}, splice={net.splice_position})"
-    )
-    return net
-
-
-def _seqlens_from_context(context_dict, device):
-    """Extract per-sample text seqlens from the context's attention mask.
-
-    ``context['embed'][3]`` is 1 inside text, 0 in padding; the
-    ``front_of_padding`` splice needs the per-sample count.
-    """
-    embed_mask = context_dict["embed"][3].to(device)
-    return embed_mask.sum(dim=-1).to(torch.int32)
-
-
 def _parse_spectrum_delta(raw):
     """Parse ``--spectrum_delta`` (str 'auto' or a float) into the runner's arg.
 
@@ -292,16 +250,6 @@ def generate_body_tiled(
         context_null = context
     negative_embed = context_null["embed"][0].to(device, dtype=torch.bfloat16)
 
-    soft_tokens_net = _setup_soft_tokens(args, anima, device)
-    soft_tokens_embed_seqlens = (
-        _seqlens_from_context(context, device) if soft_tokens_net is not None else None
-    )
-    soft_tokens_neg_seqlens = (
-        _seqlens_from_context(context_null, device)
-        if soft_tokens_net is not None
-        else None
-    )
-
     num_channels_latents = anima_models.Anima.LATENT_CHANNELS
     h_latent = height // 8
     w_latent = width // 8
@@ -420,10 +368,6 @@ def generate_body_tiled(
                         anima.prepare_block_swap_before_forward()
                     # caption routers fire separately for cond and uncond
                     set_hydra_crossattn(anima, embed)
-                    if soft_tokens_net is not None:
-                        soft_tokens_net.append_postfix(
-                            embed, soft_tokens_embed_seqlens, timesteps=t_expand
-                        )
                     if _boost_step:
                         set_xattn_boost_state(
                             anima,
@@ -450,12 +394,6 @@ def generate_body_tiled(
                         if anima.blocks_to_swap:
                             anima.prepare_block_swap_before_forward()
                         set_hydra_crossattn(anima, negative_embed)
-                        if soft_tokens_net is not None:
-                            soft_tokens_net.append_postfix(
-                                negative_embed,
-                                soft_tokens_neg_seqlens,
-                                timesteps=t_expand,
-                            )
                         with torch.no_grad():
                             uncond_tile_pred = anima(
                                 tile_latent,
@@ -591,17 +529,6 @@ def generate_body(
     _pooled_text_pos = None
     _pooled_text_neg = None
 
-    # soft tokens: per-step append_postfix() in the loop (and the Spectrum runner)
-    soft_tokens_net = _setup_soft_tokens(args, anima, device)
-    soft_tokens_embed_seqlens = (
-        _seqlens_from_context(context, device) if soft_tokens_net is not None else None
-    )
-    soft_tokens_neg_seqlens = (
-        _seqlens_from_context(context_null, device)
-        if soft_tokens_net is not None
-        else None
-    )
-
     padding_mask = torch.zeros(
         bs, 1, h_latent, w_latent, dtype=torch.bfloat16, device=device
     )
@@ -730,9 +657,6 @@ def generate_body(
         smc_cfg=smc_cfg,
         fsg=fsg,
         cfgpp_lambda=cfgpp_lambda,
-        soft_tokens_net=soft_tokens_net,
-        soft_tokens_embed_seqlens=soft_tokens_embed_seqlens,
-        soft_tokens_neg_seqlens=soft_tokens_neg_seqlens,
         traj_stats=traj_stats,
     )
 
@@ -896,10 +820,6 @@ def generate_body(
                     else:
                         cond_embed = embed
                     set_hydra_crossattn(anima, cond_embed)
-                    if soft_tokens_net is not None:
-                        soft_tokens_net.append_postfix(
-                            cond_embed, soft_tokens_embed_seqlens, timesteps=t_expand
-                        )
                     _boost_step = (
                         xattn_boost is not None and float(sigmas[i]) >= xattn_boost_band
                     )
@@ -929,12 +849,6 @@ def generate_body(
 
                     if do_cfg:
                         set_hydra_crossattn(anima, negative_embed)
-                        if soft_tokens_net is not None:
-                            soft_tokens_net.append_postfix(
-                                negative_embed,
-                                soft_tokens_neg_seqlens,
-                                timesteps=t_expand,
-                            )
                         with torch.no_grad():
                             _neg_kw = (
                                 {"pooled_text_override": _pooled_text_neg}

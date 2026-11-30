@@ -10,10 +10,8 @@ Examples:
     python tasks.py test                     # env: SPECTRUM=1 or SPD=1, MOD=1, NOLORA=1
     python tasks.py download-models
     python tasks.py turbo                    # DP-DMD 4-step distillation
-    python tasks.py exp-soft-tokens          # experimental method
 
-Command implementations live under ``scripts/tasks/`` (shipped methods) and
-``scripts/experimental_tasks/`` (unstable methods exposed under ``exp-*``).
+Command implementations live under ``scripts/tasks/``.
 This file is just a name → callable dispatch table.
 """
 
@@ -56,8 +54,6 @@ preprocess = _LazyModule("scripts.tasks.preprocess")
 tagger = _LazyModule("scripts.tasks.tagger")
 training = _LazyModule("scripts.tasks.training")
 utilities = _LazyModule("scripts.tasks.utilities")
-exp_inference = _LazyModule("scripts.experimental_tasks.inference")
-exp_training = _LazyModule("scripts.experimental_tasks.training")
 
 COMMANDS = {
     # ── Training ──────────────────────────────────────────────────────
@@ -447,18 +443,6 @@ COMMANDS = {
     "vendor-sync": (
         utilities.cmd_vendor_sync,
         "Refresh the custom nodes' _vendor/ trees from live library/*",
-    ),
-    # ── Experimental ──────────────────────────────────────────────────
-    # May produce broken output, change without notice, or be removed.
-    "exp-soft-tokens": (
-        exp_training.cmd_soft_tokens,
-        "[experimental] SoftREPA-style per-layer × per-t soft tokens (training-only v1)",
-    ),
-    "exp-test-soft": (
-        exp_inference.cmd_test_soft,
-        "[experimental] Inference with latest soft_tokens weight "
-        "(SoftREPA-style per-layer × per-t bank, spliced into cross-attn via "
-        "monkey-patched Block.forward). Composes freely with --spectrum.",
     ),
 }
 

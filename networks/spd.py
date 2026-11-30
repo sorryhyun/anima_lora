@@ -18,7 +18,7 @@ Scope:
     from the full schedule, so a stochastic sampler request falls back to Euler
     with a warning.
   * **No SMC-CFG** (unvalidated against the mid-loop reshape); warns and ignores.
-  * Composes with LoRA / Hydra / soft-tokens / P-GRAFT: the per-Linear LoRA
+  * Composes with LoRA / Hydra / P-GRAFT: the per-Linear LoRA
     delta is token-count-agnostic, so it runs at any stage resolution.
 """
 
@@ -81,9 +81,6 @@ def spd_denoise(
     lora_cutoff_step = ctx.lora_cutoff_step
     pooled_text_pos = ctx.pooled_text_pos
     pooled_text_neg = ctx.pooled_text_neg
-    soft_tokens_net = ctx.soft_tokens_net
-    soft_tokens_embed_seqlens = ctx.soft_tokens_embed_seqlens
-    soft_tokens_neg_seqlens = ctx.soft_tokens_neg_seqlens
     # --xattn_boost: cond-forward-only cross-attn gain at σ ≥ band; the gate
     # reads the re-spaced per-step σ.
     xattn_boost = ctx.xattn_boost
@@ -131,10 +128,6 @@ def spd_denoise(
         set_hydra_sigma(anima, t)
         compute_and_set_hydra_fei(anima, x)
         set_hydra_crossattn(anima, embed)
-        if soft_tokens_net is not None:
-            soft_tokens_net.append_postfix(
-                embed, soft_tokens_embed_seqlens, timesteps=t
-            )
         _pos_kw = (
             {"pooled_text_override": pooled_text_pos}
             if pooled_text_pos is not None
@@ -155,10 +148,6 @@ def spd_denoise(
         if not do_cfg:
             return v_c
         set_hydra_crossattn(anima, negative_embed)
-        if soft_tokens_net is not None:
-            soft_tokens_net.append_postfix(
-                negative_embed, soft_tokens_neg_seqlens, timesteps=t
-            )
         _neg_kw = (
             {"pooled_text_override": pooled_text_neg}
             if pooled_text_neg is not None

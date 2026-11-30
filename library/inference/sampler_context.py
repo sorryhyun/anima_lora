@@ -29,9 +29,6 @@ class SamplerSideChannels:
     smc_cfg: "Optional[SMCCFGState]" = None
     fsg: Any = None
     cfgpp_lambda: Optional[float] = None
-    soft_tokens_net: Any = None
-    soft_tokens_embed_seqlens: Optional[torch.Tensor] = None
-    soft_tokens_neg_seqlens: Optional[torch.Tensor] = None
     # --xattn_boost: cross-attn residual gain λ on the cond forward at
     # σ ≥ xattn_boost_band, None = off. Runners must reset the gain to 1.0
     # before any uncond forward and on loop exit, via
@@ -56,9 +53,6 @@ class SamplerSideChannels:
         smc_cfg: "Optional[SMCCFGState]" = None,
         fsg: Any = None,
         cfgpp_lambda: Optional[float] = None,
-        soft_tokens_net: Any = None,
-        soft_tokens_embed_seqlens: Optional[torch.Tensor] = None,
-        soft_tokens_neg_seqlens: Optional[torch.Tensor] = None,
         traj_stats: Any = None,
     ) -> "SamplerSideChannels":
         """Build from parsed CLI ``args`` plus ``generate_body``'s runtime objects."""
@@ -77,8 +71,5 @@ class SamplerSideChannels:
             smc_cfg=smc_cfg,
             fsg=fsg,
             cfgpp_lambda=cfgpp_lambda,
-            soft_tokens_net=soft_tokens_net,
-            soft_tokens_embed_seqlens=soft_tokens_embed_seqlens,
-            soft_tokens_neg_seqlens=soft_tokens_neg_seqlens,
             traj_stats=traj_stats,
         )
