@@ -21,8 +21,8 @@ torch-free.
 | `scan.py` | **torch-free** source/cache folder counts for the GUI (stale text caches) |
 
 Operating the line (commands, flags, cache behaviour, swap sizing, compile): the `qwen21` skill.
-Research line (smokes, benches, reports, measured numbers): `project/finished/qwen21_lora/`
-(private checkout).
+Research line (smokes, benches, reports, measured numbers): `finished/qwen21_lora/` in the
+private research checkout.
 
 ## What does NOT carry over
 

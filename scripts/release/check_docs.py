@@ -212,15 +212,11 @@ def _is_ignored(rel: str) -> bool:
     )
 
 
-def _check_path(
-    tok: str, top: set[str], base: Path | None = None, line_root: Path | None = None
-) -> str | None:
+def _check_path(tok: str, top: set[str], base: Path | None = None) -> str | None:
     """Return the token if it's a broken path reference, else None.
 
     Resolved against the repo root first, then the referencing doc's directory
-    (``base``), then its ``project/<line>/`` root (``line_root``): project docs
-    cite their own ``bench/`` or ``configs/`` relatively, and those names are also
-    top-level dirs. Root first keeps repo-rooted refs authoritative.
+    (``base``). Root first keeps repo-rooted refs authoritative.
     """
     tok = tok.strip().rstrip(".")
     if not tok or tok.startswith(("http", "..", "/", "~", "mailto")):
@@ -234,7 +230,7 @@ def _check_path(
     first = tok.split("/", 1)[0]
     if first not in top:  # not rooted in the repo (URL / data dir / bare name)
         return None
-    roots = [REPO_ROOT] + [r for r in (base, line_root) if r is not None]
+    roots = [REPO_ROOT] + ([base] if base is not None else [])
     for root in roots:
         if (root / tok).exists():
             return None
@@ -250,20 +246,6 @@ def _check_path(
         if _is_ignored(str(rel)):
             return None
     return tok
-
-
-def _line_root(doc: Path) -> Path | None:
-    """``project/<line>/`` (or ``project/finished/<line>/``) holding ``doc``."""
-    try:
-        parts = doc.relative_to(REPO_ROOT).parts
-    except ValueError:
-        return None
-    if parts[:1] != ("project",):
-        return None
-    depth = 3 if parts[1:2] == ("finished",) else 2
-    if len(parts) <= depth:
-        return None  # a file directly under project/ or project/finished/
-    return REPO_ROOT.joinpath(*parts[:depth])
 
 
 def _anchor_family_ref(tok: str, next_char: str) -> str | None:
@@ -297,7 +279,6 @@ def collect_issues(include_bench: bool = False) -> list[Issue]:
 
     for doc in doc_files(include_bench):
         rel = str(doc.relative_to(REPO_ROOT))
-        line_root = _line_root(doc)
         in_fence = False
         try:
             text = doc.read_text(encoding="utf-8", errors="ignore")
@@ -327,7 +308,7 @@ def collect_issues(include_bench: bool = False) -> list[Issue]:
                     tok = _anchor_family_ref(m.group(0), line[m.end() : m.end() + 1])
                     if tok is None:
                         continue
-                    bad = _check_path(tok, top, base=doc.parent, line_root=line_root)
+                    bad = _check_path(tok, top, base=doc.parent)
                     if bad and bad not in seen:
                         seen.add(bad)
                         issues.append(

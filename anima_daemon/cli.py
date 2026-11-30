@@ -26,7 +26,7 @@ def _label_for(argv: list[str]) -> str:
     """Derive a display label from the child argv: the script/module basename,
     plus the child's own ``--label`` when it has one.
 
-    ``["project/x/bench/run_pair_census.py", "--limit", "5"]`` → ``run_pair_census``;
+    ``["bench/x/run_pair_census.py", "--limit", "5"]`` → ``run_pair_census``;
     ``["-m", "scripts.distill_turbo.distill"]`` → ``distill``; ``-c <src>`` →
     ``command``. A child ``--label`` is appended: ``run_bench --label ko3_a`` →
     ``run_bench:ko3_a``. Display only — the child argv is passed through
@@ -93,7 +93,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
     if not argv:
         print(
             "nothing to run: pass the child argv after `--`, e.g.\n"
-            "  python -m anima_daemon submit -- project/x/bench/run_probe.py --limit 5",
+            "  python -m anima_daemon submit -- bench/x/run_probe.py --limit 5",
             file=sys.stderr,
         )
         return 2

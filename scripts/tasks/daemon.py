@@ -577,7 +577,7 @@ def cmd_daemon_run(extra):
     argv += passthrough
     if not argv:
         print(
-            'nothing to run. e.g. make daemon-run ARGS="project/x/bench/run_probe.py '
+            'nothing to run. e.g. make daemon-run ARGS="bench/x/run_probe.py '
             '--limit 5"',
             file=sys.stderr,
         )

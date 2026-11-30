@@ -132,7 +132,7 @@ newest-15 slice to contain it. `make daemon-log [JOB=<id>]` dumps a job's stdout
 `run_end` + dead pid), digested from the run's `progress.jsonl`
 (`library/runtime/progress.py::read_status` — importable; `scripts/run_status.py` is the
 CLI). Covers train.py methods, `make turbo` **and** moss train (`scripts/moss/train.py`); a bespoke loop that writes no
-`progress.jsonl` (e.g. `project/cjk_anima_reseed/run.py`) has no step to show: `make
+`progress.jsonl` (e.g. the private checkout's `cjk_anima_reseed/run.py`) has no step to show: `make
 run-status RUN=<name>` prints that job's `daemon-jobs` line (state, `rc=`, job dir) — read
 the step off `make daemon-log JOB=<id>`.
 

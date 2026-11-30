@@ -263,10 +263,10 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 - What each kind of text holds: a `README.md` guides a first-time reader or indexes its
   folder; a comment says why the code is written that way; a docstring says what the file or
   function does. Rules for working here live in the `CLAUDE.md` files and the skills.
-- **`project/` is an optional private checkout** (the research lines, `../anima_research`),
-  linked in as a gitignored symlink. Public code runs without it: a path into it is guarded
-  with a message, and a public doc names such a path in a code span marked private, never as
-  a link.
+- **The research lines live in an optional private checkout** (`../anima_research`), found
+  through `library.env.research_root()` (`$ANIMA_RESEARCH_ROOT`, else the gitignored `project`
+  link, which is being retired). Public code runs without it: a path into it is guarded with a
+  message, and a public doc names such a path in a code span marked private, never as a link.
 - Retired lines and benches: the gitignored `_archive/`. Proposals: `docs/{moss,anima}/proposal/`.
 - Docs: one folder per line (`docs/moss/`, `docs/anima/`); docs shared across lines
   (installation, guidebooks, `inference/` for Spectrum / CNS / DAVE) sit at `docs/` — index

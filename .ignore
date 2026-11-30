@@ -8,4 +8,3 @@
 #   docs/anima/experimental/assets/.ignore        figure PNGs
 #   library/anima/assets/.ignore                  the uncond TE safetensors
 #   library/anima/configs/.ignore                 tokenizer / vocab / merges tables
-#   project/finished/<line>/.ignore               finished lines' record material

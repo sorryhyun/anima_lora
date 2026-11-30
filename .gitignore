@@ -48,7 +48,7 @@ _logs/
 !.claude/skills/
 !.claude/agents/
 .claude/agents/session-explorer.md
-# symlinks into the private research checkout (project/.claude/)
+# symlinks into the private research checkout (../anima_research/.claude/)
 .claude/agents/archive-explorer.md
 .env
 .anima_backend
