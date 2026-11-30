@@ -1,3 +1,0 @@
-# Code search (ripgrep: Grep / Glob / Explore) skips this whole finished line; the
-# archive-explorer agent searches it. See ../README.md.
-*

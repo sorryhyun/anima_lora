@@ -55,25 +55,13 @@ _logs/
 .anima-update-backups
 node.zip
 _archive
-# finished pixel_decoder reports, kept local (tracked up to 4978b929 under reports/)
-/project/pixel_decoder/archive/
+# the research lines: a symlink to the private anima_research checkout, when present
+/project
 gui/gui_settings.json
 sincos_decensored/
-# ResShift SR sidecar (finished — lives under project/finished/sr/, whose own
-# .gitignore drops its venv / weights / data); the external clone is gone.
+# the external ResShift clone (the SR sidecar now lives in the research checkout)
 /ResShift/
 /post_image_dataset
-# LaTeX build artifacts (paper dirs; main.pdf stays tracked)
-project/*/paper/*.log
-project/*/paper/*.blg
-# paper_bench = pure run artifacts (~15 GB, no scripts/docs; nothing ever tracked)
-project/sigma_lowres/paper_bench/
-
-project/sigma_lowres/bench/probe1024_closure
-project/sigma_lowres/bench/probe1280_cache
-# MOSS tone probe raw output (project/finished/moss_lora/src/tone_*probe.py); results live in docs/moss/proposal/{i2i_tone_loss,tone_xt_trust}.md
-project/finished/moss_lora/space/tone_*probe*.json
-
 # anime_tools stage reports (report_dir defaults anchor on ANIMA_HOME = this checkout)
 workspace/
 # anime_tools panel settings (seeded by the GUI's anime_tools tab)
@@ -82,8 +70,7 @@ workspace/
 # Path rules for a subdirectory go in a .gitignore inside it, not here: ripgrep
 # (Grep / Glob / Explore) applies this root file's path-anchored rules only when
 # a search starts at the repo root, so ignored files there leak into any search
-# started below it. Nested: configs/gui-methods, bench/cjk_{adapter,distill},
-# project/finished/{sr,cjk_aware_anima,cjk_aware_anima_dit,…/datasets}.
+# started below it. Nested: configs/gui-methods, bench/cjk_{adapter,distill}.
 
 # Font binaries (CJK lines fetch their own; on main their per-dir ignores are absent).
 # The GUI ships Pretendard.
@@ -92,17 +79,7 @@ workspace/
 *.ttc
 !gui/fonts/*.ttf
 
-# ocr_reader gate images
-project/ocr_reader/eval_data/
-
 # scratch list at the repo root
 /candidates.txt
 
-# project asset JSONs (probe inputs and result dumps) stay local
-project/**/assets/*.json
-project/**/assets/*.csv
-# ocr_reader assets (label sets, label reviews) stay local
-project/ocr_reader/assets/
-# ocr_reader eval reports, written by the eval scripts on every run
-project/ocr_reader/reports/eval/
 bench/turbo/judge_random_1118.txt
