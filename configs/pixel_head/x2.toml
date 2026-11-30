@@ -12,7 +12,7 @@
 
 output_name = "x2"
 output_dir = "output/pixel_head"       # → <output_dir>/<output_name>/head_x2.safetensors
-x2flex = "post_image_dataset/x2flex/manifest.json"   # bench/pixel_readout/x2_flex.py builds it
+x2flex = "post_image_dataset/x2flex/manifest.json"   # .venv/bin/python -m scripts.pixel_head.x2_flex builds it
 # init = ""                            # a ×1 head file for a new second stage; unset: the catalog's released head
 # resume = ""                          # a ×2 head file to continue from (replaces init / depth2)
 depth2 = 2

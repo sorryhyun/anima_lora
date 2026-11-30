@@ -22,7 +22,8 @@ Pieces:
   trained at (``sigma`` in the metadata); callers warn, never refuse.
 
 Training (×1, ×2, RGBA): ``scripts/pixel_head/`` (entry points; modules in ``train/``,
-``cache/``). Evals and probes: ``bench/pixel_readout/``.
+``cache/``; the data builders ``build_pages.py`` and ``x2_flex.py``). Evals and probes are
+private experiments.
 """
 
 from __future__ import annotations

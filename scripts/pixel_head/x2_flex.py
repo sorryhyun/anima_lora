@@ -4,7 +4,7 @@
 Per resized image with a master (crop margins applied):
 
 - ``down``: the master covers twice the stem's 1024-tier bucket. The ×1 input is the
-  resized image and its cached latent; the 2× target is ``x2_masters.target_2x`` (the
+  resized image and its cached latent; the 2× target is ``_build.target_2x`` (the
   master LANCZOS-downscaled at the resize geometry, doubled).
 - ``exact``: otherwise, the master floored to a multiple of 32 px on each side (cropped
   at the stem's anchor) is the 2× target as is, no resampling, and its LANCZOS ×½ is the
@@ -17,11 +17,12 @@ The held-out split: every image of the P1 test artists leaves training; the read
 up to ``--per_test_artist`` ``down`` images of each, plus, per text artist, the ``down``
 image with the longest quoted caption text (out of training too). Writes, under
 ``--out``: ``x1/<artist>/<stem>.png`` (exact), ``x2/<artist>/<stem>.png`` (both kinds),
-``manifest.json`` (paths relative to the repo home). Re-running skips targets already on disk.
+``manifest.json`` (paths relative to the repo home; read by ``configs/pixel_head/x2.toml``)
+and ``build.json`` (the counts and the arguments). Re-running skips targets already on disk.
 
 Usage::
 
-    python -m bench.pixel_readout.x2_flex --label x2flex_mmdd_hhmm
+    .venv/bin/python -m scripts.pixel_head.x2_flex
 """
 
 from __future__ import annotations
@@ -47,11 +48,10 @@ from anime_tools.stages.resize import (
 )
 from PIL import Image, ImageOps
 
-from bench._common import make_run_dir, write_result
-from bench.pixel_readout._masters import master_of, target_2x
 from library.env import resolve_under_home
 from library.io.cache import TE_CACHE_SUFFIX
 from library.preprocess.latents import get_latents_npz_path
+from scripts.pixel_head._build import master_of, target_2x
 from scripts.pixel_head.train._x1_data import split_artists
 
 Image.MAX_IMAGE_PIXELS = None
@@ -149,7 +149,6 @@ def main():
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--dry_run", action="store_true", help="manifest only, no images")
-    p.add_argument("--label", default=None)
     args = p.parse_args()
     resized_root = Path(resolve_under_home(args.resized))
     master_root = Path(resolve_under_home(args.masters))
@@ -254,26 +253,23 @@ def main():
     (out / "manifest.json").write_text(json.dumps(kept_rows, ensure_ascii=False))
     print(f"built {dict(built)}; manifest {out / 'manifest.json'}", flush=True)
 
-    run_dir = make_run_dir("pixel_readout", label=args.label)
-    write_result(
-        run_dir,
-        script=__file__,
-        args=args,
-        metrics={
-            "n_with_master": len(rows),
-            "n_without_master": missing,
-            "n_down": kinds["down"],
-            "n_exact": kinds["exact"],
-            "n_dropped": kinds[None],
-            "exact_x1_tokens": dict(x1_tok),
-            "splits": {f"{s}/{k}": n for (s, k), n in splits.items()},
-            "built": dict(built),
-            "manifest": str(out / "manifest.json"),
-        },
-        label=args.label,
-        device="cpu",
+    (out / "build.json").write_text(
+        json.dumps(
+            {
+                "args": vars(args),
+                "n_with_master": len(rows),
+                "n_without_master": missing,
+                "n_down": kinds["down"],
+                "n_exact": kinds["exact"],
+                "n_dropped": kinds[None],
+                "exact_x1_tokens": dict(x1_tok),
+                "splits": {f"{s}/{k}": n for (s, k), n in splits.items()},
+                "built": dict(built),
+            },
+            indent=1,
+            ensure_ascii=False,
+        )
     )
-
 
 if __name__ == "__main__":
     main()

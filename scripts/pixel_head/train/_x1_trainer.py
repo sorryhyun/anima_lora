@@ -43,7 +43,7 @@ from scripts.pixel_head.train._common import (
 )
 from scripts.pixel_head.train._x1_data import caption_path
 
-# a cached pair, or a page of bench/pixel_readout/build_pages.py
+# a cached pair, or a page of scripts/pixel_head/build_pages.py
 Item = CachedImage | Path
 
 

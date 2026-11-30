@@ -4,14 +4,15 @@
 Pools: Manga109-s images (spreads) and hitocrawl JA pages. Held out: the 4 Manga109 titles
 and 6 hitocrawl artists of ``manga_1119_1052``; their pages go to ``eval/`` (the same page as
 in that run: Manga109 p.14, hitocrawl page 8 of each artist's first work), everything drawn
-for training to ``train/``. Pages are resized to ~4100 tokens at native aspect (the
-``_shared.fit_size`` rule) and VAE-encoded; one ``<source>__<name>.safetensors`` per page
+for training to ``train/``. Pages are resized to ~4100 tokens at native aspect
+(``_build.fit_size``) and VAE-encoded; one ``<source>__<name>.safetensors`` per page
 holding ``latent`` (C, h, w) bf16, plus ``pixels`` (3, H, W) uint8 for eval pages. Captions are not stored: the training script encodes one
 fixed tag caption.
 
-Usage::
+Read by ``configs/pixel_head/base_x1.toml`` and ``x1.toml`` (``pages``). GPU, through the
+daemon::
 
-    make daemon-run ARGS="--queue --stall-timeout 600 bench/pixel_readout/build_pages.py \
+    make daemon-run ARGS="--queue --stall-timeout 600 scripts/pixel_head/build_pages.py \
         --n_manga109 1500 --n_hito 1500"
 """
 
@@ -32,10 +33,10 @@ from safetensors.torch import save_file
 
 from bench._anima import add_model_args
 from bench._common import start_heartbeat
-from bench.pixel_readout._shared import fit_size
 from library.datasets.image_utils import IMAGE_TRANSFORMS
 from library.env import resolve_under_home
 from library.models import qwen_vae
+from scripts.pixel_head._build import fit_size
 
 MANGA109 = "/media/sorryhyun/new/dataset/manga109s/Manga109s_released_2026_05_21/images"
 HITO = "/media/sorryhyun/new/dataset/hitocrawl/retrieved"

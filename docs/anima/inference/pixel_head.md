@@ -88,7 +88,7 @@ Spectrum), **Anima Pixel Decode** (tapped MODEL, the sampler's LATENT, head file
 Decode; it decodes at the head file's own scale (no scale input since 0.3.1). With the RGBA file the IMAGE has four channels (0.4.0), which Save Image writes as a transparent PNG. The head file goes in `models/pixel_heads/`, or in a VAE folder under a name containing
 `pixel_head`. Run the DiT on the fp32 stream (Anima Adapter Loader `stream = fp32`), as the head
 was trained. Turbo in ComfyUI 0.43: 1.127 s per image with VAE Decode, 1.005 s with the head
-(`bench/pixel_readout/comfy_e2e.py`, private experiment).
+(private experiment).
 
 ## How it works
 
@@ -115,5 +115,5 @@ submodule).
   a merged style LoRA at the base level.
 
 Structure, training and the ×2 work: [../experimental/pixel_decoder.md](../experimental/pixel_decoder.md).
-Training: `scripts/pixel_head/` (`base_x1.py`, `train_x1.py`, `train_x2.py`); evals and
-probes: `bench/pixel_readout/`; the run records are private.
+Training: `scripts/pixel_head/` (`base_x1.py`, `train_x1.py`, `train_x2.py`; the data they read
+from `build_pages.py` and `x2_flex.py`); evals, probes and run records are private.

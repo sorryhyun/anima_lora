@@ -149,7 +149,7 @@ def rec_loss(pred: torch.Tensor, tgt: torch.Tensor):
 def flat_cells(img: torch.Tensor, level: float, cell: int = 32) -> torch.Tensor:
     """(3, H, W) in [-1, 1] → (1, H, W) bool: the ``cell``-px cells where the gradient of
     the luma, smoothed by a Gaussian at σ 2 px, stays under ``level`` 8-bit levels (the
-    flat tokens of ``bench/pixel_readout/experiments/tile_dict.py``)."""
+    flat tokens of the ×2 tile reads)."""
     y = luma8(img)[None, None]
     k = torch.exp(-0.5 * (torch.arange(-6, 7, device=y.device) / 2.0) ** 2)
     k = (k / k.sum()).to(y.dtype)

@@ -1,7 +1,9 @@
-"""The master behind a resized image, and the real 2× target cut from it."""
+"""What the pixel head's data builders share: the page size rule (``build_pages.py``) and the
+master behind a resized image with the real 2× target cut from it (``x2_flex.py``)."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from anime_tools.stages.resize import (
@@ -15,8 +17,20 @@ from anime_tools.stages.resize import (
 )
 from PIL import Image, ImageOps
 
+from library.anima.pixel_head import PATCH
+
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
+TARGET_TOKENS = 4100
 Image.MAX_IMAGE_PIXELS = None
+
+
+def fit_size(w: int, h: int) -> tuple[int, int]:
+    """(w, h) scaled to about ``TARGET_TOKENS`` latent tokens at native aspect, each side
+    a multiple of ``PATCH``."""
+    s = math.sqrt(TARGET_TOKENS * PATCH * PATCH / (w * h))
+    return max(PATCH, round(w * s / PATCH) * PATCH), max(
+        PATCH, round(h * s / PATCH) * PATCH
+    )
 
 
 def master_of(resized: Path, resized_root: Path, master_root: Path) -> Path | None:

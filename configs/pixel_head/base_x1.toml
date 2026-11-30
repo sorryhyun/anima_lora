@@ -11,11 +11,11 @@
 
 output_name = "base_x1"
 output_dir = "output/pixel_head"       # → <output_dir>/<output_name>/head.safetensors
-init = "bench/pixel_readout/results/20261119-1527-mixr_1119_1455/head.safetensors"   # mixr_1119_1455 (local); "" = a fresh head
+init = "output/pixel_head/mixr_1119_1455/head.safetensors"   # mixr_1119_1455 (local, not on the Hub); "" = a fresh head
 points = "0.0577-0.1364:real 0.5:adapter"   # in turn per rollout; :real = against the original image
 target = "xhat0"                       # target of the other points: the VAE's decode of the DiT's own x̂0
 adapter = "output/ckpt/release/anima_turbo_4step_v4_longer.safetensors"
-pages = "post_image_dataset/pixel_pages"    # bench/pixel_readout/build_pages.py builds it
+pages = "post_image_dataset/pixel_pages"    # scripts/pixel_head/build_pages.py builds it (GPU, daemon)
 page_share = 0.33
 
 rollouts = 12000                       # one DiT forward each
