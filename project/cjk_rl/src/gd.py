@@ -97,6 +97,18 @@ def area_matrix(n_in: int, n_out: int, device):
     return w.float().to(device)
 
 
+def routed_chars(enc, text: str, Route) -> list:
+    """:meth:`Policy.routed` on a pack encoder (``HybridT5Encoder``)."""
+    t, src = enc.normalized(text)
+    route = enc.route or Route.default()
+    out = [False] * len(text)
+    for n, c in enumerate(t):
+        if route(c):
+            a, b = src[n] if src else (n, n + 1)
+            out[a:b] = [True] * (b - a)
+    return out
+
+
 class Policy:
     """``m15v11`` with the rows trainable; everything else frozen."""
 
@@ -235,6 +247,19 @@ class Policy:
             for i in ids
             if i >= T5_TABLE_SIZE and i - T5_TABLE_SIZE in index
         ]
+
+    def routed(self, text: str) -> list:
+        """Per char of ``text``: does the pack's encoder route what it becomes? ``False``
+        on a char T5 reads, which a run of ``.`` / ``…`` is where it touches no routed
+        char (``ext_vocab.Dots``: the run is spelled ``...``)."""
+        from library.anima.ext_vocab import Route
+        from library.anima.vocab_pack import resolve_active_pack
+        from library.inference.text import ensure_text_strategies
+
+        tok, _ = ensure_text_strategies(
+            self.r.args.text_encoder, vocab_pack=resolve_active_pack(self.r.args) or ""
+        )
+        return routed_chars(tok.encoder, text, Route)
 
     def row_grads(self, e_graph, G):
         """``G`` ``(B, 512, D)``, a cotangent of the embedding per render →

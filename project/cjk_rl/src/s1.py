@@ -11,7 +11,8 @@ The sentence stage of ``README.md`` (planned in ``archive/sent_rl.md``). Policy,
   that many seeds, its own (``train_seed0 + train_seeds n …``). With ``[cells]``
   (``file``, ``set``; it needs ``train_seeds = 1``) a string is rendered on a cell of
   that list, a cell a ``[scene, seed]`` (``probes/layout_screen.py``'s ``cells.json``,
-  ``probes/bank_scenes.py``'s ``bank.json``), and the cells' scenes are the training
+  ``probes/bank_scenes.py``'s ``bank.json``) or a ``[scene, seed, W, H]`` whose page
+  is drawn at that shape (768² without one), and the cells' scenes are the training
   scenes (``train_scenes`` and ``train_seed0`` are not read). The strings go round the
   list in their order; with ``long_set`` and ``long_from`` a string of ``long_from``
   glyphs or more goes round ``long_set``'s cells and a shorter one round ``set``'s,
@@ -159,6 +160,18 @@ def units(s: str) -> list:
     return out + list(s[i:])
 
 
+def in_pack(pol, s: str, au: list) -> list:
+    """Per unit of ``s``: ``False`` where the pack leaves it to T5. A mark with a row is
+    always routed but the dot run: one that touches no routed char (``………!このっ…``'s
+    first) is T5's ``...`` and no row of the caption."""
+    flags, out, a = pol.routed(s), [], 0
+    for u in au:
+        out.append(any(flags[a : a + len(u)]))
+        a += len(u)
+    assert a == len(s), (s, au)
+    return out
+
+
 def key(u: str) -> str:
     """A glyph as it is compared: a dot run ``…``, either heart ``♡``, the wave ``~``,
     a long dash as ``ー`` (the row it is drawn from), a same-shape glyph of another
@@ -302,7 +315,7 @@ def cell_list(cfg: dict, strings: list, smoke: bool = False) -> tuple | None:
     sets = json.loads((T.REPO / spec["file"]).read_text("utf-8"))
 
     def take(name: str) -> list:
-        xs = [(int(c[0]), int(c[1])) for c in sets[name]]
+        xs = [(int(c[0]), int(c[1]), *(int(v) for v in c[2:4])) for c in sets[name]]
         return xs[:: max(1, len(xs) // 4)][:4] if smoke else xs
 
     rounds = [take(spec["set"])]
@@ -423,7 +436,7 @@ def train(
     once the rows are on disk; its seconds are left out of the run's clock."""
     import torch
 
-    W, H = G.SHAPE
+    W, H = G.SHAPE  # a cell with a shape of its own sets them for its group
     accum, nback = cfg["accum"], int(cfg.get("back_steps") or 1)
     w_near = float(cfg.get("near_score") or 0.0)
     taper, back = bool(cfg.get("taper")), cfg.get("back")
@@ -556,8 +569,10 @@ def train(
         since[i] = []
 
     for n, s in enumerate(strings):
+        shape = G.SHAPE
         if cells:
             si, seeds = cells[n][0], [cells[n][1]]
+            shape = tuple(cells[n][2:4]) or G.SHAPE
         else:
             si = scenes[n % len(scenes)]
             first = n_seeds * n if "train_seeds" in cfg else 4 * (n // len(scenes))
@@ -565,8 +580,9 @@ def train(
         caption = G.framed(sc[si][cfg["frame"]], s)
         au = units(s)
         ak = [key(u) for u in au]
+        rt = in_pack(pol, s, au)
         here = sorted(set(pol.rows_in(caption)))
-        assert set(here) == {at[k] for k in ak if k in at}, (s, here)
+        assert set(here) == {at[k] for k, r in zip(ak, rt) if k in at and r}, (s, here)
         live = [i for i in here if not (cap_steps and steps[i] >= cap_steps)]
         if not live:
             continue
@@ -574,10 +590,11 @@ def train(
         e_graph = pol.embed(caption, grad=True)
         e = e_graph.detach()
         if win:  # the quote tokens' maps at the last two steps
-            cols, groups, upos = loc.token_cols(pol, caption, ak, at)
+            cols, groups, upos = loc.token_cols(pol, caption, ak, at, rt)
             cols = torch.tensor(cols, device=pol.dev)
             rec.cols = cols
-        xs = pol.inputs(pol.noise(seeds, G.SHAPE), e, max(nback, 2 if early else 1))
+        W, H = shape
+        xs = pol.inputs(pol.noise(seeds, shape), e, max(nback, 2 if early else 1))
         m_prev = rec.sets()[:, 0] if win else None  # (4, tokens, Nq), σ 0.75
         t = lap("head", t)
         pages = []
@@ -738,7 +755,7 @@ def train(
                     gn = float(row_g[i].norm())
                     norms.append(gn)
                     acc[i] += row_g[i] * min(1.0, cfg["clip"] / max(gn, 1e-30))
-                pos = [p for p, k in enumerate(ak) if at.get(k) == i]
+                pos = [p for p, k in enumerate(ak) if at.get(k) == i and rt[p]]
                 since[i].append(
                     {
                         "case": case,
@@ -779,6 +796,7 @@ def train(
                     "rows": len(live),
                     "backed": sum(x["backed"] for x in pages),  # row-renders
                     "scene": si,
+                    "shape": g1.shape_tag(shape),
                     "cases": {
                         c: sum(x["case"] == c for x in pages)
                         for c in ("box", "low", "none")
@@ -1010,7 +1028,13 @@ def main() -> None:
     assert not cfg.get("early") or cfg.get("pixel_head"), (
         "early: a head trained at the step before the last's σ (pixel_head)"
     )
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
+    shapes = [G.SHAPE, *(tuple(c[2:4]) for c in cells or [] if len(c) > 2)]
+    pol = gd.Policy(
+        list(dict.fromkeys(shapes)),
+        rows=cfg["rows"],
+        grad_bs=1,
+        head=cfg.get("pixel_head"),
+    )
     pol.encode(
         [
             G.framed(sc[cells[n][0] if cells else tr[n % len(tr)]][frame], s)

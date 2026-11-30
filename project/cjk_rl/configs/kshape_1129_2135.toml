@@ -1,0 +1,70 @@
+# The kana rows on pages of many ratios (src/g1.py): kearly_1129_1930's recipe (kmix's rows,
+#   `early = "only"`, the σ 0.75 head, v8 on its fp32 stream, the guards) with the glyphs
+#   16 -> the 164 kana, 8 steps -> 4 a row, a group's page 768² -> drawn round 15 shapes
+#   from 9:16 to 16:9 at 2 268 – 2 304 tokens, and `fold_small` off: a small kana is its
+#   own target and its full-size glyph a look-alike (`near_score`). A build with a read,
+#   no arm beside it.
+# The user (2026-11-29): "kmix 에서 init해서 sent나 kanji init용으로 쓸 4step짜리를 학습하면
+#   어떨까 싶어"; the shapes "9:16 16:9 사이에서 조금 더 다양화하자. 세로형도 있으면 좋아"; the
+#   read of record with one tall shape added; "작은 가나는 가나랑 완전히 동일취급하지 말고
+#   … '유사하게' 취급하는 방식 … 그걸로 하자".
+# Question: do 4 steps on pages of mixed ratios keep or lift what kmix's kana rows write,
+#   at 768² and on a 2:3 page? Solo at the start's or over on both -> the s04 rows are the
+#   candidate start of the next sentence run and the source of the kanji's shifted start
+#   (its displacement counted from jp_v1's rows, a CPU build as kmix was). Under the start
+#   on either -> kmix stays the start, and groups.jsonl says which (scene, shape) pairs
+#   gave the rows no box.
+# Records it rests on:
+#   - kearly_1129_1930 (16 kana, 8 steps, 768² only): solo 187 -> 200 of 256, a group 3.37 s.
+#   - shape_1129_2120: kmix's 16 kana on 2:3 and 9:16 pages both ways, solo 164 – 200 of 256
+#     against 768²'s 187; read scene 45 at 23 of 64 on both wide pages against 44.
+# Not separated: the shapes, `early` on the 148 rows kearly did not train, v8 with no
+#   hayai term on rows taught under v7 with it, and the 20 small kana's change of target
+#   (kmix's small rows were taught toward the full-size glyph; `solo` is now the glyph
+#   itself, what an earlier record calls `strict`, and the other size is in `near`).
+# Read: the start rows and the 4-step rows on the read scenes at 768² and at 624 × 944
+#   (164 glyphs × 4 scenes × 4 seeds, 2 624 pages a shape: solo, on_page, extra, none, by
+#   shape); groups.jsonl by (scene, shape); blind sheets a shape. Claude reads the counts
+#   and labelled sheets; whether the rows become a start is the user's call.
+# Bars: spread unknown.
+# Cost: 2 624 groups at about 3.4 s and four reads of 2 624 pages: about 3.9 h.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"   # g2a_1125_1642's
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+train_scenes = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # ids in assets/glyph_scenes.json
+read_scenes = [6, 12, 45, 15]
+# (W, H), tall to wide: 9:16, 0.63, 2:3, 0.73, 0.78, 0.85, 0.92, 1 and their mirrors. A row's
+# 16 groups a pass take the shapes in turn, so it meets each once and one of them twice.
+shapes = [
+  [576, 1024], [608, 960], [624, 944], [656, 896], [672, 864], [704, 832], [736, 800],
+  [768, 768],
+  [800, 736], [832, 704], [864, 672], [896, 656], [944, 624], [960, 608], [1024, 576],
+]
+read_shapes = [[768, 768], [624, 944]]   # the line's record shape and one tall page (the user, 11-29)
+passes = 1           # 4 steps a row
+train_seed0 = 5000   # train_seed0 … + 3
+read_seeds = [0, 1, 2, 3]
+shuffle_seed = 1129
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+near_score = 0.5     # a look-alike read in a step's score: another voiced mark, へ / ヘ, the other size
+# no fold_small (every glyph run before had it): a small kana is trained and read as itself
+taper = true         # step length eta × min(1, 2 (1 − score / renders)), the score the last page's
+reader_compile = true
+pixel_head = "models/pixel_heads/anima_pixel_decoder_turbo_s75.safetensors"   # x1s75d_1129_1804
+early = "only"   # the loss on the σ 0.75 step's own page (README, Rules)
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"
+whole = true
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5

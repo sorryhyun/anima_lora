@@ -83,7 +83,7 @@ def main() -> None:
     for run in (a.a, a.b):
         recs[run] = json.loads((g1.ROOT / run / "records.json").read_text("utf-8"))
         last[run] = list(dict.fromkeys(r["arm"] for r in recs[run]))[-1]
-        cfgs[run] = tomllib.loads((LINE / "configs" / f"{run}.toml").read_text("utf-8"))
+        cfgs[run] = tomllib.loads(g1.config_file(run).read_text("utf-8"))
     assert cfgs[a.a]["read"] == cfgs[a.b]["read"], "the runs read other pages"
     assert cfgs[a.a]["read_scenes"] == cfgs[a.b]["read_scenes"]
 

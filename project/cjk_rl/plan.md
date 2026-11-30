@@ -68,6 +68,32 @@ file then names the run.
 
 ## Next
 
+0. `kshape_1129_2135` ran (11-30, `reports/kshape_2026_11_30.md`): solo over the start on
+   both read shapes, so by its header's rule the 4-step rows are the candidate start and
+   `sents_1129_2240` runs from them. The user's calls on its read: the rows as a start
+   (the sheets are theirs to read), わ (down, 18 → 7 of 32) and the small kana (still read
+   as the full-size glyph alone on a page). The kanji's shifted start from these rows
+   needs the displacement counted from jp_v1's rows (a CPU build, as kmix was).
+0b. `bshape_1129_2240` ran (11-30; the user, 11-29: "sent 에서 사용할 layout bank 고르는거
+   하자. 다만 사용할 해상도가 좀 다양화되긴 해야해. 현재의 1:1는... 50개만 쓰는걸로"):
+   141 scenes × 8 ratios, 6 768 pages in 61.7 min, bubbles on 6 478. The list
+   (`output/cjk_rl/bank_scenes/bshape_1129_2240/bank.json`, local): 586 cells of 122
+   scenes, 290 of them large; a shape's cells 576 × 1024 44, 624 × 944 78, 656 × 896 73,
+   704 × 832 61, 768² 50, 832 × 704 63, 896 × 656 69, 944 × 624 82, 1024 × 576 66. The 50
+   square cells by `[bank.square]`'s rule (a cell a scene, the scene's best by positions
+   hit, the 50 highest) are Claude's proposal; the list and the rule are the user's call.
+   Not written up as a report yet (`results/20261130-0238-bank_scenes-bshape_1129_2240/`,
+   local). `s1.py`'s `[cells]` takes a cell's shape; its read is still at 768².
+0c. `sents_1130_0647` ran (11-30, 10 854 groups of its 12 000 strings,
+   [sents_shape](reports/sents_2026_11_30.md)): the sentence run on that bank from
+   kshape's 4-step rows, `max_steps = 16` (the user, 11-29: "그거 끝나면 마지막으로 sent도
+   돌리자. 저번에 8000 max 6 이었던거같은데 12000 max 16으로 올리는걸로"), no `early` (the
+   user, 11-30: "일단 지금거 결과 보고 생각하자"). It is `sents_1129_2240` again (stopped
+   at string 8 624 on a dot run the pack leaves to T5, fixed in `s1.py`'s `in_pack`), so
+   the two runs' reads at 6 000 groups are a twin. Val positions hit 0.355 → 0.397 →
+   0.390 at 6 000 and the end; by string the end minus the start 0.033 ± 0.024 against a
+   twin gap of 0.030 ± 0.024; the kana alone 383 → 369 → 362 of 656. The user on the
+   read: "흠 일단 오케이". The blind sheets are unread.
 1. The run at scale, with the bank: `sents_1129_1330` ran (11-29, 6 178 groups of its
    8 000 strings): val strings' positions hit 0.341 → 0.371 → 0.376 at 4 000 groups and
    the end, the kana alone 340 → 349 → 342 of 656
@@ -235,10 +261,28 @@ The kanji (after the kana sentences):
   the run. Claude's proposal: a micro of 16 kanji from the shifted start, `"only"`
   against the last step (about 32 min an arm), before the long run; the user's call.
 
+- Page shapes (README, Rules: the user's calls of 11-29). `g1.py` takes `shapes` and
+  `read_shapes`; shapes of 2 304 tokens or under share 768²'s graph and time; the reader
+  is on `fp32_lean` in `g1.py` already (`gd.STREAM`). The kanji config takes
+  `kshape_1129_2135`'s shapes and read.
+- The read's size (README, Rules: shorter than `kshape_1129_2135`'s 42 min an arm).
+  Decided (the user, 11-29): two read scenes in place of four, about 21 min an arm for
+  the 164 kana at two shapes. Proposed by Claude, not decided: the two are 6 and 45 (45
+  is the scene whose count moved with the page's ratio in `shape_1129_2120`); for the
+  1 410 kanji a drawn sample of glyphs besides, the same sample at every save.
+- A layout bank for this stage, proposed by Claude and not decided: the sentence bank's
+  cells are a (scene, seed) at 768² and do not carry to another shape (a seed's noise is
+  drawn at the page's shape), and a ratio moves a scene's count by up to 21 of 64
+  ([shape_read](reports/shape_read_2026_11_29.md)), so the list would be (scene, shape)
+  pairs, seeds free as now. `kshape_1129_2135`'s `groups.jsonl` gives the 16 training
+  scenes' pairs with no further render; the bank's 119 scenes would need a screen (about
+  45 min), the user's call.
+
 The glyph stage's leftovers:
 
-- The shapes the two scripts share (へ べ ぺ / ヘ ベ ペ) folded as the small kana are, in the
-  read and the loss. The read can be recounted from `records.json` with no render.
+- The shapes the two scripts share (へ べ ぺ / ヘ ベ ペ) are look-alikes in a step's score
+  (`near_score`) and are not folded; from 11-29 the small kana are handled the same way
+  (README, Rules).
 - The detector's misses on large one- and two-stroke glyphs (く ノ ヘ ロ ン), and how such
   pages are counted.
 - The plain frame (the user, 11-25: no lettering without `speech bubble` on ComfyUI renders

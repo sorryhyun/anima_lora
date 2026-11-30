@@ -1,0 +1,96 @@
+# The sentence run on pages of many ratios (src/s1.py): sents_1129_1330 with `groups`
+#   8 000 -> 12 000, `max_steps` 6 -> 16, the bank 316 cells at 768² -> bshape_1129_2240's
+#   list (cells at eight ratios from 9:16 to 16:9 and 50 of the 768² cells), and the start
+#   kmix's rows -> kshape_1129_2135's 4-step rows. The loss, the two-step backward, the
+#   guards, the strings file and the read are that run's.
+# The user (2026-11-29): "그거 끝나면 마지막으로 sent도 돌리자. 저번에 8000 max 6
+#   이었던거같은데 12000 max 16으로 올리는걸로"; the bank "사용할 해상도가 좀 다양화되긴
+#   해야해. 현재의 1:1는... 50개만 쓰는걸로"; kshape's rows "sent나 kanji init용".
+# Question: with a longer budget a row and pages of many ratios, do the rows read strings
+#   the run did not train on over their start, with the kana alone holding?
+#   - val positions hit over the start at 6 000 groups and the end, the kana alone hold
+#     -> the rows are the candidate of the v2 preview (plan.md, Next 4), on the user's
+#     read of the sheets.
+#   - the read at the start rows' -> the log's rows at `max_steps`, their scores and the
+#     training pages' positions hit by 1 000 groups and by shape are read before
+#     anything longer.
+#   - the kana alone fall at the end and not at 6 000 -> the save at 6 000 is the candidate.
+# Records it rests on:
+#   - sents_1129_1330 (768² bank, `max_steps` 6, kmix's rows): val positions hit 0.341 ->
+#     0.371 -> 0.376 at 4 000 groups and the end, the kana alone 340 -> 349 -> 342 of 656;
+#     6 178 of its 8 000 strings were groups, 65 of 172 rows at the cap, 1.40 s a group.
+#   - shape_1129_2120: kmix's kana rows write their glyph on 2:3 and 9:16 pages at 768²'s
+#     level on three of four read scenes.
+#   - kshape_1129_2135 and bshape_1129_2240: queued ahead of this run and not read when it
+#     was written. The start is kshape's rows by the user's word; its config header's rule
+#     (solo under the start's on either read shape -> kmix stays the start) is checked on
+#     its read before this run starts.
+# What the run cannot separate: the four changes come together. Its first 8 000 strings
+#   are sents_1129_1330's, trained again from other rows. The read is at 768² only, so
+#   what the shapes give on a tall or wide page is not in it. The 50 square cells are
+#   Claude's rule ([bank.square] in bshape_1129_2240.toml), not the user's pick.
+# Read: the start rows against the saves at 6 000 groups and the end, as sents_1129_1330's
+#   read (12 val strings a length bin and 12 train strings not trained on, the read scenes
+#   6, 12, 45, 15 at seeds 0 and 1; the 164 kana alone on scenes 6 and 45): val positions
+#   hit by length bin and the kana alone; the log by shape. Blind sheets are written; the
+#   counts are the read (README, Rules) and the user reads sheets when they want to.
+# Bars: spread unknown (no twin).
+# Cost: 12 000 strings at about 1.4 s a group, more with more rows under the cap: about
+#   4.7 h of training and three reads of about 10 min. About 5.5 h.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+read_scenes = [6, 12, 45, 15]
+strings_file = "output/cjk_rl/pool/sent_strings_s1126_n13.json"  # local (probes/sent_strings.py --seed 1126 --lengths 2-12, on norm 13 labels)
+groups = 12000       # strings, in drawn order (the user, 11-29); one whose rows are all at max_steps is passed over
+save_groups = [6000, 12000]
+shuffle_seed = 1126
+conf_min = 0.6
+clip = 0.12   # a render's row-gradient norm, effective units
+accum = 16    # renders a row step
+eta = 0.03    # row norms a step, at full length
+beta = 0.7    # momentum over a row's steps
+back_steps = 2       # the backward covers σ 0.75 → 0.5 → 0
+loss = "window"        # a glyph's cross-entropy on its own attention window (src/loc.py)
+window = 1.3           # glyph sides, as aloc_1126_1501
+window_rows = "each"   # a backward a row
+skip_hit = true        # a position the page's read hits has no window and no backward
+train_seeds = 1        # a seed a string: its cell's
+max_steps = 16         # 256 renders that backed a row (the user, 11-29)
+near_score = 0.5     # a look-alike position in a step's score
+taper = true         # step length eta × min(1, 2 (1 − score / renders))
+reader_compile = true
+reader_stream = "fp32_lean"   # the reader on the stream v8 was trained on, read and loss
+one_graph = true       # a render's cotangents through one graph a step (reports/one_graph_2026_11_29.md)
+
+[start]
+run = "kshape_1129_2135"   # kmix's kana rows after 4 steps on pages of 15 ratios
+save = "s04"
+
+[back]
+drop = 4     # of the window's 32 renders
+window = 2   # steps
+over = 0.5
+
+[read]
+val_per_bin = 12
+seen = 12
+seeds = [0, 1]
+kana_scenes = [6, 45]
+kana_seeds = [0, 1]
+
+[draw]
+glyphs = "ー~"   # a string where these run longer than run_max or are over share_max of it is left out
+run_max = 2
+share_max = 0.5
+
+# The bank: probes/bank_scenes.py --cells on bshape_1129_2240 (its [bank] rule): the cells
+# of eight page ratios that pass bscene_1129_1150's rule, and 50 of that bank's 768² cells
+# ([bank.square]). A cell is a [scene, seed, W, H] and its page is drawn at that shape.
+[cells]
+file = "output/cjk_rl/bank_scenes/bshape_1129_2240/bank.json"  # local
+set = "all"          # the strings of 2 - 4 glyphs go round them
+long_set = "large"   # the cells with a bubble of 0.0257 of the page or over: the strings of 5 or more
+long_from = 5        # glyphs

@@ -90,10 +90,12 @@ class Recorder:
         return torch.stack([b13, h4], 1).transpose(2, 3)
 
 
-def token_cols(pol, caption: str, ak: list, at: dict) -> tuple:
+def token_cols(pol, caption: str, ak: list, at: dict, rt: list | None = None) -> tuple:
     """``(cols, groups, pos)``: the context position of each quote token that has a
     row, the tokens (indices into ``cols``) of each glyph that has one, and that
-    glyph's index in ``ak``. A dot run is one glyph of one token or more."""
+    glyph's index in ``ak``. A dot run is one glyph of one token or more. ``rt``: per
+    glyph, whether the pack routes it (``s1.in_pack``); a glyph it leaves to T5 has no
+    token here."""
     from library.anima.ext_vocab import T5_TABLE_SIZE
 
     ids, mask = (v.tolist() for v in pol.hid[caption][2:4])
@@ -103,7 +105,7 @@ def token_cols(pol, caption: str, ak: list, at: dict) -> tuple:
         for j, (v, m) in enumerate(zip(ids, mask))
         if m and v >= T5_TABLE_SIZE and v - T5_TABLE_SIZE in index
     ]
-    pos = [p for p, k in enumerate(ak) if k in at]
+    pos = [p for p, k in enumerate(ak) if k in at and (rt is None or rt[p])]
     rows = [index[ids[j] - T5_TABLE_SIZE] for j in cols]
     groups, t = [], 0
     for p in pos:

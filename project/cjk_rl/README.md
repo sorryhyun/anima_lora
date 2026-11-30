@@ -50,7 +50,8 @@ and the loss on a page tensor).
    prompt with `speech bubble` in it and no text tag (the bubble frame). A scene prompt
    holds no token of the vocab pack (`glyph_scenes.pack_tokens`): every pack row of a
    caption is taken as its quote's. 4 Euler steps, cfg
-   1, shift 3, 768², decoded by the pixel head. The steps run with no graph and every
+   1, shift 3, 768² (a glyph run with `shapes` draws each group's page from a list of
+   ratios at about 2 300 tokens), decoded by the pixel head. The steps run with no graph and every
    step's input is kept.
 2. Read. The page is read as any page is: the detector finds the boxes and the reader
    reads each. One box is picked (`gd.pick`): among boxes read at confidence 0.6 or over,
@@ -72,7 +73,8 @@ and the loss on a page tensor).
    at the row as it stood before the step, so their count reads that row. Each guard is
    off when absent from a config.
    - `near_score`: a read of a look-alike (the same kana with another voiced mark, へ / ヘ
-     across the scripts) counts that much of an exact read in the step's score.
+     across the scripts, and in a glyph run without `fold_small` the kana's other size)
+     counts that much of an exact read in the step's score.
    - `taper`: the step's length is 0.03 row norms times min(1, 2 (1 − score / renders)):
      full while half the renders or fewer read, none when all of them do.
    - `[back]`: a row whose score over its last 2 steps falls more than `drop` under its
@@ -111,7 +113,14 @@ to that row.
   plainly, alone). A row can begin at its start plus the mean displacement of an earlier
   run's rows, its own left out, and then needs fewer steps of its own.
 - `fold_small`: a small kana drawn alone cannot be told from its full-size glyph, so with
-  this key the pair is one glyph to the loss and the read.
+  this key the pair is one glyph to the loss and the read. Every glyph run up to 11-29 had
+  it. Without it a small kana is its own target and the other size is a look-alike
+  (`near_score`); the runs from `kshape_1129_2135` on are set so (Rules).
+- `shapes`: a group's page is drawn round a list of shapes by its glyph, its scene and
+  the pass, so a row meets each ratio in turn and a scene is drawn at each. Shapes inside
+  768²'s tokens share its compiled graph and its time. `read_shapes` are the shapes the
+  read runs every page at; `groups.jsonl` holds a line a training group with its scene
+  and shape.
 - `skip_lone_read`: a training page with one box is not read, since the box is the pick
   either way.
 - The read: every glyph on the read scenes at 4 seeds. A page counts as `solo` when a box
@@ -139,7 +148,8 @@ a loss of its own on the place its own token draws.
 - A group is one string on one training scene at `train_seeds` seeds. A string is drawn
   once and the scenes go round. With `[cells]` a string is rendered on a cell of a list,
   a cell a (scene, seed) picked by `probes/layout_screen.py` or `probes/bank_scenes.py`,
-  and the list's scenes are the training scenes. The strings go round the list in their
+  and the list's scenes are the training scenes. A cell can hold a page shape of its own
+  (`[scene, seed, W, H]`); without one its page is 768². The strings go round the list in their
   order; with `long_set` a string of `long_from` glyphs or more goes round that set's
   cells and a shorter one round `set`'s.
 - Where a glyph is (`src/loc.py`). During the render a hook keeps the cross-attention from
@@ -211,6 +221,25 @@ own page, `early = "only"`, in place of the last step. The user, 2026-11-29: "�
 ([x0_page](reports/x0_page_2026_11_29.md), fourth part), kana rows that already wrote
 their glyph.
 
+The glyph stage's pages take many ratios, and the read of record is 768² and one tall page
+(624 × 944). The user, 2026-11-29: "토큰만 … 상한으로 두고 ratio를 다양화하면 어떨까
+싶어", the cap "2300? 정도로", "9:16 16:9 사이에서 조금 더 다양화하자. 세로형도 있으면
+좋아", "세로 하나 뭐 추가해서 read of record 하면 되겠네". What it rests on:
+`shape_1129_2120` ([shape_read](reports/shape_read_2026_11_29.md)).
+
+A glyph run's read is sized smaller than `kshape_1129_2135`'s, which took about 42 min an
+arm (164 glyphs × 4 scenes × 4 seeds at two shapes). The user, 2026-11-29: "read가 40분이나
+걸리는건 좀... 다음에 할땐 좀 줄이자", "scene은 어차피 held out 이니까 scene 2개로
+줄이자": the next glyph run reads on two of the four read scenes.
+
+A small kana is not folded onto its full-size glyph: it is trained and read as itself, and
+the other size counts as a look-alike. No other fold or reader-side repair for look-alikes
+is planned (the lone ニ read as 二, ろ as 3). The user, 2026-11-29: "작은 가나는 가나랑
+완전히 동일취급하지 말고, 음... '유사하게' 취급하는 방식이 있었던것 같은데 그걸로 하자.
+그리고 다른 기존의 유사 취급 방식 (issues.md) 은 버리자. 어차피 문맥에 따라 알아서 ocr
+모델이 그래디언트 주는걸로 확인했으니". `s1.key()`'s fold of a same-shape glyph of another
+script (`s1.LOOK`) is still in the sentence loop's counts.
+
 The line (the user's calls, 2026-11-13):
 
 - The goal is the intended sentence (order, length, no invented text), not crisper glyphs.
@@ -264,14 +293,17 @@ The sentence stage (the user's calls, 2026-11-26):
   the stage added to the glyph stage's method, the run each piece came from, open questions.
 - [idea.md](idea.md) — the layout bank for the sentence loop.
 - `src/` — the loops and the path (below).
-- `probes/`, `configs/`, `reports/` — the sentence stage's, and the probes the live code
-  imports or the open items use. A run's settings, question and gate are its config's
-  header.
+- `probes/`, `reports/` — the sentence stage's, and the probes the live code imports or
+  the open items use.
+- `configs/` — the configs [plan.md](plan.md) names (running, queued, a parent of one of
+  those, or a record an open item rests on), the standing smokes and kmix's build. A
+  run's settings, question and gate are its config's header. A config whose run is
+  reported and that the plan no longer names is in `archive/configs/` (the user,
+  2026-11-29: "configs 정리좀 하자"); `g1.config_file()` finds either.
 - `archive/` — the GRPO and glyph stages' records: the superseded proposals, the sentence
   stage's planning file, `archive/reports/`, `archive/configs/` and `archive/probes/`
   (probes no live code imports). Archived probes are not kept runnable where they sit;
-  `git mv` one back to run it. `src/g1.py`'s `start_from` looks in `archive/configs/` when
-  `configs/` has no such run.
+  `git mv` one back to run it.
 - `assets/` — scene prompts (`glyph_scenes.json`, `plain_scenes.json`, `bank_scenes.json`,
   gitignored) and small run inputs.
 - `results/` (gitignored) — one directory a probe run; renders under `output/cjk_rl/`.
@@ -295,9 +327,10 @@ The sentence stage (the user's calls, 2026-11-26):
 | `probes/row_line.py`, `g2_rows.py` (CPU) | a run's saved rows read with no training (`wread_1126_1207` ran on it); a run's rows sorted into the plan's groups with labelled sheets |
 | `probes/layout_hold.py` | own and swapped-text pages with each page's boxes and bubble kept: what a (scene, seed) and the early steps fix of a layout |
 | `probes/layout_screen.py` | the layout bank's screen: every (training scene, seed) on the same long strings, and the cell lists `s1.py`'s `[cells]` takes |
-| `probes/bank_scenes.py` | the bank's scene search: new text-free scenes at a few seeds on a no-clause page and strings of three lengths, SAM3's bubble boxes on the kept pages, a row a cell and a scene; `--cells` writes the list `s1.py`'s `[cells]` takes and the bank's scenes |
+| `probes/bank_scenes.py` | the bank's scene search: new text-free scenes at a few seeds on a no-clause page and strings of three lengths, SAM3's bubble boxes on the kept pages, a row a cell and a scene; `--cells` writes the list `s1.py`'s `[cells]` takes and the bank's scenes; with `shapes` a cell is a (scene, seed, shape) |
 | `probes/crop_read.py` | the same detector boxes read on the line's crop and on the reader's own |
 | `probes/x0_read.py` | a render read on the last step's page and on an earlier step's own x̂₀ (the VAE, the pixel head): whether a page is legible there, and a head's decode on the policy's states |
+| `probes/shape_read.py` | a run's rows read on pages of other sizes and ratios beside a g1 run's arm at 768² |
 | `probes/reader_stream.py` | the reader's loss gradient on saved pages against fp32, on bf16 and on its fp32 stream |
 | `probes/arm_pair.py` (CPU) | two `s1.py` runs on the read pages they share: the end rows paired by page, the two start reads as the read's repeat, blind sheets of the two end arms |
 | `probes/word_read.py`, `multi_read.py` (CPU), `templ_read.py` | string pages per position; clauses of several strings; pool templates of two dialogue strings |

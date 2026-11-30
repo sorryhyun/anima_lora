@@ -1,0 +1,59 @@
+# The layout bank at other page ratios, for the sentence loop (probes/bank_scenes.py, forward
+#   only): bscene_1129_1150 (the same 128 new scenes and 16 training scenes, strings, rows
+#   and reader) with a cell's page 768² -> eight shapes from 9:16 to 16:9 at 2 288 – 2 304
+#   tokens, one seed a (scene, shape), and no no-clause page.
+# The user (2026-11-29): "이거 끝나면 음... sent 에서 사용할 layout bank 고르는거 하자. 다만
+#   사용할 해상도가 좀 다양화되긴 해야해. 현재의 1:1는... 50개만 쓰는걸로".
+# Question: which (scene, seed, shape) cells hold a string's bubble at each ratio, as the
+#   768² bank's rule reads them? Enough cells a shape (some tens) -> the sentence bank is
+#   these cells and 50 of the 768² ones. A shape with few -> it is left out or takes a
+#   second seed.
+# Records it rests on:
+#   - bscene_1129_1150: 324 of 576 cells pass the rule at 768² (316 of 119 scenes in the
+#     list); a scene holds 0.28 of the variance of a cell's bubble area.
+#   - shape_1129_2120: a read scene's solo moves by up to 21 of 64 with the page's ratio.
+# Not separated: the rows are kmix's as in bscene, not the rows the next sentence run
+#   starts from (kshape_1129_2135's are not read yet). A cell's captions share a forward
+#   here (one seed, six strings); bscene batched a string's four seeds.
+# Read: cells a shape passing [bank], their positions hit by bin and bubble sizes beside
+#   bscene's 768² cells; row sheets. The 50 square cells by [bank.square]'s rule, proposed
+#   by Claude; the list and the rule are the user's call.
+# Bars: spread unknown.
+# Cost: 141 scenes × 8 shapes × 6 pages = 6 768 pages, about 55 min, and SAM3 about 15 min.
+
+rows = "seed_1008"
+hira = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんゔ"
+kata = "ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴヵヶ"
+frame = "bubble"
+read_scenes = [6, 12, 45, 15]
+also = [0, 3, 96, 13, 36, 68, 87, 106, 18, 41, 24, 117, 25, 63, 78, 118]  # the training scenes
+scenes_from = "bscene_1129_1150"   # its candidate file (assets/, local), the first n
+n = 128
+skip = [2001, 2074, 2111]          # a pack row in the prompt (plan.md, the run at scale's first submit)
+shapes = [[576, 1024], [624, 944], [656, 896], [704, 832], [832, 704], [896, 656], [944, 624], [1024, 576]]   # (W, H)
+no_clause = false                  # the no-clause page is not in the bank's rule
+seed0 = 5000
+seeds = 1
+conf_min = 0.6
+sam_threshold = 0.3
+sheet_every = 4
+
+[bank]                # bscene_1129_1150's rule, a bubble's size as a share of the page
+bubble_min = 0.0153
+large_min = 0.0257
+none_max = 1
+extra_max = 2
+
+[bank.square]         # 50 of the 768² bank's cells (the user, 11-29), a cell a scene
+file = "output/cjk_rl/bank_scenes/bscene_1129_1150/bank.json"   # local
+cells = "project/cjk_rl/results/20261129-1233-bank_scenes-bscene_1129_1150/cells.json"   # local
+n = 50
+
+[strings]
+"2-4" = ["ピープー", "コクン…"]
+"5-8" = ["いやおまえさ", "いちにーさん"]
+"9-12" = ["はっはっはそーだろう", "ボールがとんできて"]
+
+[start]
+run = "kmix_1126_1158"
+save = "mix"

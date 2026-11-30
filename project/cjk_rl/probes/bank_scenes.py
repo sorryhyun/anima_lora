@@ -39,6 +39,15 @@ that holds the picked box's centre, else the box of the highest score. A cell: i
 shares by bin and set, whether its no-clause page letters nothing (``clean``), and the
 median of its string pages' bubbles (share of the page, height over width).
 
+With ``shapes`` (a list of ``[W, H]``; absent: 768²) a cell is a (scene, seed, shape):
+every scene is rendered at each shape, a record and a cell row hold ``shape``, and
+``bank.json``'s entries are ``[scene, seed, W, H]``. ``no_clause = false`` leaves the
+no-clause page out (a cell's ``clean`` is then ``None``). ``scenes_from`` names an earlier
+config whose candidate file this one reads (no draw of its own), ``skip`` scene ids left
+out. ``[bank.square]`` (``--cells``: ``file``, ``cells``, ``n``) adds ``n`` cells of an
+earlier 768² bank to both sets: of the cells its ``bank.json`` holds, the scene's best by
+positions hit over its strings, a cell a scene, the highest first.
+
 Config: ``rows``, ``hira``, ``kata``, ``[start]``, ``frame``, ``read_scenes``, ``also``,
 ``n``, ``pool``, ``per_folder``, ``pool_seed``, ``id0``, ``seed0``, ``seeds``, ``conf_min``,
 ``sam_threshold``, ``sheet_every``, ``[strings]`` (a bin a key: ``[set A's, set B's]``),
@@ -174,12 +183,12 @@ def quartiles(rows: list, x: str, y: str) -> list:
 
 def tabulate(recs: list, bubbles: dict, cfg: dict, cands: dict) -> tuple:
     """``(tables, cell rows, scene rows)``."""
-    W, H = G.SHAPE
     bins = list(cfg["strings"])
     new = {c for c in cands}
     cells: dict = defaultdict(lambda: defaultdict(list))
     for r in recs:
-        c = cells[(r["scene"], r["seed"])]
+        W, H = shape_of(r)
+        c = cells[(r["scene"], r["seed"], (W, H))]
         bs = bubbles.get(r["file"])
         b = bubble_of(bs, r["pick"]) if bs is not None else None
         if r["string"] is None:
@@ -207,12 +216,13 @@ def tabulate(recs: list, bubbles: dict, cfg: dict, cands: dict) -> tuple:
         return round(hit / sum(sum(c[f"asked_{b}_{w}"]) for w in which), 4)
 
     rows = []
-    for (si, seed), c in sorted(cells.items()):
+    for (si, seed, shape), c in sorted(cells.items()):
         row = {
             "scene": si,
             "seed": seed,
+            "shape": list(shape),
             "new": si in new,
-            "clean": sum(c["anchor"]) == 0,
+            "clean": sum(c["anchor"]) == 0 if c["anchor"] else None,
             "anchor_bubbles": c["anchor_bubbles"][0] if c["anchor_bubbles"] else None,
             "none": sum(c["none"]),
             "pages": len(c["none"]),
@@ -273,7 +283,7 @@ def tabulate(recs: list, bubbles: dict, cfg: dict, cands: dict) -> tuple:
         return {
             "cells": len(of),
             "scenes": len({r["scene"] for r in of}),
-            "clean": sum(r["clean"] for r in of),
+            "clean": sum(bool(r["clean"]) for r in of),
             "no_box": round(
                 sum(r["none"] for r in of) / sum(r["pages"] for r in of), 4
             ),
@@ -326,7 +336,7 @@ def tabulate(recs: list, bubbles: dict, cfg: dict, cands: dict) -> tuple:
                 "scene": s,
                 "new": s in new,
                 "cells": len(by[s]),
-                "clean": sum(r["clean"] for r in by[s]),
+                "clean": sum(bool(r["clean"]) for r in by[s]),
                 "none": sum(r["none"] for r in by[s]),
                 "bubble_area": None
                 if m["bubble_area"] is None
@@ -386,11 +396,11 @@ def sheets(recs: list, bubbles: dict, srows: list, cfg: dict, out: Path) -> None
         if r["string"] == key:
             at[r["scene"]].append(r)
     out.mkdir(parents=True, exist_ok=True)
-    per = len(cfg_seeds(cfg))
+    per = len(cfg_seeds(cfg)) * len(g1.shapes_of(cfg))
     for a in range(0, len(ranked), 8):
         rows = []
         for s in ranked[a : a + 8]:
-            for r in sorted(at[s["scene"]], key=lambda r: r["seed"]):
+            for r in sorted(at[s["scene"]], key=lambda r: (shape_of(r), r["seed"])):
                 im = Image.open(r["file"]).convert("RGB")
                 d = ImageDraw.Draw(im)
                 for b in bubbles.get(r["file"]) or []:
@@ -401,7 +411,7 @@ def sheets(recs: list, bubbles: dict, srows: list, cfg: dict, out: Path) -> None
                     (
                         im,
                         [
-                            f"sc{r['scene']} s{r['seed']} bubble {s['bubble_area']}",
+                            f"sc{r['scene']} s{r['seed']} {g1.shape_tag(shape_of(r))}",
                             (r.get("read") or "-").replace("\n", "/")[:16],
                             f"{r['hit']} of {r['asked']}",
                         ],
@@ -412,8 +422,8 @@ def sheets(recs: list, bubbles: dict, srows: list, cfg: dict, out: Path) -> None
 
 def write_bank(cfg: dict, run: Path, cands: dict, pages: Path, smoke: bool) -> None:
     """``--cells``: ``bank.json`` in ``pages`` and, off a smoke, the bank's scenes in
-    ``glyph_scenes.ASSET_BANK``. The list goes seed by seed over the scenes, so strings
-    in a row land on different scenes."""
+    ``glyph_scenes.ASSET_BANK`` beside those it holds. The list is in :func:`spread`'s
+    order."""
     rule = cfg["bank"]
     rows = json.loads((run / "cells.json").read_text("utf-8"))["cells"]
     known = S.scenes() | cands
@@ -436,8 +446,20 @@ def write_bank(cfg: dict, run: Path, cands: dict, pages: Path, smoke: bool) -> N
         ),
         key=lambda r: (r["seed"], r["scene"]),
     )
+    assert ok, "no cell passes [bank]"
+    shaped = "shapes" in cfg
+
+    def cell(r: dict) -> list:
+        return [r["scene"], r["seed"], *(r.get("shape") or G.SHAPE)][: 4 if shaped else 2]
+
+    sq = square_cells(rule["square"], rule) if rule.get("square") else []
+    ok = spread([*sq, *ok])
     large = [r for r in ok if r["bubble_area"] >= rule["large_min"]]
-    assert ok and large, "no cell passes [bank]"
+    assert large, "no cell passes [bank]'s large_min"
+    by_shape = defaultdict(int)
+    for r in ok:
+        by_shape[g1.shape_tag(r.get("shape") or G.SHAPE)] += 1
+    print(f"cells a shape: {dict(by_shape)}", flush=True)
 
     def count(of: list) -> str:
         new = [r for r in of if r["new"]]
@@ -452,18 +474,26 @@ def write_bank(cfg: dict, run: Path, cands: dict, pages: Path, smoke: bool) -> N
             {
                 "source": run.name,
                 "rule": dict(rule),
-                "all": [[r["scene"], r["seed"]] for r in ok],
-                "large": [[r["scene"], r["seed"]] for r in large],
+                "all": [cell(r) for r in ok],
+                "large": [cell(r) for r in large],
             }
         ),
         "utf-8",
     )
     print(
-        f"all: {count(ok)}; large: {count(large)} → {pages / 'bank.json'}", flush=True
+        f"all: {count(ok)}; large: {count(large)}; square: {len(sq)} → "
+        f"{pages / 'bank.json'}",
+        flush=True,
     )
     if smoke:
         return
-    scenes = [cands[s] for s in sorted({r["scene"] for r in ok if r["new"]})]
+    held = {}  # the asset keeps an earlier bank's scenes: its cells are still drawn
+    if S.ASSET_BANK.exists():
+        held = {
+            x["i"]: x for x in json.loads(S.ASSET_BANK.read_text("utf-8"))["scenes"]
+        }
+    held |= {s: cands[s] for s in {r["scene"] for r in ok} if s in cands}
+    scenes = [held[s] for s in sorted(held)]
     S.ASSET_BANK.write_text(
         json.dumps(
             {"source": run.name, "scenes": scenes}, ensure_ascii=False, indent=1
@@ -471,6 +501,46 @@ def write_bank(cfg: dict, run: Path, cands: dict, pages: Path, smoke: bool) -> N
         "utf-8",
     )
     print(f"{len(scenes)} scenes → {S.ASSET_BANK}", flush=True)
+
+
+def square_cells(spec: dict, rule: dict) -> list:
+    """``[bank.square]``: ``n`` cell rows of an earlier 768² bank, a cell a scene. Of the
+    cells ``spec["file"]`` holds, a scene's cell with the most positions hit over its
+    strings (``a`` and ``b``, then the larger bubble), the scenes by that count."""
+    held = {tuple(c[:2]) for c in json.loads((T.REPO / spec["file"]).read_text("utf-8"))["all"]}
+    rows = json.loads((T.REPO / spec["cells"]).read_text("utf-8"))["cells"]
+    best: dict = {}
+    for r in rows:
+        if (r["scene"], r["seed"]) not in held:
+            continue
+        k = (r["a"] + r["b"], r["bubble_area"])
+        if r["scene"] not in best or k > best[r["scene"]][0]:
+            best[r["scene"]] = (k, r)
+    top = sorted(best.values(), key=lambda x: x[0], reverse=True)[: spec["n"]]
+    return sorted((r for _, r in top), key=lambda r: (r["seed"], r["scene"]))
+
+
+def spread(rows: list) -> list:
+    """Cell rows in the order a run draws them: the shapes in turn, each shape's cells
+    by seed and scene from a start of its own, so strings in a row land on different
+    shapes and scenes."""
+    by: dict = defaultdict(list)
+    for r in sorted(rows, key=lambda r: (r["seed"], r["scene"])):
+        by[shape_of(r)].append(r)
+    lists = []
+    for j, k in enumerate(sorted(by)):
+        xs = by[k]
+        cut = len(xs) * j // len(by)
+        lists.append(xs[cut:] + xs[:cut])
+    out = []
+    for i in range(max(len(x) for x in lists)):
+        out += [x[i] for x in lists if i < len(x)]
+    return out
+
+
+def shape_of(rec: dict) -> tuple:
+    """A record's page shape ``(W, H)``; 768² for a record without one."""
+    return tuple(rec.get("shape") or G.SHAPE)
 
 
 def cfg_seeds(cfg: dict) -> list:
@@ -541,7 +611,9 @@ def main() -> None:
     cfg = tomllib.loads(Path(a.config).read_text("utf-8"))
     name = ("smoke_" if a.smoke else "") + Path(a.config).stem
     out = ROOT / name
-    cands = candidates(cfg, LINE / "assets" / f"{Path(a.config).stem}.json")
+    src = cfg.get("scenes_from") or Path(a.config).stem
+    cands = candidates(cfg, LINE / "assets" / f"{src}.json")
+    cands = [c for c in cands if c["i"] not in set(cfg.get("skip") or [])]
     if a.bubbles:
         run_bubbles(cfg, last_run(name))
         return
@@ -591,9 +663,12 @@ def main() -> None:
     todo = [si for si in scenes if si not in done]
 
     kana = [k for _, k, _ in g1.glyphs(cfg | {"fold_small": False}, False)]
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1)
+    shapes = g1.shapes_of(cfg)
+    many = "shapes" in cfg
+    anchor = [(None, None, None)] if cfg.get("no_clause", True) else []
+    pol = gd.Policy(shapes, rows=cfg["rows"], grad_bs=1)
     pol.encode(
-        [sc[si][frame] for si in todo]
+        [sc[si][frame] for si in todo if anchor]
         + [G.framed(sc[si][frame], s) for s, _, _ in strings for si in todo]
     )
     rdr = gd.Reader("cuda")
@@ -602,80 +677,77 @@ def main() -> None:
     if cfg.get("start"):
         start = g1.saved_rows(cfg["start"], {k: at[s1.key(k)] for k in kana}, start)
     pol.raw.data.copy_(start)
-    W, H = G.SHAPE
     print(
-        f"{name}: {len(scenes)} scenes ({len(done)} on disk) × {len(seeds)} seeds × "
-        f"(the no-clause page + {[s for s, _, _ in strings]})",
+        f"{name}: {len(scenes)} scenes ({len(done)} on disk) × "
+        f"{[g1.shape_tag(s) for s in shapes]} × {len(seeds)} seeds × "
+        f"({'the no-clause page + ' if anchor else ''}{[s for s, _, _ in strings]})",
         flush=True,
     )
 
     t0 = time.time()
     for n, si in enumerate(todo):
         mine = []
-        for s, b, which in [(None, None, None), *strings]:
-            cap = sc[si][frame] if s is None else G.framed(sc[si][frame], s)
-            e = pol.embed(cap)
-            au = [] if s is None else s1.units(s)
-            for k in range(0, len(seeds), 4):
-                chunk = seeds[k : k + 4]
-                with torch.no_grad():
-                    x = pol.noise(chunk, G.SHAPE)
-                    for i in range(pol.steps):
-                        v = pol.forward(i, x, e)
-                        if i < pol.steps - 1:
-                            x = pol.euler(i, x, v)
-                    px = pol.decode(x)
-                bgrs, reads = rdr.read(px)
-                for j, seed in enumerate(chunk):
-                    f = (
-                        out
-                        / f"sc{si:04d}"
-                        / f"s{seed}_{which or 'N'}_{s or 'none'}.webp"
-                    )
-                    f.parent.mkdir(parents=True, exist_ok=True)
-                    Image.fromarray(bgrs[j][:, :, ::-1]).save(f, quality=90)
-                    boxes = [r for r in reads[j] if not r.get("whole")]
-                    rec = {
-                        "scene": si,
-                        "seed": seed,
-                        "string": s,
-                        "bin": b,
-                        "set": which,
-                        "asked": len(au),
-                        "hit": 0,
-                        "drawn": 0,
-                        "pick": None,
-                        "boxes": len(boxes),
-                        "letters": sum(letters(r, cfg["conf_min"]) for r in boxes),
-                        "texts": [
-                            [r["box"], r.get("sfx"), r.get("sfx_conf")] for r in boxes
-                        ],
-                        "file": str(f),
-                    }
-                    if s is not None:
-                        case, r = gd.pick(s, reads[j], cfg["conf_min"])
-                        rec["case"] = case
-                        rec["extra"] = rec["letters"]
-                        if r is not None:
-                            got = r["sfx"] or ""
-                            hit, _, _ = s1.score(au, got)
-                            x0, y0, x1, y1 = (int(v) for v in r["box"])
-                            w, h = x1 - x0, y1 - y0
-                            rec |= {
-                                "hit": sum(hit),
-                                "drawn": len(s1.read_units(got)[0]),
-                                "read": got,
-                                "pick": [x0, y0, x1, y1],
-                                "extra": rec["letters"] - letters(r, cfg["conf_min"]),
-                                "area": round(w * h / (W * H), 5),
-                                "way": "tall"
-                                if h > EDGE * w
-                                else "wide"
-                                if w > EDGE * h
-                                else "square",
-                            }
-                    mine.append(rec)
-            del pol.hid[cap]
+        asks = [*anchor, *strings]
+        caps = [sc[si][frame] if s is None else G.framed(sc[si][frame], s) for s, _, _ in asks]
+        es = torch.cat([pol.embed(c) for c in caps])  # a caption a batch row
+        for shape, seed in [(sh, sd) for sh in shapes for sd in seeds]:
+            W, H = shape
+            tag = f"{g1.shape_tag(shape)}_" if many else ""
+            with torch.no_grad():  # a cell's pages in one batch: one seed, every caption
+                x = pol.noise([seed] * len(caps), shape)
+                for i in range(pol.steps):
+                    v = pol.forward(i, x, es)
+                    if i < pol.steps - 1:
+                        x = pol.euler(i, x, v)
+                px = pol.decode(x)
+            bgrs, reads = rdr.read(px)
+            for j, (s, b, which) in enumerate(asks):
+                au = [] if s is None else s1.units(s)
+                f = out / f"sc{si:04d}" / f"{tag}s{seed}_{which or 'N'}_{s or 'none'}.webp"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(bgrs[j][:, :, ::-1]).save(f, quality=90)
+                boxes = [r for r in reads[j] if not r.get("whole")]
+                rec = {
+                    "scene": si,
+                    "seed": seed,
+                    **({"shape": list(shape)} if many else {}),
+                    "string": s,
+                    "bin": b,
+                    "set": which,
+                    "asked": len(au),
+                    "hit": 0,
+                    "drawn": 0,
+                    "pick": None,
+                    "boxes": len(boxes),
+                    "letters": sum(letters(r, cfg["conf_min"]) for r in boxes),
+                    "texts": [[r["box"], r.get("sfx"), r.get("sfx_conf")] for r in boxes],
+                    "file": str(f),
+                }
+                if s is not None:
+                    case, r = gd.pick(s, reads[j], cfg["conf_min"])
+                    rec["case"] = case
+                    rec["extra"] = rec["letters"]
+                    if r is not None:
+                        got = r["sfx"] or ""
+                        hit, _, _ = s1.score(au, got)
+                        x0, y0, x1, y1 = (int(v) for v in r["box"])
+                        w, h = x1 - x0, y1 - y0
+                        rec |= {
+                            "hit": sum(hit),
+                            "drawn": len(s1.read_units(got)[0]),
+                            "read": got,
+                            "pick": [x0, y0, x1, y1],
+                            "extra": rec["letters"] - letters(r, cfg["conf_min"]),
+                            "area": round(w * h / (W * H), 5),
+                            "way": "tall"
+                            if h > EDGE * w
+                            else "wide"
+                            if w > EDGE * h
+                            else "square",
+                        }
+                mine.append(rec)
+        for c in caps:
+            del pol.hid[c]
         with part.open("a", encoding="utf-8") as fh:
             fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in mine)
         recs += mine

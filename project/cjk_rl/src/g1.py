@@ -39,8 +39,9 @@ renders were drawn at the row as it stood before that step, so their count reads
 row.
 
 - ``near_score``: a render whose picked box reads a look-alike of the glyph
-  (:func:`near`: the same kana with another voiced mark, and へ / ヘ and their voiced
-  forms across the scripts) counts that much of an exact read. A step's ``score`` is
+  (:func:`near`: the same kana with another voiced mark, へ / ヘ and their voiced
+  forms across the scripts, and without ``fold_small`` a small kana and its full-size
+  glyph) counts that much of an exact read. A step's ``score`` is
   its exact reads plus ``near_score`` times its look-alikes; the loss does not change.
   A ``lone`` page is not read and counts no look-alike. The read's tables gain
   ``near`` (pages with no solo and a box that reads a look-alike) and ``score``.
@@ -97,6 +98,13 @@ in each frame in turn and each pass holds the frames in equal parts; the read ru
 every page in each frame (a record holds ``frame``, a table ``by_frame``, and the
 sheets are a folder a frame), and a log line counts its renders ``by_frame``. Scenes
 are ids of ``glyph_scenes.scenes`` (both screens' selections).
+
+``shapes`` is a list of page shapes ``[W, H]`` for training (absent: 768²). A group's
+shape is drawn by its glyph, its scene and the pass, as its frame is, so a row meets the
+shapes in turn and a scene is drawn at each. ``read_shapes`` (absent: 768²) are the
+shapes the read runs every page at: a record then holds ``shape``, a table ``by_shape``,
+and the sheets are a folder a shape. ``groups.jsonl`` holds a line a training group
+(glyph, scene, frame, shape, its renders' cases and exact reads).
 
 ``start_from = "<run>"`` takes the ``start`` arm from that run's ``records.json``
 instead of rendering it, when it holds every page this run reads (glyph, scene, seed,
@@ -166,13 +174,21 @@ def shape(ch: str) -> str:
     return "へ" if base == "ヘ" else base
 
 
+def form(ch: str) -> str:
+    """:func:`shape` at full size: a small kana as its full-size glyph."""
+    s = shape(ch)
+    return shape(SMALL.get(s, s))
+
+
 def near(key: str, fold: bool) -> list:
-    """The kana that are look-alikes of ``key``: the same :func:`shape`, and not a
-    read that counts as ``key`` (:func:`same`)."""
+    """The kana that are look-alikes of ``key``: the same :func:`form` (another voiced
+    mark, the other size, へ / ヘ), and not a read that counts as ``key``
+    (:func:`same`). Without ``fold`` a small kana and its full-size glyph are
+    look-alikes of each other; with it they are one glyph and neither is in the list."""
     ok = same(key, fold)
-    shapes = {shape(k) for k in ok}
+    forms = {form(k) for k in ok}
     kana = [chr(c) for c in (*range(0x3041, 0x3097), *range(0x30A1, 0x30FB))]
-    return [c for c in kana if shape(c) in shapes and c not in ok]
+    return [c for c in kana if form(c) in forms and c not in ok]
 
 
 def window_read(scores: list, best: float | None, back: dict, renders: int) -> tuple:
@@ -217,19 +233,34 @@ def glyphs(cfg: dict, smoke: bool) -> list:
     return out
 
 
+def shape_tag(shape) -> str:
+    return f"{shape[0]}x{shape[1]}"
+
+
+def shapes_of(cfg: dict, key: str = "shapes") -> list:
+    """``cfg[key]`` as ``[(W, H)]``; 768² when absent."""
+    out = [tuple(int(v) for v in s) for s in cfg.get(key) or [G.SHAPE]]
+    assert all(w % 16 == 0 and h % 16 == 0 for w, h in out), out
+    return out
+
+
 def frames_of(cfg: dict) -> list:
     f = cfg["frame"]
     return [f] if isinstance(f, str) else list(f)
+
+
+def config_file(stem: str) -> Path:
+    """A run's config: ``configs/`` holds the ones ``plan.md`` names, ``archive/configs/``
+    the rest."""
+    f = LINE / "configs" / f"{stem}.toml"
+    return f if f.exists() else LINE / "archive" / "configs" / f"{stem}.toml"
 
 
 def start_records(cfg: dict, gl: list, scenes: list, hayai: bool) -> list | None:
     """The ``start`` arm of run ``cfg["start_from"]`` as this run's records, or ``None``
     with the reason printed when a page is missing or the read's settings differ."""
     src = cfg["start_from"]
-    cfg_file = LINE / "configs" / f"{src}.toml"
-    if not cfg_file.exists():  # the glyph stage's configs are in archive/
-        cfg_file = LINE / "archive" / "configs" / f"{src}.toml"
-    old = tomllib.loads(cfg_file.read_text("utf-8"))
+    old = tomllib.loads(config_file(src).read_text("utf-8"))
     for k, default in (
         ("rows", None),
         ("conf_min", None),
@@ -244,27 +275,30 @@ def start_records(cfg: dict, gl: list, scenes: list, hayai: bool) -> list | None
             return None
     frames, many = frames_of(cfg), len(frames_of(cfg)) > 1
     old_frames = frames_of(old)
+    shapes = [shape_tag(s) for s in shapes_of(cfg, "read_shapes")]
+    old_shape = shape_tag(shapes_of(old, "read_shapes")[0])
     at = {}
     for r in json.loads((ROOT / src / "records.json").read_text("utf-8")):
         if r["arm"] == "start":
             f = r.get("frame", old_frames[0])
-            at[(r["key"], r["scene"], r["seed"], f)] = r
+            at[(r["key"], r["scene"], r["seed"], f, r.get("shape", old_shape))] = r
     out = []
-    for f in frames:
+    for s, f in [(s, f) for s in shapes for f in frames]:
         for si in scenes:
             for cls, key, alt in gl:
                 for seed in cfg["read_seeds"]:
-                    r = at.get((key, si, seed, f))
+                    r = at.get((key, si, seed, f, s))
                     if r is None or (hayai and "hy_solo" not in r):
                         print(
                             f"  start_from {src}: no page for {key} scene {si} seed "
-                            f"{seed} {f}, the start rows are read",
+                            f"{seed} {f} {s}, the start rows are read",
                             flush=True,
                         )
                         return None
-                    r = {k: v for k, v in r.items() if k != "frame"}
+                    r = {k: v for k, v in r.items() if k not in ("frame", "shape")}
                     r |= {"cls": cls, "null": int(_norm(alt) in r["boxes"])}
-                    out.append(r | ({"frame": f} if many else {}))
+                    r |= {"frame": f} if many else {}
+                    out.append(r | ({"shape": s} if len(shapes) > 1 else {}))
     print(f"  start rows: {len(out)} pages of {src}'s read", flush=True)
     return out
 
@@ -327,8 +361,8 @@ def train(
     once the rows are on disk; its seconds are left out of the run's clock."""
     import torch
 
-    W, H = G.SHAPE
     frames, accum = frames_of(cfg), cfg["accum"]
+    shapes = shapes_of(cfg)
     skip_lone = bool(cfg.get("skip_lone_read"))
     early = cfg.get("early")  # the step before the last's own page: "add" | "only"
     assert early in (None, "add", "only"), early
@@ -363,6 +397,7 @@ def train(
     cap_steps = cfg.get("max_steps")  # a row at the cap is passed over
     rng = random.Random(cfg["shuffle_seed"])
     log = open(out / "log.jsonl", "a")
+    glog = open(out / "groups.jsonl", "a")  # a line a group
     t_run, n_groups, phase = time.time(), 0, {}
     warm, at_warm = int(cfg.get("warm_groups") or 0), None
 
@@ -397,13 +432,17 @@ def train(
             if cap_steps and steps[key] >= cap_steps:
                 continue
             t = time.time()
-            fr = frames[(turn[key] + turn[si] + p) % len(frames)]
+            draw = turn[key] + turn[si] + p
+            fr = frames[draw % len(frames)]
+            shape = shapes[draw // len(frames) % len(shapes)]
+            W, H = shape
+            n0 = len(since[key])  # the group's renders start here
             e_graph = pol.embed(cap[(key, si, fr)], grad=True)
             e = e_graph.detach()
             if early:
-                x2, x3 = pol.inputs(pol.noise(seeds, G.SHAPE), e, 2)
+                x2, x3 = pol.inputs(pol.noise(seeds, shape), e, 2)
             else:
-                x3 = pol.head_steps(pol.noise(seeds, G.SHAPE), e)
+                x3 = pol.head_steps(pol.noise(seeds, shape), e)
             t = lap("head", t)
             for b in range(len(seeds)):
                 if early == "only":  # the last page is read and not backed
@@ -483,6 +522,23 @@ def train(
                 )
             del e_graph
             n_groups += 1
+            mine = since[key][n0:]
+            glog.write(
+                json.dumps(
+                    {
+                        "pass": p,
+                        "key": key,
+                        "scene": si,
+                        "frame": fr,
+                        "shape": shape_tag(shape),
+                        "cases": [x["case"] for x in mine],
+                        "exact": sum(x["exact"] for x in mine),
+                        "near": sum(x["near"] for x in mine),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
             if n_groups == warm:
                 at_warm = dict(phase)
             if len(since[key]) >= accum:
@@ -605,6 +661,7 @@ def train(
                 on_save(p + 1, table)
             t_run += time.time() - t_save
     log.close()
+    glog.close()
     trained = pol.raw.detach().clone()
     dump(out / "rows.pt", trained)
     info = {
@@ -669,9 +726,9 @@ def read(
     from common.readers import crop
     from PIL import Image
 
-    W, H = G.SHAPE
     seeds = list(cfg["read_seeds"])
     frames = frames_of(cfg)
+    shapes = shapes_of(cfg, "read_shapes")
     recs = []
     t0 = time.time()
     parts: dict = {}  # part -> its seconds, a group
@@ -687,18 +744,21 @@ def read(
 
     for arm, table in arms.items():
         pol.raw.data.copy_(table)
-        for frame, si in [(f, si) for f in frames for si in scenes]:
+        for shape, frame, si in [
+            (s, f, si) for s in shapes for f in frames for si in scenes
+        ]:
+            W, H = shape
             for n, (cls, key, alt) in enumerate(gl):
                 if n and n % 32 == 0:
                     print(
-                        f"  read {arm} scene {si} glyph {n} / {len(gl)} "
+                        f"  read {arm} {shape_tag(shape)} scene {si} glyph {n} / {len(gl)} "
                         f"({(time.time() - t0) / 60:.1f} min)",
                         flush=True,
                     )
                 caption = G.framed(sc[si][frame], key)
                 ok = same(key, bool(cfg.get("fold_small")))
                 t = t_group = time.time()
-                _, px = pol.rollout(pol.noise(seeds, G.SHAPE), pol.embed(caption))
+                _, px = pol.rollout(pol.noise(seeds, shape), pol.embed(caption))
                 t = lap("render", t)
                 bgrs, reads = rdr.read(px)
                 t = lap("read", t)
@@ -720,7 +780,9 @@ def read(
                     t = lap("hayai", t)
                 p01 = (px.clamp(-1, 1) + 1) / 2
                 picks = [gd.pick(ok[0], rs, cfg["conf_min"]) for rs in reads]
-                tag = f"_{frame}" if len(frames) > 1 else ""
+                tag = (f"_{frame}" if len(frames) > 1 else "") + (
+                    f"_{shape_tag(shape)}" if len(shapes) > 1 else ""
+                )
                 files = [
                     out
                     / "read"
@@ -752,6 +814,7 @@ def read(
                     recs.append(
                         {"arm": arm, "cls": cls, "key": key, "scene": si, "seed": seed}
                         | ({"frame": frame} if len(frames) > 1 else {})
+                        | ({"shape": shape_tag(shape)} if len(shapes) > 1 else {})
                         | {"case": case, "ce": ce, "file": str(f)}
                         | terms(ok, reads[b])
                         | {"null": G.page_terms(alt, reads[b])["solo"]}
@@ -939,8 +1002,15 @@ def main() -> None:
     out = ROOT / name
     out.mkdir(parents=True, exist_ok=True)
     (out / "log.jsonl").unlink(missing_ok=True)
+    (out / "groups.jsonl").unlink(missing_ok=True)
 
-    pol = gd.Policy([G.SHAPE], rows=cfg["rows"], grad_bs=1, head=cfg.get("pixel_head"))
+    rd_shapes = [shape_tag(s) for s in shapes_of(cfg, "read_shapes")]
+    pol = gd.Policy(
+        list(dict.fromkeys(shapes_of(cfg) + shapes_of(cfg, "read_shapes"))),
+        rows=cfg["rows"],
+        grad_bs=1,
+        head=cfg.get("pixel_head"),
+    )
     frames = frames_of(cfg)
     pol.encode(
         [G.framed(sc[i][f], k) for _, k, _ in gl for i in tr + rd_sc for f in frames]
@@ -955,7 +1025,8 @@ def main() -> None:
     hy = gd.Hayai("cuda") if cfg.get("hayai_weight") else None
     print(
         f"{name}: {len(gl)} glyphs × {len(tr)} training scenes × {cfg['passes']} "
-        f"passes, frames {frames}; read on {rd_sc}; row_scale {pol.row_scale:.2f}",
+        f"passes, frames {frames}, shapes {[shape_tag(s) for s in shapes_of(cfg)]}; "
+        f"read on {rd_sc} at {rd_shapes}; row_scale {pol.row_scale:.2f}",
         flush=True,
     )
     per_pass = len(tr) * 4 // cfg["accum"]  # steps a row a pass
@@ -1004,6 +1075,13 @@ def main() -> None:
             }
             for f, t in tables[arm]["by_frame"].items():
                 print(f"    {f}: total {t['total']}", flush=True)
+        if len(rd_shapes) > 1:
+            tables[arm]["by_shape"] = {
+                s: tabulate([r for r in pair if r["shape"] == s], ["start", arm], soft)
+                for s in rd_shapes
+            }
+            for s, t in tables[arm]["by_shape"].items():
+                print(f"    {s}: total {t['total']}", flush=True)
 
     def on_save(p: int, rows) -> None:
         taken = min(p * per_pass, cfg.get("max_steps") or p * per_pass)
@@ -1059,12 +1137,20 @@ def main() -> None:
     run_dir = make_run_dir("cjk_rl", label=f"g1-{name}", root=LINE / "results")
     pairs = [arms] + [[ref, last] for ref in cfg.get("read_refs", {})]
     for x, y in pairs:
-        for f in frames:
-            tag = ("" if x == "start" else f"_{x}") + (
-                f"_{f}" if len(frames) > 1 else ""
+        for f, s in [(f, s) for f in frames for s in rd_shapes]:
+            tag = (
+                ("" if x == "start" else f"_{x}")
+                + (f"_{f}" if len(frames) > 1 else "")
+                + (f"_{s}" if len(rd_shapes) > 1 else "")
             )
             sheets(
-                [r for r in recs if r["arm"] in (x, y) and r.get("frame", f) == f],
+                [
+                    r
+                    for r in recs
+                    if r["arm"] in (x, y)
+                    and r.get("frame", f) == f
+                    and r.get("shape", s) == s
+                ],
                 [x, y],
                 rd_sc,
                 run_dir / f"sheets{tag}",
