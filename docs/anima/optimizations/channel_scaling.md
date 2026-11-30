@@ -86,7 +86,7 @@ python scripts/calibration/analyze_lora_input_channels.py --per_artist \
     --dump_channel_stats networks/calibration/channel_stats.safetensors
 ```
 
-The script registers `forward_pre_hook` on every `nn.Linear` in the DiT, accumulates per-input-channel `sum|x|` and token count over a small batch of cached samples at 5 flow-matching sigmas, then writes one `mean|x|` vector per LoRA-target Linear. 16 samples × 5 sigmas saturates the calibration in practice; `--per_artist` (71 samples on the current dataset) broadens coverage without changing per-group dominance numbers meaningfully. The σ grid and image content barely matter: calibration is σ-grid-insensitive and content-agnostic (`docs/anima/findings/channel_stats_content_independence.md`) — the dominance structure is weight/architecture-driven.
+The script registers `forward_pre_hook` on every `nn.Linear` in the DiT, accumulates per-input-channel `sum|x|` and token count over a small batch of cached samples at 5 flow-matching sigmas, then writes one `mean|x|` vector per LoRA-target Linear. 16 samples × 5 sigmas saturates the calibration in practice; `--per_artist` (71 samples on the current dataset) broadens coverage without changing per-group dominance numbers meaningfully. The σ grid and image content barely matter: calibration is σ-grid-insensitive and content-agnostic (private measurement) — the dominance structure is weight/architecture-driven.
 
 Only regenerate when:
 

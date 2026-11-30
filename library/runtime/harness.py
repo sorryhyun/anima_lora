@@ -350,9 +350,10 @@ def _apply_partitioner_tuning(
 
     These change what the default partition will recompute at all:
     ``recompute_views`` stops saving view ops, ``aggressive_recomputation``
-    drops the recompute ban list when the min-cut is cheap
-    (docs/anima/findings/custom_autograd_removal_partitioner_oom.md). Skipped
-    under gradient checkpointing, as for the budget.
+    drops the recompute ban list when the min-cut is cheap (in a private
+    experiment the default partition moved by ~0.8 GB of saved activations when a
+    custom autograd.Function was removed). Skipped under gradient
+    checkpointing, as for the budget.
     """
     if not (recompute_views or aggressive_recomputation):
         return

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Renders and pair sheets for a LoRA A/B (first run on the pixel-LPIPS arms).
 
-Each arm's LoRA renders the ``docs/anima/findings/lora_recipe.md`` prompts p0 – p3 (the
+Each arm's LoRA renders the LoRA-recipe prompts p0 – p3 of ``BODIES`` (the
 artist tag filled in) at ``--seeds``, at the ``make test`` recipe: 28 steps Euler, CFG 4,
 shift 3, 1024², blocks compiled. Per treatment arm and (prompt, seed) one sheet of two
 columns, control and treatment: ``labelled/<arm>/`` with the arm names, and, with

@@ -65,9 +65,8 @@ became the default re-encodes on the next `cache` run unless that run passes
   alpha = rank), `--optimizer muon`, `--lr 5e-5`, `--down_init kaiming`,
   no channel scaling, `--ema_window 0.1` (an EMA over 10 % of the updates, t2i and i2i;
   the saved file is the EMA, the raw weights land in `<name>/<name>_raw`, `--ema_extra` adds
-  more spans, `--ema_card` keeps them on the card). Why
-  these defaults: `docs/moss/findings/t2i_lora_recipe.md`. Removed options and the lr / alpha history:
-  `project/finished/moss_lora/done/channel_scaling.md`.
+  more spans, `--ema_card` keeps them on the card). These
+  defaults, and the removal of the older options, were set in our private experiments.
 - **Time**: 30 images × 20 epochs (600 steps) took about 18–21 min on a 5070 Ti at the
   bf16 plan's then 1.9 s/step (1.66 now; the int8 plan runs 1.05). The
   LoRA moves line work and palette toward the set; character identity holds, including
@@ -96,7 +95,7 @@ became the default re-encodes on the next `cache` run unless that run passes
 - **`--down_init`**: `kaiming` (default), `weight_svd` or `weight_svd_nodc`. `weight_svd`
   starts `down` on the base weight's top-r right singular vectors, a basis that under Muon
   feeds 4–6× more input DC into the adapter; `weight_svd_nodc` projects the calibrated
-  input DC direction out of that basis (`docs/moss/findings/t2i_lora_recipe.md` §3).
+  input DC direction out of that basis (private experiment).
   `--svd_slice k` (needs `--down_init weight_svd`) seeds from singular vectors
   `[k·r, (k+1)·r)` and `--svd_slice_count N` interleaves `{k, k+N, …}`, as in Anima's
   `svd_slice` (`docs/anima/methods/svd-down-lora.md`), so LoRAs on different slices start in
@@ -112,8 +111,8 @@ became the default re-encodes on the next `cache` run unless that run passes
   (`--mod_alpha`, default `alpha · √(mod_rank / rank)`, Anima's adaln √r law). The block
   adapters' init and the training noise stay those of the same run without it. Stamped as
   `rank_pattern` in the file. In t2i the loss matched the run without it. On i2i (uncensor)
-  it kept the area outside the edit visibly better, text most of all, with the edit a tie:
-  `docs/moss/findings/mod_rank_i2i.md`. ComfyUI's LoRA loader patches it like the block
+  it kept the area outside the edit visibly better, text most of all, with the edit a tie
+  (private experiment). ComfyUI's LoRA loader patches it like the block
   adapters (`lora_unet_shared_block_modulation`).
 - **Checkpoints**: `--save_every_epochs N` also saves `<name>/<name>_eN.safetensors`
   beside the final file (the last epoch is the final file). A `.json` run report
@@ -206,7 +205,7 @@ none are copied. To train on them, cache with `--caption_variants` and set `capt
 **Prompt tail** (`prompt_tail`, default `sure`): the cache and generate append
 `\n</think>\n\nSure,` after the chat template, closing the empty think block and starting
 an answer. On caststation a LoRA trained and rendered with it beat its control by eye, and
-kept most of the gain rendered without it (`findings/chat_template.md`). The TE cache and
+kept most of the gain rendered without it. The TE cache and
 the LoRA stamp it; generate's `auto` follows the LoRA (unstamped: `off`) and renders `sure`
 without one. The i2i configs pin `off`. ComfyUI does not add it.
 
@@ -257,7 +256,7 @@ workflow: `docs/moss/methods/i2i.md`.
 
 Advanced, not recommended: `--repa_weight` / `--repa_layer` / `--repa_pe_root` (relational
 REPA, parked, `_archive/moss_lora/repa.md`); `--ref_timestep` / `--ref_isolate` /
-`--caption_variant_rate` (set by the i2i recipes, `docs/moss/methods/i2i.md`; probes in `project/finished/moss_lora/done/i2i.md`).
+`--caption_variant_rate` (set by the i2i recipes, `docs/moss/methods/i2i.md`; probed in private experiments).
 
 ## More
 
@@ -268,10 +267,6 @@ REPA, parked, `_archive/moss_lora/repa.md`); `--ref_timestep` / `--ref_isolate` 
 - Self-distilled LoRA (experimental, `configs/moss/selfdistill.toml`, the GUI's Recipe
   dropdown): `docs/moss/experimental/self_distill.md`.
 - Speed: `docs/moss/optimization/`.
-- Measurements and verdicts: `docs/moss/findings/README.md`; closed numerics / kernel
-  checks already applied: `docs/moss/reports/README.md`. Unbuilt or closed designs:
-  `docs/moss/proposal/`.
-- Run logs: `project/finished/moss_lora/README.md`; settled logs in
-  `project/finished/moss_lora/done/`; parked lines (caption dropout, REPA) in
-  `_archive/moss_lora/`. LoRA / sampler A/B grids: `bench/moss_ab/`; colorize and tone evals:
+- Unbuilt or closed designs: `docs/moss/proposal/`.
+- LoRA / sampler A/B grids: `bench/moss_ab/`; colorize and tone evals:
   `bench/moss_i2i_eval/`.

@@ -1,5 +1,5 @@
 # Rank 32 / alpha 128 / lr 5e-5: rank 16 and alpha 512 / lr 1.25e-5 tied blind at matched
-# ||dW||, with REPA and without (s34-s36, s41-s42; docs/anima/findings/lora_recipe.md).
+# ||dW||, with REPA and without (s34-s36, s41-s42, private experiments).
 network_alpha = 128
 network_dim = 32
 

@@ -2,7 +2,7 @@ network_alpha = 128
 network_dim = 32
 down_init = "weight_svd"
 
-# Ingredient recipe = configs/methods/lora.toml (docs/anima/findings/lora_recipe.md), the
+# Ingredient recipe = configs/methods/lora.toml, the
 # one the merged14 shard soups trained on. train_adaln (rank 16) comes from base.toml.
 learning_rate = 5e-5
 lr_scheduler = "constant_with_warmup"
@@ -20,7 +20,7 @@ cache_llm_adapter_outputs = true
 caption_dropout_rate = 0.1
 path_pattern = "*"
 
-use_repa     = false  # off since 2026-11-06, docs/anima/findings/lora_recipe.md
+use_repa     = false  # off since 2026-11-06: tied or lost in private blind A/Bs
 repa_mode    = "relational"
 repa_weight  = 0.05
 repa_layer   = 8

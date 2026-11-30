@@ -223,8 +223,8 @@ replay.
 The removal changed the AOT partitioner's saved-activation set and OOMed the
 16 GB no-grad-ckpt run; the replacement is `activation_memory_budget` (base.toml,
 set in `train.py` before `compile_blocks`, auto-skipped under
-`gradient_checkpointing`). Root cause and measurements:
-[`../findings/custom_autograd_removal_partitioner_oom.md`](../findings/custom_autograd_removal_partitioner_oom.md).
+`gradient_checkpointing`). In the private root-cause run the default partition kept
+~0.8 GB more saved activations than with the custom Function.
 
 ---
 

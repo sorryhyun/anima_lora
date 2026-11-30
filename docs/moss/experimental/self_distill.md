@@ -3,16 +3,14 @@
 Status: experimental. Default since 2026-11-15: it replaces balanced hybrid95 (2026-11-14), which
 replaced add90 ema97 (2026-11-09). Tested on caststation only (30 images, 480 steps); the
 2,832-step sincos run below is the previous default's. Config: `configs/moss/selfdistill.toml`.
-Earlier arms and their verdict: [`reports/self_distill_arms.md`](../reports/self_distill_arms.md);
-why the EMA teacher was dropped: [`proposal/self_distill_lora.md`](../proposal/self_distill_lora.md);
-the gate and the add form:
-[`reports/caststation_casbox.md`](../reports/caststation_casbox.md#follow-up-2026-11-15-a-gated-teacher-lr-2e-4-a-band-limited-teacher).
+The earlier arms, the gate and the add form were compared in our private experiments; why the EMA
+teacher was dropped: [`proposal/self_distill_lora.md`](../proposal/self_distill_lora.md).
 
 A t2i LoRA trained with the plain flow loss on every step, plus a second term on steps at the
 highest noise that pulls the prediction toward a teacher's velocity. The teacher is Base, given
 the training image through Qwen3.5-9B's vision tower ahead of the caption. With the image in context, MOSS reproduces
 the composition, outfits and layout of the target zero-shot
-([vision_tower_reference.md](../findings/vision_tower_reference.md)). At σ ≥ 0.95 `x_t` holds
+(private experiment). At σ ≥ 0.95 `x_t` holds
 almost nothing of the image, so the flow target there asks the LoRA to memorise the training
 composition. The teacher's velocity is how the model itself would draw that image. The term is
 on only for samples where the teacher is closer to the flow target than the LoRA is, so it never
@@ -82,7 +80,7 @@ gloss and saturation, some added detail and depth, outfits drifting from the cha
 Flow only was preferred there; ungated balanced hybrid95 softened the renders most
 (high-frequency energy ×0.6 on 22 of 24 paired renders). What the teacher takes sits in the band
 that sets the large shapes, 0–⅛ Nyquist of the latent grid
-([`reports/caststation_casbox.md`](../reports/caststation_casbox.md)). Before using the recipe on
+(private experiment). Before using the recipe on
 a set, run `bench/moss_self_distill/teacher_probe.py` with `--lora <flow-only LoRA>`. If
 `lora:cap → base:img` has a negative eff at σ 0.95, the saved flow-only LoRA is already past the
 teacher.

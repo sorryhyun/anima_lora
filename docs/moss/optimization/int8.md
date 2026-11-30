@@ -4,7 +4,7 @@ The 252 block linears (`layers.N.proj.{q,k,v,o,ffn_up_gate,ffn_down}`) of the fr
 as ConvRot int8 GEMMs instead of bf16. Attention, norms, modulation, the residual stream
 and the LoRA's own GEMMs stay in float. Each block's `q`, `k` and `v` run as one GEMM with their
 rows concatenated, `block.qkv`, which saves about 24 ms of a training step
-(report (`project/finished/int8_train/reports/qkv_fuse.md`, private)).
+(private experiment).
 
 It is the default for training (`--int8 stream`) and for generation (`int8 on`). Generation on
 it takes 6.3 GiB against 10.7 GiB at 1024². In training, `--int8 full` gains speed and saves no
@@ -149,7 +149,7 @@ seven blocks, median over images [p90], σ = 0.5:
 
 GPTQ fixes the late blocks, where bf16 is accurate and int8's excess is the weight term.
 Blocks 0–27 stay at bf16's level with either: bf16's own gradient is already far from fp32
-there ([bf16_residual_stream.md](../reports/bf16_residual_stream.md)).
+there (private experiment).
 
 Generation: all arms render cleanly. On the i2i page, mean |Δ| from bf16 is 0.73/255
 (GPTQ) and 0.68/255 (with an fp32 stream). One t2i seed is chaotic (12.4–13.9/255 against
@@ -188,8 +188,7 @@ LoRA gradient on the fp32 stream, as in the table above, σ = 0.5, 30 images:
 | bf16 | 1.01 [1.48] | 1.05 [1.57] | 1.07 [1.79] | 0.98 [1.69] | 1.12 [1.38] | 0.92 [1.04] |
 | fp32 | 1.03 [1.37] | 1.04 [1.40] | 1.02 [1.28] | 0.97 [1.23] | 1.07 [1.38] | 0.89 [0.97] |
 
-i2i was not scored. Numbers:
-`moss_act_scale.md` (`project/finished/int8_train/reports/moss_act_scale.md`, private).
+i2i was not scored. Measured in our private experiments.
 
 **Fixed kernel.** [comfy-kitchen#289](https://github.com/Comfy-Org/comfy-kitchen/issues/289)
 reports this upstream. [`sorryhyun/comfy-kitchen`](https://github.com/sorryhyun/comfy-kitchen/tree/int8-activation-fp32-division)
@@ -227,18 +226,5 @@ the outliers are not an int8 effect and are not reproducible run to run.
 
 ## Records
 
-- `moss_step_split_int8.md` (`project/finished/int8_train/reports/moss_step_split_int8.md`, private):
-  phase and kernel split of the step, `BatchedMuon`, FA2 in the budget's knapsack.
-- `moss_act_scale.md` (`project/finished/int8_train/reports/moss_act_scale.md`, private): activation
-  clipping, the kernel's input dtype. `moss_fold_vo.md` (`project/finished/int8_train/reports/moss_fold_vo.md`, private):
-  SmoothQuant fold from `o` into `v`, no gain.
-- `moss_gptq.md` (`project/finished/int8_train/reports/moss_gptq.md`, private): GPTQ base, held-out
-  error, outliers, trainer smoke test, generation, with job ids.
-- `moss_wqt_stream.md` (`project/finished/int8_train/reports/moss_wqt_stream.md`, private): `wq_t`
-  streaming, `full` against `stream`, `--ema_card`, swap and budget sweeps, same-seed gradient norms.
-- `moss_grad_error.md` (`project/finished/int8_train/reports/moss_grad_error.md`, private): RTN
-  gradient gate, bf16 precision arms.
-- `moss_scoping.md` (`project/finished/int8_train/reports/moss_scoping.md`, private): GEMM bench, step
-  split, swap and budget plans, RTN against bf16 step time.
-- `project/finished/int8_train/README.md` (private): design of the
-  int8 linears, shared with Anima.
+The step splits, activation-scale and GPTQ checks, `wq_t` streaming sweeps and gradient-error
+gates behind this page were run as private experiments and are not published.

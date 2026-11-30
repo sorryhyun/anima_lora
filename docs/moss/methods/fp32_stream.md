@@ -7,8 +7,7 @@ they were. On the int8 base it is what brings prediction error below bf16.
 **Status:** on by default in training (`TrainRequest.stream`) and generation
 (`GenerateRequest.stream`, with `int8 on`). `configs/moss/lora_bf16.toml` and the i2i train
 configs run bf16.
-It reads better on text rendering and finger placement. Measurements and renders:
-[`reports/bf16_residual_stream.md`](../reports/bf16_residual_stream.md).
+It reads better on text rendering and finger placement (private experiment).
 
 ## Why
 
@@ -70,9 +69,8 @@ resident.
   shows no extra effect.
 - **Renders, in detail.** On Base accessories, eyes and small marks change and the composition
   holds; on SFT the composition can change. Read as whole images, neither stream wins across the
-  24 cells of the findings. Read on text and fingers, fp32 wins (no blind count yet).
+  24 cells of our private A/B. Read on text and fingers, fp32 wins (no blind count yet).
 - **Loss, slightly.** 0.0002–0.0004 lower from step 1 on, before any update, so this is the
   forward's own error and not better learning.
 
-The hands and `swap_text` leads, with their caveats, are in the
-[finding](../reports/bf16_residual_stream.md).
+The hands and `swap_text` leads come from our private experiments and carry caveats.

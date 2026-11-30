@@ -38,13 +38,13 @@ Massive activations (MAs) are selected per sample, layer and stream: the top-k c
 - **Constant offset.** 1356 is ~1900× the median channel at block 0. Together these
   channels hold ~99 % of the image tokens' mean, the same on every seed and prompt
   (`docs/inference/dave.md`). On blocks 0–18 the DC term is 0.98–0.99 of their energy
-  (`findings/chat_template.md`).
+  (private experiment).
 - **Effect on LoRAs.** At the FFN input, ch 42 is 11–26× the median channel on blocks
   11–41, with a peak-to-mean of 2.7, so a LoRA sees it as a bias line
-  (`project/finished/moss_lora/done/channel_scaling.md`). The `weight_svd` basis leans on it
-  (`findings/t2i_lora_recipe.md` §3).
+  (private experiment). The `weight_svd` basis leans on it
+  (34 % of the FFN input's energy on ch 42; private experiment).
 - **int8.** After the 256-column Hadamard, ch 42 is ~1.6× its group, so it does not
-  hurt the int8 base (`project/finished/int8_train/reports/moss_scoping.md`).
+  hurt the int8 base (private experiment).
 
 ## How the two fit
 
@@ -67,17 +67,17 @@ prompt-dependent part, and the second part is what the paper's results depend on
    training and only forward hooks, like `bench/moss_sinks/`. If it works, MOSS gets a
    training-free foreground mask: a candidate region for i2i preservation, or for
    weighting the loss.
-2. **What a LoRA's ch 42 column reads.** `project/finished/moss_lora/done/channel_scaling.md` treats ch 42 as a bias
+2. **What a LoRA's ch 42 column reads.** Our private channel-scaling probe treats ch 42 as a bias
    line because of its DC. If its variation is a foreground map, a LoRA weight on that
    column also reads a subject mask, not only a constant. Splitting the column's
    contribution into a DC part (`ΔW x̄`, already measured) and a part that varies per
    token would show which one the LoRA uses. `svd_drop_loud 1` (ch 42 dropped from the
-   init) gave worse hands (`findings/t2i_lora_recipe.md`); this would be one reading of
+   init) gave worse hands in a private run; this would be one reading of
    that.
 3. **Transport as an i2i baseline.** MOSS is single-stream, so the paper's "encoder
    stream" maps to the text rows of the same sequence. Image-conditioned transport would
    be a training-free reference point next to the MOSS i2i LoRAs (`docs/moss/methods/i2i.md`)
-   and the vision-tower reference (`findings/vision_tower_reference.md`).
+   and the vision-tower reference (private experiment).
 4. **DAVE already agrees.** DAVE leaves these 18 channels out of its mean edit
    (`docs/inference/dave.md`), and the paper's disruption result says touching them breaks
    generation. Nothing to change there.
@@ -160,7 +160,7 @@ smallest of all channels, median 2.28), against −0.17 … −0.30 at t 100–9
   `1112_0047` leave it at −0.014 and −0.006. Ch 42 is rank 1–3 of the `scale_a` delta in
   all of them but the uncensor rerun (rank 7).
 - The adapter's large part is elsewhere: the FFN-shift delta (74–75 % of `‖Δmod‖²`,
-  `findings/mod_rank_i2i.md`) has 1–3 % of its energy on the 18 channels, and changes the
+  private experiment) has 1–3 % of its energy on the 18 channels, and changes the
   shift on ch 1356 and 42 by ≤ 1.1 %.
 
 **The block adapters lean on them mildly on the read side, more on the write side.**
@@ -182,5 +182,5 @@ smallest of all channels, median 2.28), against −0.17 … −0.30 at t 100–9
 
 Hypothesis (untested): on a clean reference, ch 42's per-token map is hidden from
 attention by Base's `scale_a`, and the modulation adapter's gain on the copied tokens
-(`findings/mod_rank_i2i.md`) comes partly from letting it through. Not measured: what
+(private experiment) comes partly from letting it through. Not measured: what
 ch 42 holds on reference rows, and a render with that one entry of `Δmod` zeroed.

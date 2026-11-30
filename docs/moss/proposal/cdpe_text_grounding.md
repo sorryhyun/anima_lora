@@ -1,7 +1,7 @@
 # MOSS: grounding prompt tokens in RoPE space (CDPE, after SpaG-DiT)
 
 Status: proposal, 2026-11-16. A training-only form on position clauses (and boxed text lines) is built and shipped
-(`clause_hw`, [runs](../reports/clause_hw.md)); P0 – P2 and the extension are not built. Source: SpaG-DiT
+(`clause_hw`, tested in our private runs); P0 – P2 and the extension are not built. Source: SpaG-DiT
 ("Enhancing Spatial Grounding for Diffusion Transformers", Westlake / Alibaba Yuvion, NeurIPS 2026),
 camera-ready paper and supplementary material, read 2026-11-19. Code is announced at
 `github.com/Alibaba-VELLDEPTH/SPaG-DiT` and not yet released. The design below was first drawn
@@ -119,7 +119,7 @@ inference mismatch. This applies to every prompt that carries image positions:
 - **Token extent.** The text value only, or also the item's `caption` / `label` tokens. The
   paper moves only the quoted tokens (the string, the class name) and leaves the position words
   at `(0, 0)`. `clause_hw` follows it since 2026-11-20: a clause's tags move and its `On the left`
-  header stays (`clause_header` off; the user's decision, [runs](../reports/clause_hw.md)).
+  header stays (`clause_header` off; the user's decision after a private A/B).
 - **Spatial extent.** Each token gets the box centre, or tokens spread along the line's
   width. OCR boxes give one centre per box; VLM-GG gives each token its own centroid.
 - **Prior source for captions without positions.** VLM-GG-style attention centroids would give
@@ -137,7 +137,7 @@ inference mismatch. This applies to every prompt that carries image positions:
   4. **jitter**: the same offsets permuted across items;
   5. **equal-norm random** offsets.
 - The jitter and random arms are required. Position probes on MOSS sit on a floor of
-  about 1e-4…1e-3 (`docs/moss/findings/text_stream_page_state.md`).
+  about 1e-4…1e-3 (private experiment).
 - Read:
   - OCR v6 hit rate inside the named box, and how far each item's centroid is from its box;
   - the grounded tokens' attention mass on their box, in a few blocks;
@@ -206,7 +206,7 @@ Read: the clause A/B's sheets, plus prompts that name a held item or a prop (the
 
 ## Runs
 
-Run records moved to [`../reports/clause_hw.md`](../reports/clause_hw.md): the first caststation runs
+The run records stay with our private experiments: the first caststation runs
 (2026-11-16, clauses alone and with text boxes), the ama controls (2026-11-17: inference offsets,
 the mirrored-cell arm, the user's read that set `clause_hw = 1.0`), and the placement and header A/Bs
 (2026-11-20: mask centroids against cells, header moving against staying).

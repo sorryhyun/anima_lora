@@ -4,8 +4,7 @@
 > (P4t: no tail treatment recovers it) and was judged unacceptable, so
 > production wiring stops here. The runner remains functional as documented
 > below, off by default. Digest: `_archive/bench/foveated/report.md`; retired
-> ship plan: `_archive/proposals/foveated_denoise.md`; reusable findings:
-> `docs/anima/findings/foveated_denoise.md`.
+> ship plan: `_archive/proposals/foveated_denoise.md`.
 
 Training-free inference acceleration, image-identity preserving: same image
 where it matters, periphery rendered as an intentional soft blur. ×1.37 e2e at

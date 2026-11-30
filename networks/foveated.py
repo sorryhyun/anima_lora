@@ -1,8 +1,7 @@
 """Deferred-foveated merge — training-free inference acceleration.
 
-Archived line (the periphery soft blur is unrecoverable;
-``docs/anima/findings/foveated_denoise.md``, user doc
-``docs/anima/inference/foveated.md``). The runner stays functional and off by
+Archived line (the periphery soft blur proved unrecoverable in private
+experiments; user doc ``docs/anima/inference/foveated.md``). The runner stays functional and off by
 default (``--fovea_sigma_c 0``):
 
   * Above σ_c: plain full-grid sampling. Deferral is load-bearing: low bands

@@ -29,7 +29,7 @@ T-LoRA paper (§3.1, arXiv 2507.05964) and its code apply the mask at inference 
 does that on the P-GRAFT hooks (standard loop, not int8). On sweetonedollar, masked
 training + masked inference tied unmasked training + full-rank inference 11–13 in a
 blind A/B (s31); masked training + full-rank inference, what `lora.toml` shipped until
-2026-11-05, was not tested against either (`docs/anima/findings/lora_recipe.md` § T-LoRA mask).
+2026-11-05, was not tested against either (private experiments).
 
 ## Compatibility
 

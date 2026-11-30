@@ -2,7 +2,7 @@
 
 Attention sinks / registers on MOSS-Image: does a small set of keys take most of the
 attention, and where is it? Tier 1 §1 of `_archive/proposals/moss_anima_negatives_revisit.md`.
-Summary and hypotheses: `docs/moss/findings/chat_template.md`. This file is
+The summary and hypotheses are kept with our private experiments. This file is
 the run log.
 
 ```bash
@@ -41,7 +41,7 @@ at 512² the 10 template tokens are ~1 % of the keys, so the top-1 % share passe
 
 **base** (`results/20261018-1601-base`, job `20261018-155337-1cf9d5`; steps 0 3 7 11 15 19
 23 29). **Gate passes on attention (35 / 42 blocks), fails on norm (0 / 42).** The sink is
-the 10 chat-template tokens. Raw per-key masses behind the ratios in the findings doc:
+the 10 chat-template tokens. Raw per-key masses behind the summary's ratios:
 `<|im_start|>` 0.06–0.07, each prefix token 0.044–0.048, each suffix token 0.016–0.017, an
 image token 0.0002, a caption token 0.0005–0.0006. The head-mean top-8 keys are template
 tokens on nearly every block (`tok0` and both prefix tokens in all 42); image position 0
@@ -76,7 +76,7 @@ on), so they are a lower bound on how well the write direction is kept.
 1. **Does the prompt move it**: caption length and format (short tag bag, long layout JSON)
    against the template mass and the per-block head counts.
 2. **Only then** anything that edits the template (a shortened or altered template, Null-TTA
-   on the template span); see the findings doc's hypotheses.
+   on the template span).
 3. **LoRA and the template rows**: `library/moss/lora.py` wraps whole linears, so the 10
    template rows get the LoRA delta in every block's q / k / v / o. Masked renders
    (`_archive/bench/moss_sinks/render_template_mask.py`) are done; open: whether masking is

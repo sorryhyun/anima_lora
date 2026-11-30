@@ -1,8 +1,8 @@
 # MOSS i2i: from four task LoRAs toward a free-prompt edit LoRA
 
-Status: idea, 2026-10-29. Nothing below is built. Measurements it rests on:
-[mod_rank_i2i.md](../findings/mod_rank_i2i.md) (§ Sanitize, § Shared across i2i tasks) and
-[bbox_grounding.md](../findings/bbox_grounding.md).
+Status: idea, 2026-10-29. Nothing below is built. Measurements it rests on, from our private experiments:
+`mod_rank` 16's reference-only delta is shared across i2i tasks, and a layout bbox cuts the
+in-box loss 14 % at σ 0.9.
 
 The goal is one LoRA that takes a page and an instruction ("remove the watermark", "colour
 this", "letter this balloon in English") and edits only what the instruction names. Today

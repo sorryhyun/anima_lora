@@ -80,8 +80,8 @@ renders at `_archive/bench/readback/renders/20260722-1117-turbo/`.
     adherence, not aesthetics; likelihood rewards are explicitly biased against
     text-independent aesthetic detail (Read It Back § related work). Quality stays
     on eyeball grids in every gate below.
-  - `docs/anima/findings/spectral_fraction_metric_inverts.md` — a score that cannot
-    reproduce the eyeball on known cases predicts nothing; validate before use.
+  - A private DAVE probe whose spectral metric inverted (it rewarded no-op blocks): a
+    score that cannot reproduce the eyeball on known cases predicts nothing; validate before use.
 
 ## The claim being made precise
 
@@ -113,7 +113,7 @@ readback(x, caption) := mean over content tags t ∈ caption of  log σ(tag_logi
 
 - Content tags only. Artist / quality / meta tags are masked: artist tags are
   the thing RWR is trying to learn (scoring them is circular), and quality tags
-  are prior-driven noise (`docs/anima/findings/mod_guidance_quality_tag_axis.md`).
+  are prior-driven noise (private mod-guidance experiments).
   Rating and people-count heads score as two extra atomic checks.
 - Group-relative only. Same caption, N images → compare within the group.
   This is the paper's language-prior cancellation, transposed: per-tag base rates
@@ -147,7 +147,7 @@ known, with both judges:
 | pair set | known ranking | source |
 |---|---|---|
 | turbo student vs teacher renders, same prompt/seed | teacher > student on text/pose adherence | `bench/turbo/` probes, teacher-gap grids |
-| mod-guidance on/off arms | per the archived eyeball verdicts | `docs/anima/findings/mod_guidance_quality_tag_axis.md` grids |
+| mod-guidance on/off arms | per the archived eyeball verdicts | private mod-guidance grids |
 | xerox pairs (memorized render vs training image vs healthy render) | healthy ≈ memorized on readback of the memorized caption; memorized ≫ healthy on caption-shuffled readback delta | `bench/memorization/probe.py` outputs |
 | shuffled-caption negative control | true caption > shuffled caption, per image | any render set + `caption_index.json` |
 

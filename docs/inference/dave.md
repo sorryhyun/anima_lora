@@ -12,7 +12,7 @@ DAVE is not a sampler-boundary correction — it's a post-`forward` hook on each
 
 Paper: [Breaking the Lock-in: Diversifying Text-to-Image Generation via Representation Modulation](https://arxiv.org/abs/2606.06813) (Kwon, Lee, Choi — KAIST/INEEJI, ICML'26, arXiv [2606.06813](https://arxiv.org/abs/2606.06813)). Local PDF at repo root `2606.06813v1.pdf`.
 
-Read first: `bench/dave/README.md` — the full Phase 0→2e log (premise probe, mask derivation, the dose/window sweeps). The "what generalizes" methodology lesson from the refuted dot-predictor lives in `../findings/spectral_fraction_metric_inverts.md`.
+Read first: `bench/dave/README.md` — the full Phase 0→2e log (premise probe, mask derivation, the dose/window sweeps).
 
 ## The mechanism
 
@@ -131,7 +131,7 @@ The hooks are removed after each generation (the model is shared across seeds �
 
 - Diversity tool only. DAVE recovers *same-prompt* sample variety; it is not a quality or alignment lever. The remaining cost at higher dose is the diversity↔text/hand-coherence tradeoff.
 - Eyeballed, not metric-bench'd. The dose/window verdicts are from 2–3-seed visual sweeps (`bench/dave/eyeball.py`); there's no wired PE-Core/Vendi diversity-at-fixed-alignment number. The paper's own block-attribute analysis uses a VLM judge, not a spectral metric.
-- The "analytic dot-predictor" probe was refuted. A per-block spectral patch-imprint metric (`bench/dave/probe_patch_imprint.py`) inverts (rewards no-op blocks) and can't see cumulative dots — see `../findings/spectral_fraction_metric_inverts.md`. The `≤18` cap stands on eyeball + the paper, not that probe.
+- The "analytic dot-predictor" probe was refuted. A per-block spectral patch-imprint metric (`bench/dave/probe_patch_imprint.py`) inverts (rewards no-op blocks) and can't see cumulative dots (private probe). The `≤18` cap stands on eyeball + the paper, not that probe.
 - No Spectrum/SPD compose (v0). Single-prompt mask calibration (the paper uses many prompts; Table 4 says the pool is dataset-agnostic, so single-prompt is likely fine but unhardened).
 
 ## Related code

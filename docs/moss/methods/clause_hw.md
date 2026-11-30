@@ -30,7 +30,7 @@ beat the cell (below), so the recipe keeps the cell.
 
 ## Evidence
 
-Full records: [`../reports/clause_hw.md`](../reports/clause_hw.md).
+From our private runs:
 
 | Set | Arms | Read |
 |---|---|---|

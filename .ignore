@@ -5,7 +5,7 @@
 # with a path in it (anchored, `a/b`, `**/a/*.png`, `!` re-includes) from this
 # root file only when the search starts at the repo root — from a subdirectory
 # it leaks or over-hides. Only bare-basename rules work from here. Current ones:
-#   docs/{findings,experimental}/assets/.ignore   figure PNGs
+#   docs/anima/experimental/assets/.ignore        figure PNGs
 #   library/anima/assets/.ignore                  the uncond TE safetensors
 #   library/anima/configs/.ignore                 tokenizer / vocab / merges tables
 #   project/finished/<line>/.ignore               finished lines' record material

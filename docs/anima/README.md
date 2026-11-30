@@ -51,10 +51,6 @@ Architecture walkthroughs — how a component is built.
 | [structure/spectrum.md](structure/spectrum.md) | Spectrum — Chebyshev feature forecasting at inference (run-or-predict per step) |
 | [structure/turbo.md](structure/turbo.md) | Turbo (DP-DMD) — structural walkthrough of the diversity-preserved distillation |
 
-## Findings
-
-Empirical results on the Anima model, keyed by outcome (MEASUREMENT / NO-GO / FALSIFIED / CLOSED / DEMOTED / LANDED / TRAP) — indexed in [findings/README.md](findings/README.md).
-
 ## Optimizations
 
 Compiler, kernel, hardware setup, and training-time optimizer geometry.

@@ -56,7 +56,7 @@ RESEED = "project/cjk_anima_reseed"
 BINS = {"short": (0, 4), "mid": (5, 9), "long": (10, 20), "xlong": (21, 10**9)}
 SEEDS = (0, 1, 2)
 STEPS, CFG, SHIFT = 28, 4.0, 3.0
-STYLE_T = [  # docs/anima/findings/lora_recipe.md's four prompts
+STYLE_T = [  # the LoRA-recipe A/B prompts p0–p3
     "safe, 1girl, solo, {tag}, blonde hair, school uniform, classroom, sitting at desk, smile, looking at viewer",
     "safe, 1boy, 1girl, {tag}, hetero, hug, indoors, curtains",
     "safe, 1girl, solo, {tag}, maid, holding a tray, cafe interior",

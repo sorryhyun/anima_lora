@@ -180,7 +180,7 @@ Read, same script and settings for every arm (28 steps, cfg 4, seeds 0 – 2):
   arm beside `plain`.
 - Sheets for the user: `plain` against one arm, two columns, one (prompt, seed) per file, no arm
   labels, shuffled per prompt. The user's read decides.
-- Style: the four LoRA-recipe prompts (`docs/anima/findings/lora_recipe.md`) on the same sheets,
+- Style: the four LoRA-recipe prompts p0–p3 (`STYLE_T` in `bench/xattn_align/run_ab.py`) on the same sheets,
   to see that the term costs the LoRA nothing elsewhere.
 - Bars: the `plain` / `twin` gap on each number. An arm inside it is recorded as level.
 - Ship set, read only if an arm is taken forward: the 96 dialogue-ruler strings with the LoRA on.

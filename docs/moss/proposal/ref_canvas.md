@@ -7,7 +7,7 @@ attends both ways. It does not read the isolated reference of the i2i recipe, on
 block at `ref_pos offset` ([below](#what-runs-now-the-copy-block-beside-the-image)); the
 canvas coordinates and the caption wrap are not built. Context: the character_ref `ref_pos`
 A/B (`aligned` against `offset`, `docs/moss/methods/i2i.md`), and the copy block C of
-`project/lora_blocks/`.
+a private line (lora_blocks).
 
 ## Where the reference sits today
 
@@ -31,7 +31,7 @@ The reference latent rides the image's sequence at RoPE coordinates `(r, f, h, w
   reference in practice is its clean modulation (`ref_timestep 0`) and `ref_isolate`.
 - **`aligned` is a copy-the-same-cell prior.** It is why the edit tasks (colorize, swap_text,
   sanitize, uncensor) learn fast; the copy head forms at steps ~175–225
-  (`project/lora_blocks/reports/copy_vs_step.md`). A task whose content sits elsewhere in the
+  (private experiment). A task whose content sits elsewhere in the
   reference (character_ref) gets the prior against it.
 
 ## Proposal (as first written)
@@ -51,7 +51,7 @@ Why it may pay:
 
 - **Base reads layout boxes.** The text refiner turns a layout bbox into the place MOSS draws
   at; the box matters at high σ, where in-box FM MSE drops 0.723 → 0.620 at σ 0.9
-  (`docs/moss/findings/bbox_grounding.md`). A box per panel uses a channel Base has, instead of
+  (private experiment). A box per panel uses a channel Base has, instead of
   one it does not.
 - **Multi-panel consistency is a t2i skill.** Comic pages and character sheets draw one
   character across panels; In-Context LoRA (FLUX) draws on this with short LoRAs (from memory,
@@ -123,7 +123,7 @@ clean and carries nothing. The read C learned survives the move; the placement d
 
 C retrained at `ref_pos offset`, then character_ref from it (route 2).
 
-- `project/lora_blocks/archive/configs/c_fill_bw10_mod16_off_s800.toml` (private): the recipe of
+- The recipe of
   `c_fill_bw10_mod16_s800` (cache `post_image_dataset/moss/c_fill_illu_bw10`, 800 steps, rank
   32, `mod_rank 16`, lr 5e-5, `ref_gate cut` at `gate_rate 0.9`, `ref_isolate`,
   `ref_timestep 0`, swap 36 / budget 0.12, ~33 min) with `ref_pos = "offset"`.

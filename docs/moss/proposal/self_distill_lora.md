@@ -3,7 +3,7 @@
 Status: proposal (2026-11-14). The recipe **add90 ema97** shipped 2026-11-09
 (`configs/moss/selfdistill.toml`, user doc
 [`experimental/self_distill.md`](../experimental/self_distill.md)); its arms, probe and verdict
-are in [`reports/self_distill_arms.md`](../reports/self_distill_arms.md). On a 2,832-step run it
+come from our private experiments. On a 2,832-step run it
 leaves the LoRA further from its training images than Base at σ ≥ 0.95, which the training loss
 does not show. Proposed: a Base teacher at σ ≥ 0.95 (hybrid95) as the safe form, and the EMA
 teacher under a teacher-step budget.
@@ -17,8 +17,8 @@ little better than FM only and add90 ema97. Numbers and runs:
 budget) and `loss_fm_t` were not built.
 
 **2026-11-15: the default moved to the gated add form** (`distill_add 1`, `distill_gate`, Base
-teacher, σ ≥ 0.95), after the replace form softened caststation's casbox renders. `loss_fm_t` is
-logged with the gate. [`reports/caststation_casbox.md`](../reports/caststation_casbox.md).
+teacher, σ ≥ 0.95), after the replace form softened caststation's casbox renders (high-frequency energy ×0.6 in a
+private run). `loss_fm_t` is logged with the gate.
 
 Source: D-OPSD, arXiv 2605.05204, off-policy arm (§ 3.3).
 

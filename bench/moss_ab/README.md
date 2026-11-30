@@ -1,12 +1,12 @@
 # bench/moss_ab
 
 LoRA and sampler A/B grids on MOSS-Image: same noise per (prompt, seed), one column per
-arm, so a row differs by the arm only. Findings that used them: `docs/moss/findings/t2i_lora_recipe.md`,
-`docs/moss/findings/sigma_staircase.md`, `project/finished/moss_lora/done/{sampler,swift}.md`.
+arm, so a row differs by the arm only. Our private experiments on the LoRA recipe, the σ
+schedule and the sampler ran on them.
 
 | Script | What it renders |
 |---|---|
-| `lora_ab.py` | each prompt × seed over `--arms` (`<sampler>:<multiplier>`, sampler `euler` / `er_sde` / `cns`), Base and SFT; `--stream fp32` runs the residual stream, modulation and norms in fp32 (out dir `_fp32s`; `docs/moss/reports/bf16_residual_stream.md`) |
+| `lora_ab.py` | each prompt × seed over `--arms` (`<sampler>:<multiplier>`, sampler `euler` / `er_sde` / `cns`), Base and SFT; `--stream fp32` runs the residual stream, modulation and norms in fp32 (out dir `_fp32s`; cuts the prediction error 2.4–3.5x for +1.5 % time in a private check) |
 | `ab_cols.py` | one sheet per cell from several `lora_ab.py` grid dirs, side by side (stacked when wide) |
 | `schedule_ab.py` | the pipeline's snapped σ grid against ComfyUI's `normal` / `sgm_uniform` / `simple`, base DiT, no LoRA; `--ref` adds a fine-grid solve and per-arm rel-L2 |
 | `_render.py` | the shared render loop (DiT + LoRA + block compile, ER-SDE + Spectrum, latent cache keyed by its settings, labelled grid); `bench.moss_i2i_eval` and `correction_ab.py` import it |

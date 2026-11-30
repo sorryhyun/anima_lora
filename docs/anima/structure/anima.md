@@ -64,8 +64,7 @@ tokenization" benefit above is therefore English-only — for a CJK prompt the t
 side contributes essentially nothing.
 
 Known consequence for prompt following in CJK. Open question for CJK *glyph
-rendering*: [`docs/anima/findings/freetext_text_rendering.md`](../findings/freetext_text_rendering.md)
-attributes Anima's inability to draw Korean to the DiT's visual glyph head ("Qwen3
+rendering*: a private eval attributes Anima's inability to draw Korean to the DiT's visual glyph head ("Qwen3
 already understands Korean semantically"), but that eval used an English control, which
 differs from Korean in both the glyph prior and this `<unk>` collapse — so the two
 were never separated. See also `anime_tools.captions.variants` (filler-token

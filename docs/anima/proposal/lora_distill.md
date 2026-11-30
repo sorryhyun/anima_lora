@@ -113,7 +113,7 @@ find something the closed-form merge missed."
    trajectory redirect the endpoint (late-vs-early ΔW cos 0.91 vs 0.19). →
    The warm start above is load-bearing, not a convenience.
 6. **Teacher-matching MSE is the one loss that tracks quality here**
-   (`docs/anima/findings/agsm_reward_premise_holds.md`); data-FM-MSE does not. →
+   (observed in our own private experiments); data-FM-MSE does not. →
    `L(θ)` is a legitimate progress signal for *this* loop; it still is not
    the ship gate (constraint 2).
 

@@ -54,7 +54,7 @@ once per step, before deciding (x_t is available pre-forward):
   else:          cached step (forecast as usual)
 ```
 
-`SEA_σ` is a σ-dependent Wiener-like low-pass (`networks/spectrum_sea.py`) that downweights the high-frequency noise component, so the accumulated distance tracks the content the trajectory is moving rather than stochastic detail. On Anima, this filtered input distance predicts the true skip-cost (ρ +0.51) whereas raw latent distance *anti*-predicts it (−0.36) — see `docs/anima/findings/seacache_sea_decision_metric.md`.
+`SEA_σ` is a σ-dependent Wiener-like low-pass (`networks/spectrum_sea.py`) that downweights the high-frequency noise component, so the accumulated distance tracks the content the trajectory is moving rather than stochastic detail. On Anima, this filtered input distance predicts the true skip-cost (ρ +0.51) whereas raw latent distance *anti*-predicts it (−0.36) in our own measurements.
 
 Because only the decision changes — the per-step `noise_pred` reconstruction (forecast + head) still runs every step — the sampler-boundary plug-ins (SMC-CFG / mod-guidance) compose unchanged. CFG is irrelevant to the decision: `x_t` is shared across cond/uncond, so one accumulator drives both branches at the cost of a single FFT/iFFT per step (negligible, zero extra DiT forwards).
 
@@ -167,6 +167,6 @@ On by default in `scripts/moss/generate.py` (`--no-spectrum` runs every step in 
   16 full forwards of 50 steps), warmup 6, full forwards from `steps − 3` on, `w` 0.3, degree
   3, λ 0.1.
 - DAVE lands on full steps only (forecast steps run no blocks); see [dave.md](dave.md#moss-image).
-- Where the full forwards fall against the steps where MOSS sets its layout:
-  [`../moss/findings/sigma_staircase.md`](../moss/findings/sigma_staircase.md).
+- MOSS sets its layout at σ 0.87–0.80 (steps 22–28 of 50); the default schedule puts four of
+  its 19 full forwards in that band and held up against the alternatives in private runs.
 - ComfyUI: **KSampler (Spectrum for MOSS)** in the Spectrum node pack.

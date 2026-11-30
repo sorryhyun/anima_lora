@@ -170,8 +170,8 @@ The student is trained at `student_steps` (currently 4), so
 student behaves like a continuous velocity field (the DMD loss is trained at random
 τ; only step 0 is grid-anchored), so it can integrate better at more Euler steps
 than it was trained for. At 2 steps a single `0.75→0` Euler jump crosses the entire
-detail-forming band below σ≈0.5
-(`docs/anima/findings/sigma_signal_where_anima_resolves.md`); 4 steps get function
+detail-forming band below σ≈0.5 (where Anima's x0 prediction goes from
+recognisable at σ≈0.75 to essentially final at σ≈0.45, per our own probes); 4 steps get function
 evaluations at σ 0.75 and σ 0.5. If a
 checkpoint looks better at more steps than its trained grid, that's the tell that
 distillation hasn't reached a true N-step map yet — train longer or raise

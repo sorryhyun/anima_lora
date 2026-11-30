@@ -77,7 +77,8 @@ prompt names.
   rules and gates: the docstrings of `i2i_tasks/swap_text/prep.py` and its stage modules.
 - **Cache.** A caption that already is layout JSON passes through as written, so no
   `embeds_plain` is stored and `plain_caption_rate` has no effect. `token_split = "syllable"`
-  splits Hangul into syllable tokens ([ko_token_split.md](../findings/ko_token_split.md)); the
+  splits Hangul into syllable tokens (in our private runs the wrong Korean syllables followed
+  the default byte split, not the epoch count); the
   LoRA stamps it and `generate` follows the stamp.
 - **Train.** `ref_timestep = 0`, `ref_isolate = true`, init from the copy block
   (`init_lora`, `mod_rank 16`).
