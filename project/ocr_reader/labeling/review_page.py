@@ -48,13 +48,13 @@ label's line count against the crop's shape, kana / hanja, long spaceless runs).
 ``mainsub_det`` row the files hold (``ko_read.py --sources mainsub_det``), also shows a
 reader's read and confidence (the mean probability of its tokens). The ``lowest logprob``
 sort orders a row by the log of that confidence where it has a read, else by v4's logprob
-(hito); a row whose read matches its box as it stands (whitespace-blind) comes after every
+(hito); a row whose read matches its box as it stands comes after every
 row whose read does not: both under the training target (``training_target``: curly quotes,
-NFKC, dashes …; ``♥`` / ``♡`` and ``..`` / ``…`` stay apart), whitespace deleted, built with the
-page (``mark_read_match``); a box edited on the page compares by NFKC alone. Where they differ,
-the read line marks the read's own characters (highlight) and the box text it lacks (red
-strike), aligned whitespace-blind with NFKC and curly quotes folded; it follows the box as
-edited. The ``sure but disagrees`` sort lists only the rows whose read does
+NFKC, dashes …; ``♥`` / ``♡`` and ``..`` / ``…`` stay apart; line breaks and spaces count),
+built with the page (``mark_read_match``); a box edited on the page compares by NFKC and
+curly quotes, whitespace runs as one space, line breaks kept. Where they differ, the read line
+marks the read's own characters (highlight; a break ⏎, a space ␣) and the box text it lacks
+(red strike), aligned the same way; it follows the box as edited. The ``sure but disagrees`` sort lists only the rows whose read does
 not match the box, highest confidence first (a sure read against the label: a likely label
 error). Re-read with each new
 run so that sort follows the latest reader. ``ko_read.py`` stores the read in the training-target form (``……`` and ``♥`` as the
@@ -331,45 +331,46 @@ function boxNow(key, x) {
   const v = store[key];
   return v && v.status === "drop" ? "" : (v && v.text != null ? v.text : x.text);
 }
-// NFKC as training_target applies it (fullwidth ！～ → ASCII; … kept, not "..."), no whitespace
-const bare = t => t.replace(/…/g, "\u0001").normalize("NFKC").replace(/\u0001/g, "…").replace(/\s/g, "");
 // whether the row's read matches its box as it stands: the training target's match (rm,
-// built with the page) while the box is unedited, else whitespace-blind NFKC
+// built with the page) while the box is unedited, else the same comparison here (line
+// breaks and spaces count)
 function readMatches(x, s, box) {
   if (x.agree) return true;
   box = box ?? boxNow(s + ":" + x.id, x);
-  return box === x.text ? !!x.rm : bare(x.rd) === bare(box);
+  return box === x.text ? !!x.rm : tgt(x.rd) === tgt(box);
 }
-// one character as the diff compares it: NFKC (… kept) and curly quotes → straight
+const BR = " ⏎ ";
+// one character as the diff compares it: NFKC (… kept; U+3000 → space) and curly quotes → straight
 const foldCh = c => c === "…" ? c : c.normalize("NFKC").replace(/[“”„‟″]/g, '"').replace(/[‘’‚‛′]/g, "'");
-// the read with its differences from the box marked (whitespace-blind LCS): <mark> = only in
-// the read, <del> = box text the read lacks, at its place in the read; line breaks as ⏎
+// a text as the training target spaces it: whitespace runs → one space, line breaks kept
+const tgt = t => [...(t || "").replace(/\\n/g, "\n")].map(foldCh).join("").split(/\r?\n/)
+                 .map(l => l.trim().replace(/\s+/g, " ")).filter(l => l).join("\n");
+// the read with its differences from the box marked (LCS, line breaks and spaces counted):
+// <mark> = only in the read, <del> = box text the read lacks, at its place in the read
 function readDiff(rd, box) {
-  const a = [...rd], b = [...box].filter(c => !/\s/.test(c)).map(foldCh);
-  const ai = a.map((c, i) => [c, i]).filter(([c]) => !/\s/.test(c));
-  const n = ai.length, m = b.length;
+  const a = [...tgt(rd)], b = [...tgt(box)];
+  const n = a.length, m = b.length;
   const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
-    L[i][j] = foldCh(ai[i][0]) === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const tag = new Array(a.length).fill(""), miss = new Array(a.length + 1).fill("");
+    L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const tag = new Array(n).fill(""), miss = new Array(n + 1).fill("");
   let i = 0, j = 0;
   while (i < n || j < m) {
-    const at = i < n ? ai[i][1] : a.length;
-    if (i < n && j < m && foldCh(ai[i][0]) === b[j]) { i++; j++; }
-    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { miss[at] += b[j]; j++; }
-    else { tag[ai[i][1]] = "x"; i++; }
+    if (i < n && j < m && a[i] === b[j]) { i++; j++; }
+    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { miss[i] += b[j]; j++; }
+    else { tag[i] = "x"; i++; }
   }
+  const ws = s => esc(s).replace(/\n/g, "⏎").replace(/ /g, "␣");
   let out = "";
-  const show = c => c === "\n" ? " ⏎ " : esc(c);
-  for (let k = 0; k <= a.length; k++) {
-    if (miss[k]) out += `<del>${esc(miss[k])}</del>`;
-    if (k < a.length) out += tag[k] ? `<mark>${show(a[k])}</mark>` : show(a[k]);
+  for (let k = 0; k <= n; k++) {
+    if (miss[k]) out += `<del>${ws(miss[k])}</del>`;
+    if (k < n) out += tag[k] ? `<mark>${ws(a[k])}</mark>${a[k] === "\n" ? BR : ""}` : (a[k] === "\n" ? BR : esc(a[k]));
   }
   return out;
 }
 function readLine(x, s, box) {
   if (!x.rd) return "—";
-  return readMatches(x, s, box) ? esc(x.rd).replace(/\n/g, " ⏎ ") : readDiff(x.rd, box);
+  return readMatches(x, s, box) ? esc(tgt(x.rd)).replace(/\n/g, " ⏎ ") : readDiff(x.rd, box);
 }
 // the lowest logprob sort's key: the read's confidence as a log, else v4's logprob; a read
 // matching the box goes behind every mismatch
@@ -601,13 +602,13 @@ def suspicion(t: str, w: int, h: int, lang: str = "ko") -> tuple[float, str]:
 
 def mark_read_match(data: dict[str, list[dict]]) -> None:
     """``rm`` = 1 on a row whose read equals its box under the training target
-    (``training_target`` on both, whitespace deleted): the match the ``lowest logprob`` and
+    (``training_target`` on both: line breaks and spaces count): the match the ``lowest logprob`` and
     ``sure but disagrees`` sorts use while the box is unedited."""
     for rows in data.values():
         for x in rows:
             if x.get("rd"):
-                same = x["rd"] == x["text"] or "".join(training_target(x["rd"]).split()) == "".join(
-                    training_target(x["text"]).split()
+                same = x["rd"] == x["text"] or training_target(x["rd"]) == training_target(
+                    x["text"]
                 )
                 x["rm"] = int(same)
 

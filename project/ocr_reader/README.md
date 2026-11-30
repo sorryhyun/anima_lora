@@ -182,6 +182,16 @@ python project/ocr_reader/labeling/m109_mainsub.py \
   (`--reader_split_min_conf`); the main box holds the read that matched; the `ks` sort puts the
   hayai-only crops first, grouped by asked glyph.
 
+### The phone page
+
+`labeling/mobile_review.py` writes the review page's `mainsub_det` rows as one self-contained
+HTML file for a phone, one crop per screen, swiped, with the page's two read sorts (sure but disagrees, lowest logprob), `has` filter and
+`reviewed last`. The crops are embedded, so each sort holds its first `--n` (4000) unreviewed rows;
+`--trained_main` keeps only rows whose main trains (no `main_out`), which the user builds with
+from 11-30. Only the slides near the current one hold their content. The footer's `reader →` sets the
+main box to the reader's read as it stands (the sub box kept) and moves on. Its export is the review page's TSV (`m109_mobile_<MMDDHHMM>.tsv`), applied the same way (`--zip` also writes a zip of the page); rebuild
+it after each apply, like the desktop page.
+
 ### After each export
 
 1. Copy it to `assets/review_<MMDD><letter>.tsv`, run `labeling/apply_review.py <tsv>` with
