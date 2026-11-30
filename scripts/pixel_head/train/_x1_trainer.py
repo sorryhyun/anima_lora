@@ -1,6 +1,6 @@
 """×1 pixel-head training: what ``scripts/pixel_head/{base_x1,train_x1}.py`` compose.
 
-The recipe (``project/pixel_decoder/README.md``): one DiT forward per rollout at a decode
+The recipe: one DiT forward per rollout at a decode
 point, the points taken in turn. A ``:real`` point trains the head against the image the
 latent was encoded from (with the DINO feature term, and the PE-GAN term in a finish), any
 other point against ``target`` (the VAE's decode of x̂0 or x0). A share of the rollouts
@@ -216,7 +216,7 @@ class X1Rollout(DiTRollout):
 
 @dataclass
 class X1TrainConfig:
-    """The loop's knobs; defaults are the base recipe (``project/pixel_decoder/README.md``)."""
+    """The loop's knobs; defaults are the base recipe."""
 
     rollouts: int = 12000
     opt_steps: int = 16  # head updates per rollout, each on one replay sample

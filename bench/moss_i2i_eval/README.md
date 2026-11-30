@@ -1,7 +1,7 @@
 # bench/moss_i2i_eval
 
-Held-out evals for MOSS i2i LoRAs. Recipes and results: `docs/moss/methods/i2i.md`, `docs/moss/methods/tone_loss.md`,
-`project/finished/moss_lora/{README,colorize_ocr}.md`.
+Held-out evals for MOSS i2i LoRAs. Recipes and results: `docs/moss/methods/i2i.md`, `docs/moss/methods/tone_loss.md`
+(further runs are private experiments).
 
 | Script | What it measures |
 |---|---|

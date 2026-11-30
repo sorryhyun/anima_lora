@@ -1,4 +1,4 @@
-"""Tone drift of sanitize renders on the unedited pixels (project/finished/moss_lora/done/i2i_tone_loss.md).
+"""Tone drift of sanitize renders on the unedited pixels.
 
 Lab after a σ=3 px blur; the mask is the pixels no compared run changed by ΔE > 8,
 dilated 20 px. Per image and run:

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Per-channel input magnitude at MOSS-Image's LoRA targets — the channel-scaling question.
 
-Measures what arrives at the Linear inputs after RMSNorm + adaLN (findings in
-``project/finished/moss_lora/done/channel_scaling.md``). Training-path forward (no grad):
-cached latents noised at each σ in ``--sigmas``,
+Measures what arrives at the Linear inputs after RMSNorm + adaLN (in our private runs the
+massive channels arrive at ≤ 26× the median, from ~1900× in the residual).
+Training-path forward (no grad): cached latents noised at each σ in ``--sigmas``,
 cond embeds at true length, the reference per-sample forward. A ``forward_pre_hook``
 on ``layers.N.proj.{q,o,ffn_up_gate,ffn_down}`` (k / v share q's input) accumulates
 per input channel, over all tokens (what the LoRA gradient sees) and over the image
@@ -30,7 +30,6 @@ weight_svd_nodc`` reads; ``svd_drop_loud`` reads ``mean|x|``), ``stats.npz``, ``
 from __future__ import annotations
 
 import argparse
-import sys
 import time
 from pathlib import Path
 

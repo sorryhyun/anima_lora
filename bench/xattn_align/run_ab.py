@@ -38,7 +38,7 @@ from pathlib import Path
 
 import toml
 
-from library.env import resolve_under_home
+from library.env import resolve_under_home, resolve_under_research
 
 CONFIGS = resolve_under_home("configs/xattn_align")
 CKPT = "output/ckpt/xattn_align"
@@ -52,7 +52,7 @@ SET, TAG, OUT, PREFIX, N_TEXT = SETS["caststation"]
 OUT = resolve_under_home(OUT)
 STATE = OUT / "state.json"
 RULER = "output/cjk_anima_reseed/ruler/ruler.json"
-RESEED = "project/cjk_anima_reseed"
+RESEED = "cjk_anima_reseed"
 BINS = {"short": (0, 4), "mid": (5, 9), "long": (10, 20), "xlong": (21, 10**9)}
 SEEDS = (0, 1, 2)
 STEPS, CFG, SHIFT = 28, 4.0, 3.0
@@ -72,8 +72,11 @@ TARGET = {"box_lo": 0.1, "box_hi": 0.5}
 def reseed_home():
     """The cjk_anima_reseed line's checkout (readers, ruler scores), which lives in the
     private research checkout linked in as ``project/``."""
-    home = resolve_under_home(RESEED)
-    if not home.is_dir():
+    try:
+        home = resolve_under_research(RESEED)
+    except FileNotFoundError:
+        home = None
+    if home is None or not home.is_dir():
         raise SystemExit(
             f"{RESEED} is missing: this bench reads the ruler through the "
             "cjk_anima_reseed line, which lives in the private research checkout "

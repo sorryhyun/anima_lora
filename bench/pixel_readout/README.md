@@ -1,9 +1,9 @@
 # pixel_readout
 
-Code for `project/pixel_decoder/`: a pixel head on the frozen Anima DiT's pre-head features (the
+Code for the pixel-decoder line: a pixel head on the frozen Anima DiT's pre-head features (the
 input of `final_layer.linear`) in place of the VAE decoder (FastFrames, arXiv:2611.23226 §3.2,
-App. C). Run records, numbers and reads: `project/pixel_decoder/reports/` (in use) and
-`project/pixel_decoder/archive/` (finished; private), an index in each `README.md`. Current recipe: `project/pixel_decoder/README.md`.
+App. C). Run records, numbers and reads are private experiments; the current recipe is in
+`configs/pixel_head/`.
 
 The model code (`PixelHead`, `PixelTap`, `load_pixel_head`, `lat_patches`, `from_patches`,
 `PATCH`) lives in `library/anima/pixel_head.py`. A script here imports the
@@ -19,7 +19,7 @@ Training of the settled recipes is in `scripts/pixel_head/` (entry points; their
   from a start rollout), on `train/_x2_trainer.py` and `train/_common.py`
 
 The heads' perceptual term is the DINOv3 ViT-S/16 tile distance (`DinoFeat`); LPIPS is gone
-from training and from the reads (`project/pixel_decoder/README.md`). The arms
+from training and from the reads. The arms
 that led to the recipes are in `experiments/`; the two harnesses with LPIPS built in
 (`convnext_head.py`, `x2_head.py`) are archived below.
 
@@ -47,7 +47,7 @@ that led to the recipes are in `experiments/`; the two harnesses with LPIPS buil
 ### Archived (2026-11-21)
 
 Finished probes and speed benches with no ×2 path, and the closed ×2 branches (the last three
-rows; their flags left `x2_head.py` with them), moved to `project/pixel_decoder/archive/bench_pixel_readout/` (private; in
+rows; their flags left `x2_head.py` with them), moved to a private archive (in
 git up to `370ae506`, the last three up to `cfc75c5d`). They import this package as it was then.
 
 | script | what it did | records |
@@ -65,7 +65,7 @@ git up to `370ae506`, the last three up to `cfc75c5d`). They import this package
 
 ### Archived (2026-11-23, LPIPS → DINO)
 
-LPIPS-VGG built into the loop and the reads; moved to `project/pixel_decoder/archive/bench_pixel_readout/` (private; in
+LPIPS-VGG built into the loop and the reads; moved to a private archive (in
 git up to `f839c1b0`). The recipes they ran live on in `scripts/pixel_head/`.
 
 | script | what it did | records |

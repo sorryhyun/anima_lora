@@ -1,6 +1,6 @@
 """Pixel head: decode Anima's last DiT features straight to RGB, in place of the VAE.
 
-A small ConvNeXt head (``project/pixel_decoder``, FastFrames-style) reads the input of the
+A small ConvNeXt head (trained by ``scripts/pixel_head/``, FastFrames-style) reads the input of the
 DiT's ``final_layer.linear`` at the last sampling step (LayerNorm + adaLN-modulated,
 ``hidden_size`` per token) and x_t's 2×2 latent patch (64 values), and writes a 16×16 RGB
 patch per token in [-1, 1]. Under CFG the feature is combined like the velocity,
@@ -11,7 +11,7 @@ Pieces:
 
 - :class:`PixelHead` / :func:`load_pixel_head` — the module and a loader that reads the
   shape from the file's metadata (``width``, ``depth``, ``up``, ``channels``).
-  ``channels = 4``: the RGBA file (``project/pixel_decoder/rgba_plan.md``), RGB and 2α − 1.
+  ``channels = 4``: the RGBA file, RGB and 2α − 1.
 - :class:`PixelHeadX2` — a ``PixelHead`` plus a second 2× stage (files stamped
   ``x2_depth``, 32×32 output pixels per token). The file decides its scales: stamped
   ``scales = "2"`` it holds no ×1 output layer and decodes at ×2 only; unstamped (the

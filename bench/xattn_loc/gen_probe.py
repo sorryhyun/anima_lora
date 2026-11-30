@@ -40,10 +40,10 @@ from pathlib import Path
 import numpy as np
 
 from bench.xattn_loc.probe import TOK_PX, clause_strings, line_axis, region, spearman
-from library.env import resolve_under_home
+from library.env import resolve_under_home, resolve_under_research
 
 RULER = "output/cjk_anima_reseed/ruler/ruler.json"
-RESEED = "project/cjk_anima_reseed"
+RESEED = "cjk_anima_reseed"
 STEPS, CFG = 28, 4.0
 BANDS = (("hi", 0.85, 1.01), ("mid", 0.6, 0.85), ("low", -1.0, 0.6))
 HEADS4 = ((15, 1), (14, 15), (13, 7), (8, 14))
@@ -54,8 +54,11 @@ ON_SHARE = 0.5
 def reseed_home():
     """The cjk_anima_reseed line's checkout (readers, ruler scores), which lives in the
     private research checkout linked in as ``project/``."""
-    home = resolve_under_home(RESEED)
-    if not home.is_dir():
+    try:
+        home = resolve_under_research(RESEED)
+    except FileNotFoundError:
+        home = None
+    if home is None or not home.is_dir():
         raise SystemExit(
             f"{RESEED} is missing: this bench reads the ruler through the "
             "cjk_anima_reseed line, which lives in the private research checkout "

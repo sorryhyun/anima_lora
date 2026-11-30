@@ -32,7 +32,7 @@ Usage::
 
     make daemon-run ARGS="--queue --stall-timeout 600 \
         bench/pixel_readout/experiments/x1_overfit.py \
-        --config project/pixel_decoder/configs/<run>.toml"
+        --config <run>.toml"
 """
 
 from __future__ import annotations

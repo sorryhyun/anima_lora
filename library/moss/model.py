@@ -33,8 +33,7 @@ Changes from the reference, all additive:
   have an adapter bank of their own and Base modulation. A forward with a reference then
   goes through ``ref_cache`` or under ``set_row_mask(main, ref)``.
   ``ref_gate`` (``(rows, keep)``, None by default): the image queries ``rows`` read
-  only the reference keys ``keep``; ``TrainRequest.ref_gate`` sets it per step
-  (``project/lora_blocks``).
+  only the reference keys ``keep``; ``TrainRequest.ref_gate`` sets it per step.
 - ``text_cache`` (a ``TextCache``, set by ``generate.denoise``): the text embedder reads
   the prompt embeds and the text positions alone, so ``forward`` runs it once per prompt
   for a sampling loop. ``None`` is the reference.

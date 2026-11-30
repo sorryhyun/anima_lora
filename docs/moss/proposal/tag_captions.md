@@ -15,7 +15,7 @@ been trained so far:
 
 - **tag**: the Anima tag caption verbatim (flat bag + position clauses), `caption_format text`.
 - **head**: a head tag line (rating, character, series, @artist, count) + `\n` + image-grounded
-  PE prose (`project/pe_lora/src/rewrite_set.py --vision on`, `head_captions.py`).
+  PE prose (private scripts, the PE rewrite with vision on).
 - **layout_json**: the repo default, tags re-bucketed into MOSS's layout JSON, with
   `plain_caption_rate 0.2`.
 

@@ -11,8 +11,8 @@ it takes 6.3 GiB against 10.7 GiB at 1024². In training, `--int8 full` gains sp
 VRAM; `--int8 stream` also saves about 4 GB ([VRAM](#vram)).
 
 Training is `TrainRequest.int8`, generation `GenerateRequest.int8`, code in
-`library/moss/dit_int8/` and, shared with Anima, `library/int8/`. The GPTQ build stays in
-`project/finished/int8_train/src/`. The GPTQ file is the catalog row `moss_dit_int8`
+`library/moss/dit_int8/` and, shared with Anima, `library/int8/`. The GPTQ build script is
+private. The GPTQ file is the catalog row `moss_dit_int8`
 ([`sorryhyun/MOSS-Image-Base-int8`](https://huggingface.co/sorryhyun/MOSS-Image-Base-int8)).
 Base only; SFT has no file and trains on round-to-nearest weights.
 
@@ -28,10 +28,8 @@ Train: the defaults are `--int8 stream --ema_card --stream fp32 --blocks_to_swap
 The file downloads to `models/moss_image/moss_image_base_int8_gptq.safetensors` on first
 use (5.04 GiB: 4.43 GiB int8, 0.60 GiB bf16), or via `make download-model
 ARGS=moss-dit-int8`. A fingerprint ties it to the DiT it was made from, and both entry
-points refuse any other. Rebuild it (64.6 min, peak 14.1 GB; 233 images across t2i and i2i
-sets) with:
-
-    make daemon-run ARGS="--stall-timeout 1800 project/finished/int8_train/src/dit_gptq_moss.py"
+points refuse any other. It is rebuilt with a private GPTQ build script (64.6 min, peak
+14.1 GB; 233 images across t2i and i2i sets).
 
 Generation runs on it by default (`int8 on`, `stream fp32`, t2i and i2i; the GUI's
 `(int8)` items in the `model` dropdown). `--int8 off --stream bf16` is the bf16 DiT:

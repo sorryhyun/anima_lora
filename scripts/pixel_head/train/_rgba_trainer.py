@@ -1,7 +1,6 @@
 """The RGBA head's training: its init from an RGB head, its trainer and its file.
 
-One ×1 head writes RGB and 2α − 1 (``PixelHead(channels=4)``,
-``project/pixel_decoder/rgba_plan.md``). It starts from an RGB head: trunk and the RGB rows
+One ×1 head writes RGB and 2α − 1 (``PixelHead(channels=4)``). It starts from an RGB head: trunk and the RGB rows
 of the output layer copied, the α rows fresh. The target is the RGBA image itself: its own
 colour where α > 0, the composite (the background it was laid on) where α = 0, and its α
 (:meth:`scripts.pixel_head.cache._alpha_data.Cutout.target`). The head's RGB is straight colour,

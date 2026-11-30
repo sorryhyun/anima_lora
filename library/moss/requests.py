@@ -756,7 +756,7 @@ class TrainRequest(Request):
         "caption the step trains on, found with the tokenizer at start; an "
         "empty prompt has none). Anything but all is an attention-path "
         "constraint: the image is then reached only through its reads of those "
-        "text rows (project/moss_te_sae). Stamped as delta_rows",
+        "text rows. Stamped as delta_rows",
         choices=("all", "text", "caption", "trigger"),
         advanced=True,
     )
@@ -783,7 +783,7 @@ class TrainRequest(Request):
         "σ, the MSE between the LoRA's and the base model's prediction for the "
         "trigger-stripped caption (embeds / embeds_plain in "
         "{stem}.moss_te_neg.safetensors, written by "
-        "project/moss_te_sae/src/trigger_neg_cache.py, which also re-encodes the "
+        "a private script (trigger_neg_cache.py), which also re-encodes the "
         "full caption into embeds_pos / embeds_plain_pos so the pair shares one "
         "encoder; the main term then trains on those). Pulls the delta onto "
         "whatever distinguishes the two captions, i.e. the trigger rows. Costs "
@@ -1016,7 +1016,7 @@ class TrainRequest(Request):
     tone_dirs: str = _f(
         "library/moss/calibration/tone_dirs.safetensors",
         "per-channel latent response to +1 Lab L / a / b "
-        "(project/finished/moss_lora/src/tone_dirs.py); the term is then in Lab units "
+        "(fit by a private script); the term is then in Lab units "
         "squared. '' = the raw 128 channels",
         advanced=True,
     )

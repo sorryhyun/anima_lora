@@ -300,7 +300,7 @@ def clause_offsets(
 def register_init(samples: list[Sample], get: Callable) -> torch.Tensor:
     """The template's 'user' row (context row 1): the causal TE gives it the same
     state in every prompt, and image queries park ~7.6 % of their text mass on it
-    (project/moss_te_sae/reports/text_read_path.md)."""
+    (measured in our private experiments)."""
     _, full, _, _ = get(samples[0])
     return full[1].float()
 

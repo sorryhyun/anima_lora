@@ -29,7 +29,7 @@ At any other last-step σ it still decodes and logs a warning; no refusal. The c
 (`x1dll_1123_0821`, since 2026-11-23) was trained on the original image with a DINOv3 ViT-S tile
 term at the base points and on VAE(x̂0) at the turbo point, with the turbo LoRA
 `anima_turbo_4step_v4_longer.safetensors`; it reads 34.00 dB / DINO 0.109e-3 against the original
-on held-out test images at σ 0.0577 (`project/pixel_decoder/README.md`). Beside it on the Hub,
+on held-out test images at σ 0.0577 (private experiment). Beside it on the Hub,
 `x1/anima_pixel_decoder_sharp.safetensors` (`x1dgan512_1123_1214`, catalog
 `anima_pixel_head_sharp`) is the same head with a GAN finish at the base points: sharper detail,
 further from the VAE decode; pick it with `PIXEL_HEAD=`. The timings
@@ -59,8 +59,7 @@ file has no ×2 stage. With no `--pixel_head`, `--pixel_scale 2` takes the ×2 c
 The ×2 file (`x2bgan2_1121_1340`) was trained against real 2× images at the base points only
 (shift-3 Euler 20 … 50 steps, σ 0.058 … 0.136), with LPIPS, a tone term and a PE-Spatial GAN
 term from rollout 1000 of 4,000; on the turbo it decodes with a warning. Against the real 2×
-image on held-out images: 29.82 / 25.52 dB, LPIPS 0.158 / 0.145 (test 12 / text 5). Records:
-`project/pixel_decoder/reports/x2_full_run_deploy_2026_11_21.md`.
+image on held-out images: 29.82 / 25.52 dB, LPIPS 0.158 / 0.145 (test 12 / text 5), in our private experiments.
 
 ## RGBA output (preview)
 
@@ -79,7 +78,7 @@ character cutouts laid on white and light backgrounds, at the base points only (
 20 … 50 steps), so on the turbo it decodes with a warning. The colour is straight (not
 premultiplied). A preview: people and single objects with a closed outline split cleanly; regions
 of background enclosed by thin structure (the space between a wheel's spokes) can come out as
-8-px blocks of mixed alpha. Records: `project/pixel_decoder/rgba_plan.md`.
+8-px blocks of mixed alpha.
 
 ## ComfyUI
 
@@ -89,7 +88,7 @@ Spectrum), **Anima Pixel Decode** (tapped MODEL, the sampler's LATENT, head file
 Decode; it decodes at the head file's own scale (no scale input since 0.3.1). With the RGBA file the IMAGE has four channels (0.4.0), which Save Image writes as a transparent PNG. The head file goes in `models/pixel_heads/`, or in a VAE folder under a name containing
 `pixel_head`. Run the DiT on the fp32 stream (Anima Adapter Loader `stream = fp32`), as the head
 was trained. Turbo in ComfyUI 0.43: 1.127 s per image with VAE Decode, 1.005 s with the head
-(`bench/pixel_readout/comfy_e2e.py`, `project/pixel_decoder/archive/comfy_node_2026_11_19.md` (local)).
+(`bench/pixel_readout/comfy_e2e.py`, private experiment).
 
 ## How it works
 
@@ -117,5 +116,4 @@ submodule).
 
 Structure, training and the ×2 work: [../experimental/pixel_decoder.md](../experimental/pixel_decoder.md).
 Training: `scripts/pixel_head/` (`base_x1.py`, `train_x1.py`, `train_x2.py`); evals and
-probes: `bench/pixel_readout/`; the project record:
-`project/pixel_decoder/`.
+probes: `bench/pixel_readout/`; the run records are private.

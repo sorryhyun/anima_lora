@@ -24,7 +24,7 @@ changes (``edit_region``, moving linearly to ``region_weight_end`` by the last
 step), ``rest_weight`` on the copied ones.
 
 Two ways to push the training signal through the DiT's caption-row reads instead
-of the prompt-independent shift a style set invites (``project/moss_te_sae``):
+of the prompt-independent shift a style set invites (seen in our private experiments):
 ``delta_rows`` confines the adapter delta to the text / caption / trigger rows of
 the joint sequence (``row_mask``, a per-step mask on ``LoRANetwork``; the trigger
 rows are found with the tokenizer, ``loader.trigger_rows``), and

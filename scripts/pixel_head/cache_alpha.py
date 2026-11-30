@@ -12,7 +12,7 @@ Every flag is a :class:`CacheAlphaRequest` field; ``--config <file.toml>`` takes
 TOML of field names (field default → ``--config`` → CLI).
 
     make daemon-run ARGS="--queue --stall-timeout 900 scripts/pixel_head/cache_alpha.py \
-        --config project/pixel_decoder/configs/<cache run>.toml"
+        --config <cache run>.toml"
 """
 
 from __future__ import annotations

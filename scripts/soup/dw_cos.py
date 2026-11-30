@@ -2,7 +2,8 @@
 """Pairwise ΔW cosine + energy share between soup ingredients.
 
 The pre-build check: ingredients of one soup should carry roughly even energy
-shares; a low cos alone is not a reason to drop one (``project/finished/moss_lora/done/soup.md``).
+shares; a low cos alone is not a reason to drop one (a private soup held at pair cos ~0.17;
+the one that washed out had ~82 % of the energy in one ingredient).
 <ΔW_i, ΔW_j> = tr((U_i^T U_j)(D_j D_i^T)), no ΔW materialized. Prints each
 ingredient's ‖ΔW‖² and energy share, then per pair the per-module mean / median /
 min / max cos and the full-sum (all modules concatenated) cos.

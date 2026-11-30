@@ -196,7 +196,7 @@ def load_neg(te_path: Path) -> dict[str, torch.Tensor]:
     path = te_path.with_name(te_path.name.replace(".moss_te.safetensors", NEG_SUFFIX))
     if not path.exists():
         raise SystemExit(
-            f"preserve_weight needs {path.name} (project/moss_te_sae/src/trigger_neg_cache.py)"
+            f"preserve_weight needs {path.name} (written by the private trigger_neg_cache.py)"
         )
     with safe_open(str(te_path), "pt") as f:
         sha = (f.metadata() or {}).get("caption_sha256")

@@ -19,14 +19,14 @@ trains; the first target is the channel caststation LoRA.
 - ABSS (arXiv 2605.19532, PDF read 2026-11-20): early cross-attn mass on the subject tokens
   ranks seeds. On recent DiTs the selection gain is small (Hunyuan-DiT DrawBench HPS 0.2982 →
   0.3002). It is where this line started and sets nothing below.
-- `project/cjk_anima_reseed/reports/xattn_box_2026_10_15.md`: a training-free logit bias that
+- Private experiment (2026-10-15): a training-free logit bias that
   pins the string's keys to a box at σ ≥ 0.85, every block. String keys alone: +19 letters a
   page, g_f1 −0.094. With the `speech bubble` / `japanese text` tag tokens pinned too: in_box
   +0.067 (p 0.033), every text read not significant, repetition unchanged.
-- `project/cjk_anima_reseed/idea.md` and `status.md` § 5 – 6: the box-share FM loss gives every
+- Private experiments, the reseed line: the box-share FM loss gives every
   row in a box the same credit (`probe_twin`: neighbours' rows turn 0.6 – 0.9 as much as the
   swapped glyph's own); per-occurrence credit is listed as not tried.
-- `project/finished/cjk_anima_scale/future.md` § 1: training the rows themselves on real OCR
+- Private experiment, the vocab-pack line: training the rows themselves on real OCR
   pages dropped every read (words 16 → 0 / 104). The rows are frozen here.
 
 ## 2. Evidence: where the string's attention is today

@@ -87,7 +87,7 @@ The saved set then holds FA2's `o` and `lse` at no extra size (200 MB per block 
 A new op name needs its own formula (`flash_attn::_flash_attn_forward_f16in` has one), and the op
 returns only what its backward reads: the knapsack prices a node at the sum of its outputs
 (`_size_of`), so an op that also returns a copy of its inputs looks larger than it is and is
-recomputed (f16in report (`project/finished/int8_train/reports/fa2_f16in.md`, private)).
+recomputed (private experiment).
 
 Budget 0.1 is the point where the saved set holds that output. At 0.05 it no longer fits and
 the recompute returns (1.16 s/step). What each 0.1 past that buys, and the default:
@@ -121,10 +121,10 @@ The block swapper moves every `.weight` under a block. `wq`, and `wq_t` in `full
 
 On stock FlashAttention, kernels take 1054 of the 1059 ms step, so Python and launches do not
 matter. Attention is 387 ms and the int8 GEMMs 316 ms
-(split (`project/finished/int8_train/reports/moss_step_split_int8.md`, private)), and a further
+(private experiment), and a further
 gain has to come from a kernel. The sm_120 build is the attention kernel that passes the accuracy
 gate ([fa2_sm120.md](fa2_sm120.md)); no Triton int8 attention arm does
-(reports (`project/finished/int8_train/reports.md`, private)).
+(private experiments).
 
 ## Carrying these elsewhere
 

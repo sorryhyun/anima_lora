@@ -1,6 +1,6 @@
 """CLI/TOML/default resolution helpers shared by the bespoke distill schemas.
 
-The bespoke distillation loops (``scripts/distill_turbo`` / ``project/finished/mod_guidance``)
+The bespoke distillation loops (``scripts/distill_turbo`` and the private mod-guidance distiller)
 read sectioned TOML files raw (not through ``load_method_preset``), resolve each
 knob CLI → TOML → default, and freeze the result into a dataclass.
 """

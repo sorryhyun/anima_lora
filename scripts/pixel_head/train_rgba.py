@@ -13,7 +13,7 @@ Every flag is a :class:`TrainRGBARequest` field; ``--config <file.toml>`` takes 
 TOML of field names (field default → ``--config`` → CLI).
 
     make daemon-run ARGS="--queue --stall-timeout 900 scripts/pixel_head/train_rgba.py \
-        --config project/pixel_decoder/configs/<train run>.toml"
+        --config <train run>.toml"
 
 Writes ``<output_dir>/<output_name>/``: ``rgba_head.safetensors`` (with ``save_every``, also
 ``rgba_head_r<N>.safetensors``), ``result.json`` and ``GT | RGBA head`` sheets of the read

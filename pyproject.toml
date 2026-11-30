@@ -18,7 +18,7 @@ dependencies = [
     "accelerate>=1.13.0",
     "transformers>=5.10.1",
     # Pinned to a git commit in [tool.uv.sources]: the QwenImage21 classes
-    # (project/finished/qwen21_lora/) exist only on main, not in any release.
+    # (the Qwen-Image-2.1 line) exist only on main, not in any release.
     "diffusers>=0.41.0.dev0",
     "einops>=0.7.0",
     # Optimizers
@@ -105,7 +105,7 @@ dependencies = [
     # LyCORIS LoKr / LoHa weight math for the MOSS adapters (library/moss/lora.py).
     "lycoris-lora==4.0.0",
     "flash-linear-attention>=0.5.2 ; sys_platform == 'linux'",
-    # OCR reader train / eval / gate scripts (project/ocr_reader/).
+    # OCR reader train / eval / gate scripts (private OCR reader line).
     "pandas>=3.0.3",
     "datasets>=4.8.5",
 ]
@@ -266,7 +266,7 @@ markers = [
 ]
 
 [tool.setuptools.packages.find]
-# `project.ocr_reader*`: the OCR line's scripts import its `core/` package (project/ocr_reader/README.md).
+# `project.ocr_reader*`: the private OCR line's scripts import its `core/` package.
 include = ["anima_lora*", "anima_daemon*", "library*", "networks*", "bench*", "scripts*", "preprocess*", "project", "project.ocr_reader*"]
 
 [tool.setuptools.package-data]
@@ -363,14 +363,14 @@ rocm-windows = [
     # by torch.compile in the working ROCm environment.
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
 ]
-# ResShift super-resolution sidecar (finished line — project/finished/sr/). Kept as
+# ResShift super-resolution sidecar (finished private line). Kept as
 # an OPT-IN group rather than core `dependencies` so the heavy metrics closure
 # (pyiqa → opencv-python-headless, bitsandbytes, facexlib, datasets, plus dev-tools
 # as runtime deps) doesn't land in every `uv sync`. torch/torchvision are already
 # core deps (same cu132 Blackwell build), and the SR env has converged on them — the
 # old isolated per-sidecar venv split (torch 2.1.1 + xformers) is obsolete now that
-# ResShift is vendored basicsr-free under project/finished/sr/resshift/. Install
-# with:  uv sync --group sr   (see project/finished/sr/README.md).
+# ResShift is vendored basicsr-free in the private checkout. Install
+# with:  uv sync --group sr
 sr = [
     "scipy",
     "timm",

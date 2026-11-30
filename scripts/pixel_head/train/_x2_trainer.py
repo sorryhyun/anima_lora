@@ -1,6 +1,6 @@
 """×2 pixel-head training: what ``scripts/pixel_head/train_x2.py`` composes.
 
-The recipe (``project/pixel_decoder/README.md``): a frozen Anima DiT is run once per
+The recipe: a frozen Anima DiT is run once per
 rollout on a noised cached latent at a decode point σ; the head reads the feature before
 ``final_layer.linear`` and x_t's latent patches and writes the 2× image, trained against
 the real 2× image the latent's own image was made from (the ``x2flex`` set). One random

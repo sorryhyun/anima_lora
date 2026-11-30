@@ -50,8 +50,6 @@ _logs/
 .claude/agents/session-explorer.md
 # symlinks into the private research checkout (project/.claude/)
 .claude/agents/archive-explorer.md
-.claude/skills/experiment-planning
-.claude/skills/report-writing
 .env
 .anima_backend
 .anima_torch

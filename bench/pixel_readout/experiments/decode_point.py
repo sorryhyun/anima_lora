@@ -15,7 +15,7 @@ Usage::
 
     make daemon-run ARGS="--queue --stall-timeout 600 \
         bench/pixel_readout/experiments/decode_point.py \
-        --config project/pixel_decoder/configs/<run>.toml"
+        --config <run>.toml"
 """
 
 from __future__ import annotations

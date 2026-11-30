@@ -1,7 +1,7 @@
 """Page matching and registration for hitocrawl edition twins.
 
-Lifted from ``project/ocr_reader/archive/history/hito/build_crops.py`` (private; the recipe and
-its thresholds are measured there).
+Lifted from a private OCR-line crop builder, where the recipe and its thresholds were
+measured.
 """
 
 from __future__ import annotations

@@ -60,7 +60,7 @@ swap_text unchanged.
 
 ## Phase 0: measure k (probe, minutes)
 
-Extend `project/finished/moss_lora/src/tone_probe.py`. For each pair and σ, run the forward
+Extend the tone probe (a private script). For each pair and σ, run the forward
 twice with the same noise: on x_t, and on x_t + (1−σ)·c·d over the whole page, with d a
 tone direction from `library/moss/calibration/tone_dirs.safetensors` and c in Lab units.
 
@@ -83,8 +83,7 @@ If k is high, Σ(1−r)·δ(σ) with the probe's δ at five σ replaces the tabl
 
 ## Phase 0 result (2026-11-12)
 
-`project/finished/moss_lora/src/tone_trust_probe.py` (job `20261112-175629-b13298`, output
-`project/finished/moss_lora/space/tone_trust_probe.json`), on the render base (int8 GPTQ, fp32
+A private probe (job `20261112-175629-b13298`), on the render base (int8 GPTQ, fp32
 stream). The 200p and `idt_cs0_600` files no longer exist; the LoRAs are base and the shipped v3
 (`moss_i2i_sanitize_idt_w0003_late_lr5e5_e8`) EMA, its e4 and raw. Six identity-tree pairs plus
 the five pages (the per-sample spread was ±0.03 in a smoke run); shifts L +2, b ±2 (±1 and ±2
@@ -114,9 +113,8 @@ k on the rest tokens of the held-out pages (training pairs within 0.05):
   the wrong quantity.
 - What remains open is δ on the render's own x_t (only measured on a correct x_t).
 
-**Trajectory probe (2026-11-12).** `project/finished/moss_lora/src/tone_traj_probe.py` (job
-`20261112-182012-d9b47b`, `space/tone_traj_probe.json`, renders
-`output/tests/moss_sanitize_traj/`): the five pages × seeds 42 / 43 / 44 through the sanitize
+**Trajectory probe (2026-11-12).** A private probe (job
+`20261112-182012-d9b47b`, renders `output/tests/moss_sanitize_traj/`): the five pages × seeds 42 / 43 / 44 through the sanitize
 generate config (CFG 3 + skip-22, ER-SDE, Spectrum, int8, fp32 stream), per step the rest
 tokens' m and guided x̂₀ fitted on the tone directions. Mean over 15 renders, b:
 

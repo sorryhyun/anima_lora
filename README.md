@@ -95,7 +95,7 @@ Config chain: `configs/base.toml → configs/presets.toml[<preset>] → configs/
 
 **[anima-turbo-webgpu.vercel.app](https://anima-turbo-webgpu.vercel.app)** runs [Anima Turbo 4-step](https://huggingface.co/sorryhyun/anima-turbo-4step) (v4, int8 ONNX) on your own GPU through WebGPU, with no install.
 
-Source: `project/webgpu_int8/demo/` (private).
+The demo's source is private.
 
 ## License
 

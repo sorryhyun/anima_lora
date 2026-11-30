@@ -1,8 +1,7 @@
 # MOSS: character knowledge in the text encoder
 
 Status: proposal (2026-10-27). Phase 0 passed on `malfoid` (name only 0.29 → with tags 0.83
-tagger recall); `akita neru` turned out to be known to the DiT already. Evidence:
-`project/moss_te_sae/reports/character_knowledge.md`. The D gate is now the four-way split in
+tagger recall); `akita neru` turned out to be known to the DiT already (private experiment). The D gate is now the four-way split in
 [D](#approaches-cheapest-first); next are B on `malfoid` and the case-② sweep.
 
 Goal: a prompt that names a character (`akita neru`) should reach the DiT as if it also
@@ -14,7 +13,7 @@ touched.
 
 ## Why the TE and not a DiT LoRA
 
-Measured on the shipped stack (`project/moss_te_sae/`):
+Measured on the shipped stack (private experiments):
 
 1. **The TE does not know minor characters.** Asked about Akita Neru it invents a Touhou
    shrine maiden. Cloze `"X is a derivative character of the"` gives `' Vocal'` 0.68 for
@@ -48,7 +47,7 @@ For a character tag `c`, build an appearance block `A(c)`:
   to know the character itself. Coverage varies: Miku's page describes her outfit item by
   item, while Neru's gives only "image colour orange-ish yellow" and "cell phone". So the
   wiki supplements the tags and cannot replace them.
-- **PE mode, used in reverse.** `project/pe_lora` puts the Qwen-Image-2.1 prompt enhancer
+- **PE mode, used in reverse.** A private line puts the Qwen-Image-2.1 prompt enhancer
   on the shipped INT8 TE as switchable LoRA branches. With the wiki and tags in its
   context, it writes the appearance clause in the register MOSS was trained on.
 
@@ -93,7 +92,7 @@ name's last token, the value v* is optimised against the teacher through the upp
 layers and the DiT read-out (not an LM loss), and MEMIT writes N characters in closed
 form into the same switchable branch. Over B, the edit sits before the upper layers, so
 it reaches the later tokens too (the DiT reads commas and JSON delimiters, which pool
-context: `project/moss_te_sae/src/lora_use.py`). That may help binding and natural-language prompts. Costs: the
+context, in our private experiments). That may help binding and natural-language prompts. Costs: the
 v* fit backpropagates through the upper TE layers, and ROME's locality (attributes
 written by a mid-layer MLP at the subject's last token) is untested on Qwen3.5's GDN /
 full-attention hybrid, so causal tracing picks the layer first.
@@ -115,7 +114,7 @@ since the TE can answer a question without writing the attributes onto the name 
 caption. ③ does not by itself show that the DiT reads the attributes: it may hold Miku as
 a ① hash key while the TE also knows her. Two tests settle it:
 
-- **How common ② is** (generation only, `project/moss_te_sae/src/tag_recall.py`). Characters the probe
+- **How common ② is** (generation only, a private probe). Characters the probe
   reads but the DiT likely never saw in training. Choose them by release date (after
   MOSS's data, before the TE's) rather than by Danbooru post_count, which says little
   about MOSS's web pretraining. If the DiT read attributes, ② would be rare.

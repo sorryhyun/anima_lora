@@ -3,7 +3,7 @@
 Numpy on the CPU: images are (H, W, 3) and alphas (H, W), float32 in [0, 1]. A background
 is an affine colour field ``coef`` (3 × 3: colour at the centre, change across x, change
 across y) plus grain, both from the image set's own simple backgrounds
-(:func:`fit_palette`). Plan: ``project/pixel_decoder/rgba_plan.md``.
+(:func:`fit_palette`).
 """
 
 from __future__ import annotations

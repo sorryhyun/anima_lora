@@ -127,10 +127,10 @@ EN-only datasets are unaffected either way (identical ids, identical caches).
 encode rules and its retrained marks `～ … ♡ ♥ 、 。「」`, carried as is); digest
 `ce0ec15f7168…`. Kanji with a row cover 96.7 % of Manga109-s kanji
 occurrences (`_preview51`: 92.8 %). Trained glyph list:
-`anima_cjk_vocab_pack_jp_v1_trained.json` on the Hub. Recipe, all in
-`project/cjk_anima_reseed/` (`_archive/plan.md` § 3):
+`anima_cjk_vocab_pack_jp_v1_trained.json` on the Hub. Recipe, all from
+private experiments:
 
-1. **A — identity** (`retrain_kanji_b5`, `project/finished/cjk_anima_scale/`): 225 new
+1. **A — identity** (`retrain_kanji_b5`): 225 new
    kanji trained cold on the scale table, every other row frozen at
    `_preview51`'s.
 2. **B — dialogue** (`sent_kanji_225`): every row free from A's, Manga109

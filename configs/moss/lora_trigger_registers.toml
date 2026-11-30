@@ -6,7 +6,7 @@
 #
 # Keys left out keep configs/moss/lora.toml's values (the field defaults: int8 base,
 # fp32 stream, Muon). Measured on caststation, 240 steps: carries outfit and drawing
-# traits, not the palette (project/moss_te_sae/reports/trigger_binding.md §5).
+# traits, not the palette (private experiment).
 #
 # Rendering: only bench/moss_ab/lora_ab.py applies the row mask and the registers
 # (it reads delta_rows / trigger / trigger_registers from the LoRA). generate.py and the

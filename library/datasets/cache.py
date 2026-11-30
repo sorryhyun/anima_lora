@@ -1,8 +1,8 @@
 """General cached-pair train dataset (VAE latents + text encoder outputs).
 
 Loads pre-cached VAE latents + text encoder outputs from disk, grouped by
-latent resolution so each batch has uniform spatial dims. Used by ``project/finished/mod_guidance/distill.py`` and
-``scripts/distill_turbo/distill.py``.
+latent resolution so each batch has uniform spatial dims. Used by the private mod-guidance
+distiller and ``scripts/distill_turbo/distill.py``.
 """
 
 from __future__ import annotations

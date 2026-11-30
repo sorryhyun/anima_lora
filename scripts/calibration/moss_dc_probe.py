@@ -16,7 +16,8 @@ DC sim ≫ AC sim in the early steps. Each prompt is its own seed set; the
 ``(S, L)`` matrices are averaged over prompts.
 
 Every statistic is also reported with the top-k DC-energy channels per block left
-out (``--exclude_k``; MOSS's massive channels, ``project/finished/moss_lora/done/dave.md``),
+out (``--exclude_k``; MOSS's massive channels: ch 1356 held 0.87–0.93 of the early DC
+energy in our private runs),
 alongside the top-k energy share, the cross-prompt cosine of the early DC and how
 far block 0's top-16 set persists through the stack. Per-seed DC and pooled AC are
 kept on the host (fp16 AC, ~125 MB per seed at 30 steps).
@@ -36,7 +37,6 @@ early DC energy, cross-prompt cosine), ``probe_k{k}.png`` and ``result.json``.
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np  # noqa: E402

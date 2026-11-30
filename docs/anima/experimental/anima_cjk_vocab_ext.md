@@ -11,12 +11,10 @@ band law and a per-band data mix), how the loss weighs the text (in-box
 share), the chain of runs that built the rows, and the one change preview5
 makes on top of them (the shared direction × 0.8).
 
-The code and records live in `project/finished/cjk_anima_scale/` (the
-trainer, the data builder, the band law in `band_experiment_results.md`, the
-seed's floor in `floor_score.md`), runnable by path through its
-`scale.py <run> data | train | eval`. There is no `make` target. The line is
-finished; cold training and the next pack are in `project/cjk_anima_reseed/`,
-which carries the trainer (`reseed/trainer.py`) and its own data table.
+The trainer, the data builder and the records (the band law, the seed's
+floor) are private experiment code; there is no `make` target. The line is
+finished; cold training and the next pack continue in a private follow-up
+line (the reseed) with its own trainer and data table.
 
 ## What preview5 is
 
@@ -38,9 +36,9 @@ and the `～` row drew a green leaf in dialogue. The new rows train cold inside
 words (2–6 char windows around the seed's trained letters, Manga109 dialogue
 lines, synthesised heart lines), every other row frozen, on a base pack with
 new encode rules: `〜` → `～`, `―` → `ー`, `，` → `、`, and a dot run → an
-appended `…` row (ext 69 558, initialised at T5's `...`). Record:
-`project/cjk_anima_reseed/reports/ruler_2026_10_05.md` § 5 (the leaf gone and
-the page closer to the EN reference; OCR reads of short `…` strings down).
+appended `…` row (ext 69 558, initialised at T5's `...`). In our private
+experiments the leaf went away, the page moved closer to the EN reference, and
+OCR reads of short `…` strings went down.
 
 ## What trains
 
@@ -100,7 +98,7 @@ so its FM loss is high everywhere, and the rows absorb the image's whole
 mismatch, not just the text's.
 
 So the canvas is the base model's own render, and only the text is foreign
-(`project/finished/cjk_anima_scale/src/scenes/stage.py`):
+(a private scene-staging script):
 
 1. **Generate.** The base model draws a scene from a combinatorial tag
    prompt plus an EN anchor clause:
@@ -225,7 +223,7 @@ strings excluded). b4's rows are `seed_retrain_0930`, published as `preview4`.
 
 The trained rows of each family (kana, kanji) share a mean delta, the
 "stick", that holds ≈ 30 % of their delta energy; the per-row residuals are
-near-orthogonal (`project/cjk_anima_reseed/_archive/reports/stick_2026_10_03.md`).
+near-orthogonal (private experiment).
 preview5 moves every trained row of a family by `(s − 1) · m_family` with
 s = 0.8, leaving the residuals as they are. No other row changes.
 
@@ -259,9 +257,9 @@ shows no visible degradation against the stock one. Nothing was scored.
 
 - **Repeats.** Glyphs drawn more than once, or a word filling more slots than
   it has (`こんんにちちは`). The base decides the text region and its slot
-  count; the rows fill it (`project/finished/cjk_anima_scale/proposal_seed_synthesis.md`).
+  count; the rows fill it (private experiment).
   Rescaling the stick does not lower them.
-- **The reseed** (`project/cjk_anima_reseed/`): cold kana rows on a flattened
+- **The reseed** (private): cold kana rows on a flattened
   data table aimed at manga-size dialogue. Its arms so far read under the
   seed (≤ 1 edit 18 vs 34 / 64); the gap is in the per-row residuals, not the
   shared direction.

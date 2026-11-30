@@ -44,7 +44,7 @@ the true weight, which moves `wq_t` 1.6%. Generation needs neither. A static LoR
 base (`lora_weights_list` in `load_anima_model`) is refused; `merge_to_dit.py --dit <GPTQ file>` is not: it
 warns and bakes onto the weights restored from int8.
 
-The GPTQ file is made by `project/finished/int8_train/src/dit_gptq.py` and published as
+The GPTQ file is made by a private script and published as
 [sorryhyun/anima-base-v1.0-int8](https://huggingface.co/sorryhyun/anima-base-v1.0-int8). A
 fingerprint (the first and last block linears only) refuses a file made from a checkpoint that differs in those, so the 40-block Anima-2.9B needs its own
 file or round to nearest.
@@ -63,8 +63,7 @@ file or round to nearest.
 
 ## `stream` and the budget
 
-`ama mitsuki`, one run per arm, 5070 Ti
-(anima_wqt_stream.md (`project/finished/int8_train/reports/anima_wqt_stream.md`, private)):
+`ama mitsuki`, one run per arm, 5070 Ti (private experiment):
 
 | arm | samples | median | peak |
 |---|---|---|---|
@@ -122,8 +121,7 @@ linear by 1 LSB against the card.
 
 ## Measurements
 
-`ama mitsuki`, 848 steps, method `lora`, 5070 Ti
-(reports (`project/finished/int8_train/reports.md`, private)):
+`ama mitsuki`, 848 steps, method `lora`, 5070 Ti (private experiments):
 
 | | bf16 | int8 `full`, bf16 kernel input | int8 `full`, fp32 kernel input |
 |---|---|---|---|
@@ -143,5 +141,4 @@ Accuracy:
   input through instead: `qkv_proj`, cross `q_proj` and `mlp.layer1` get fp32 from adaLN either way,
   the two `output_proj` and `mlp.layer2` get bf16, and the output is the same bits.
 - An fp32 stream ([`--stream fp32`](fp32_stream.md)) cuts the int8 base's error a further 21–36%;
-  the gradient effect is mixed
-  (anima_fp32_stream.md (`project/finished/int8_train/reports/anima_fp32_stream.md`, private)).
+  the gradient effect is mixed (private experiment).

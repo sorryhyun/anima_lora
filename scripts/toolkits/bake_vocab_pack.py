@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """bake_vocab_pack — fold a wake-line ext-row delta (``trained.pt``) into a
 vocab pack, producing a new ``.safetensors`` + ``.json`` pair. A glyph-stage
-save of ``project/cjk_rl/src/g1.py`` (``rows.pt``) is taken the same way: it
+save of the private cjk_rl line's ``g1.py`` (``rows.pt``) is taken the same way: it
 holds the whole table the run rendered with, the start rows and the trained
 ones, so it is baked onto the pack those start rows were baked onto.
 
-The JA line (``project/cjk_anima_reseed/``) trains a delta on the
+The private JA line (cjk_anima_reseed) trains a delta on the
 pack's ext rows through the ``ExtDelta`` hook. That hook adds
 ``raw[i] * row_scale * scale`` to the pack row of every ext id in
 ``delta.ext_ids`` at lookup time. Baking applies the same sum to the stored
@@ -103,7 +103,7 @@ def load_delta(path: Path) -> dict:
 
 
 def _g1_delta(path: Path, sd: dict) -> dict:
-    """A glyph-stage save (``project/cjk_rl/src/g1.py``: ``rows.pt`` or
+    """A glyph-stage save (the private ``g1.py``: ``rows.pt`` or
     ``rows_s<steps>.pt``) as a delta record. Its ``raw`` is every ext row of the
     run's table in effective units (the start rows' delta with the trained rows
     moved), so the scale is 1; a row at zero is the pack's own and is left out."""

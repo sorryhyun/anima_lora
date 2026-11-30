@@ -16,8 +16,8 @@ and drives its own optimizer, using the three helpers in
   - enable_training_grad_ckpt(model, enabled=...)
         unsloth CPU-offload gradient checkpointing (model must stay in train()).
 
-This is the sequence `scripts/distill_turbo/setup.py` and
-`project/finished/mod_guidance/distill.py` run, stopped once the model is ready
+This is the sequence `scripts/distill_turbo/setup.py` and the private
+mod-guidance distillation script run, stopped once the model is ready
 to train (no dataset, no optimizer step); it prints the trainable-param split.
 
     python examples/06_frozen_dit_training_build.py

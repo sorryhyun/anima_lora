@@ -7,8 +7,7 @@
 - :func:`psnr`, :func:`tone_stats`, :func:`densest_window`, :func:`zoom_sheet`,
   :func:`pair_sheet` — the read.
 
-The recipes: ``_x1_trainer.py``, ``_x2_trainer.py``, ``_rgba_trainer.py`` beside this file;
-the algorithm: ``project/pixel_decoder/README.md``.
+The recipes: ``_x1_trainer.py``, ``_x2_trainer.py``, ``_rgba_trainer.py`` beside this file.
 """
 
 from __future__ import annotations

@@ -4,8 +4,8 @@ into a vocab pack.
 Invariants:
 
 * **Bake equals hook** (the baked pack serves what the base pack + the
-  ``ExtDelta`` hook serve) is checked beside that hook, in
-  ``project/cjk_anima_reseed/tests/test_bake_equals_hook.py``.
+  ``ExtDelta`` hook serve) is checked beside that hook, in the private JA
+  line's tests.
 * **Untouched rows are byte-identical**, the routing maps are unchanged, and
   only the summed rows are re-tiered in ``provenance``.
 """
@@ -77,7 +77,7 @@ def test_bake_formula_and_provenance():
 
 
 def test_glyph_stage_save_is_baked_at_scale_one(tmp_path):
-    """A ``project/cjk_rl/src/g1.py`` save holds the run's whole table in
+    """A glyph-stage save (the private cjk_rl line's ``g1.py``) holds the run's whole table in
     effective units: its rows are added as they are, and a row at zero (the
     pack's own row in that run) is not touched or re-tiered."""
     table, mapping = _base()

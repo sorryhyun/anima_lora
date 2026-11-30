@@ -1,8 +1,8 @@
 """Lettering regions of a registered pair: the diff, its growth into paste labels,
 and the groups a swap pastes.
 
-Lifted from ``project/ocr_reader/archive/history/hito/build_crops.py`` (private; the recipe and
-its thresholds are measured there); ``diff_regions`` keeps a component by its
+Lifted from a private OCR-line crop builder, where the recipe and its thresholds were
+measured; ``diff_regions`` keeps a component by its
 shift residual and returns the kept components as a label map, which the
 composite pastes by. Labels hold region ``k`` as ``k + 1``, 0 elsewhere and
 ``INVALID`` outside the warped twin.
