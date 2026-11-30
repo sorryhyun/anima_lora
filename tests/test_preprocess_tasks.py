@@ -591,16 +591,22 @@ def test_caption_full_combine_never_publishes_originals_in_place(monkeypatch, tm
 
 def test_caption_full_warns_when_te_would_encode_the_masters(monkeypatch, capsys):
     """`caption-full` writes only the derived tree; `preprocess-te` reads it only
-    when correction, variants or `caption_position_clauses` force the caption
-    step. With all three off the run would be silently discarded — say so."""
-    from scripts.tasks import preprocess
+    when correction, variants, `caption_position_clauses` or the implied-tag cut
+    force the caption step. With all of them off the run would be silently
+    discarded — say so."""
+    from scripts.tasks import _common, preprocess
 
     _patch_run(monkeypatch, lambda cmd: None)
     monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
     monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
-    monkeypatch.delenv("CAPTION_POSITION_CLAUSES", raising=False)
-    monkeypatch.delenv("CAPTION_AUTOTAG", raising=False)
-    monkeypatch.setattr(preprocess, "_path_overrides", lambda: {}, raising=False)
+    for var in ("CAPTION_POSITION_CLAUSES", "CAPTION_AUTOTAG", "CAPTION_DROP_GROUPS"):
+        monkeypatch.delenv(var, raising=False)
+    # The implied cut defaults on; turn it off so nothing forces the caption step.
+    monkeypatch.setenv("CAPTION_IMPLIED", "0")
+    # Keep the live config chain and the GUI's saved correct form out of it:
+    # `_caption_correction_config` imports `_path_overrides` from `_common`.
+    monkeypatch.setattr(_common, "_path_overrides", lambda: {})
+    monkeypatch.setattr(preprocess, "gui_stage_values", lambda: {})
 
     preprocess.cmd_caption_full(["--inline", "--skip_position", "--skip_ocr"])
     assert "encodes the image_dataset/ MASTERS" in capsys.readouterr().out
