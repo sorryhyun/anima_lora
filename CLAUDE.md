@@ -19,7 +19,7 @@ never loads on another.
 | Line | Status | Core | Read first |
 |---|---|---|---|
 | **MOSS-Image** | **primary** — most active work | `library/moss/`, `scripts/moss/`, `configs/moss/`, `gui/moss/` | `library/moss/CLAUDE.md`, `docs/moss/README.md` |
-| **Anima** | experimental — research bed (CJK vocab lines, distillation, inference stacks) | `train.py`, `inference.py`, `library/anima/`, `networks/`, `configs/{base,presets}.toml` + `configs/methods/` | [Anima line](#anima-line-experimental) below |
+| **Anima** | experimental — CJK vocab pack, turbo distillation, inference stacks | `train.py`, `inference.py`, `library/anima/`, `networks/`, `configs/{base,presets}.toml` + `configs/methods/` | [Anima line](#anima-line-experimental) below |
 | **Qwen-Image-2.1** | side line | `library/qwen21/`, `scripts/qwen21/`, `gui/qwen21/` | `library/qwen21/CLAUDE.md` |
 
 The repo, package (`anima_lora`), daemon and env vars (`ANIMA_HOME`, …) keep the Anima
@@ -62,7 +62,7 @@ can fail on the torch index split. Weights are rows in the model catalog
   it before queuing; a new bench or render script starts with it on. A single
   interactive render is the only exception.
 - **Search the tree with `rg`**, which honors the per-directory `.ignore` files (tokenizer tables,
-  finished lines' records, run outputs). A hook refuses a recursive `grep`; `rg --no-ignore`
+  run outputs). A hook refuses a recursive `grep`; `rg --no-ignore`
   searches the hidden trees on purpose.
 - **Lint only the files you touched**: `ruff check --fix <files>` (a repo-wide F401
   autofix strips the re-exports `library/train_util.py` and `anima_lora/__init__.py`
