@@ -266,8 +266,7 @@ markers = [
 ]
 
 [tool.setuptools.packages.find]
-# `project.ocr_reader*`: the private OCR line's scripts import its `core/` package.
-include = ["anima_lora*", "anima_daemon*", "library*", "networks*", "bench*", "scripts*", "preprocess*", "project", "project.ocr_reader*"]
+include = ["anima_lora*", "anima_daemon*", "library*", "networks*", "bench*", "scripts*", "preprocess*"]
 
 [tool.setuptools.package-data]
 # Ship the model-scoped T5("") CFG-uncond sidecar bundled in library/anima/assets/
