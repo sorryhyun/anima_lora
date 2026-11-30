@@ -26,7 +26,7 @@ the source repo, never the symlink. A node's behaviour and internals are in its 
 
 ## In tree
 
-Under `custom_nodes/`: `comfyui-anima-directedit/`, `comfyui-anima-register/`,
+Under `custom_nodes/`: `comfyui-anima-register/`,
 `comfyui-anima-trainer/` (daemon-backed one-shot trainer).
 
 ## Vendor trees and hand copies

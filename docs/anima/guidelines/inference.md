@@ -45,8 +45,6 @@ Correction / conditioning test targets (each composes with `SPECTRUM`/`MOD`):
 |---|---|
 | `make test-smc-cfg` | SMC-CFG velocity-space correction |
 | `make test-easycontrol REF_IMAGE=…` | EasyControl image conditioning |
-| `make exp-test-directedit PROMPT='…'` | DirectEdit on a random source image |
-| `make exp-test-directedit-dry` | DirectEdit reconstruction sanity check |
 
 ---
 

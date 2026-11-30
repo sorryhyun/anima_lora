@@ -22,8 +22,8 @@ tanh concentrates the correction into grain.
 step, as in the paper), so the surface tracks the real discrepancy rather than
 the controller's own feedback.
 
-No extra DiT forwards. Pure torch; vendored into the ComfyUI Spectrum and
-DirectEdit nodes by scripts/release/sync_vendor.py.
+No extra DiT forwards. Pure torch; vendored into the ComfyUI Spectrum node by
+scripts/release/sync_vendor.py.
 """
 
 from __future__ import annotations

@@ -110,7 +110,7 @@ def cmd_sync(extra):
 def cmd_vendor_sync(extra):
     """Refresh the custom nodes' ``_vendor/`` trees from the live library.* sources.
 
-    The vendor copies are how the ComfyUI nodes (DirectEdit, trainer, Adapter,
+    The vendor copies are how the ComfyUI nodes (trainer, Adapter,
     Spectrum, pixel decoder) import their inference subset when not running
     inside the anima_lora repo. Targets: ``scripts/release/sync_vendor.py``.
     """

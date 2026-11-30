@@ -150,8 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
         "cond-attention dial (each +1 gives ~e× more cond softmax mass). Applied "
         "live after load_weights, NOT baked into the KV cache. Needed when a "
         "checkpoint's b_cond_init leaves the cond stream disengaged at its "
-        "trained point (the subject descriptor engages around +7). Mirrors "
-        "scripts/edit.py's flag of the same name.",
+        "trained point (the subject descriptor engages around +7).",
     )
     parser.add_argument(
         "--easycontrol_image_match_size",

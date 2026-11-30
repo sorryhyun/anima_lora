@@ -460,19 +460,6 @@ COMMANDS = {
         "(SoftREPA-style per-layer × per-t bank, spliced into cross-attn via "
         "monkey-patched Block.forward). Composes freely with --spectrum.",
     ),
-    "exp-test-directedit": (
-        exp_inference.cmd_test_directedit,
-        "[experimental] DirectEdit on a random source image. PROMPT='...' supplies the edit "
-        "instruction (the target caption is derived from it and the Anima Tagger source "
-        "caption). REF_IMAGE=path overrides the "
-        "random pick. Usage: exp-test-directedit [ref_image] [extra...]",
-    ),
-    "exp-test-directedit-dry": (
-        exp_inference.cmd_test_directedit_dry,
-        "[experimental] DirectEdit functional check: random source image + its cached crossattn "
-        "variants (no TE, no captioner); ψ_tar == ψ_src so output should reconstruct the source. "
-        "REF_IMAGE=path overrides the random pick. Usage: exp-test-directedit-dry [ref_image] [extra...]",
-    ),
 }
 
 

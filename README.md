@@ -75,7 +75,6 @@ Training-free; each composes with any checkpoint. Overview: [docs/anima/inferenc
 | HydraLoRA — multi-head LoRA with per-sample routing ([ComfyUI node](https://github.com/sorryhyun/ComfyUI-Anima_lora-Adapter)) | [hydra-lora.md](docs/anima/methods/hydra-lora.md) |
 | Turbo — DP-DMD few-step distillation, output is a normal LoRA ([4-step student](https://huggingface.co/sorryhyun/anima-turbo-4step)) | [turbo.md](docs/anima/methods/turbo.md) |
 | Soft Tokens (experimental) | [soft_tokens.md](docs/anima/experimental/soft_tokens.md) |
-| DirectEdit + Anima Tagger (experimental) | [directedit_editing_v3.md](docs/anima/experimental/directedit_editing_v3.md) |
 | EasyControl (experimental) | [easycontrol.md](docs/anima/experimental/easycontrol.md) |
 
 > **Want to contribute?** EasyControl adapters (canny / depth / pose / …, one PR per control type) — see [CONTRIBUTING.md → Priority areas](CONTRIBUTING.md#priority-areas).
