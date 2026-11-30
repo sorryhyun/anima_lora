@@ -8,7 +8,7 @@ consistency term (Term B) is inert on Anima in both the paper-faithful
 to per-step flow-matching distillation onto the teacher's instantaneous field —
 which renders blurry at 4 steps by construction. Code removed (loss loop,
 config knobs, EMA plumbing, the `scfm` target, tests, `scfm.toml`); the design proposal
-is archived at `_archive/proposals/turbo_scfm.md`. Do not re-propose a pure
+is archived at `project/anima_turbo/archive/proposals/turbo_scfm.md` (private). Do not re-propose a pure
 velocity-fidelity / self-consistency distiller for Anima.
 
 ## What SCFM is, and what we hoped for
@@ -123,7 +123,7 @@ needs to re-measure base-field geometry. Do not re-add the SCFM loss.
 
 ## Pointers
 
-- `_archive/proposals/turbo_scfm.md` — the full design + the §9 progress log
+- `project/anima_turbo/archive/proposals/turbo_scfm.md` (private) — the full design + the §9 progress log
   (Phase-0 probes, Phase-1 build, lr/k_ratio/rollout runs), archived 2026-06-30.
 - `docs/anima/methods/turbo.md` — the teacher gap SCFM was meant to attack; still owned
   by the DP-DMD arm.

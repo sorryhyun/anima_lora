@@ -3,7 +3,7 @@
 Code for `project/pixel_decoder/`: a pixel head on the frozen Anima DiT's pre-head features (the
 input of `final_layer.linear`) in place of the VAE decoder (FastFrames, arXiv:2611.23226 §3.2,
 App. C). Run records, numbers and reads: `project/pixel_decoder/reports/` (in use) and
-`project/pixel_decoder/archive/` (finished; local), an index in each `README.md`. Current recipe: `project/pixel_decoder/README.md`.
+`project/pixel_decoder/archive/` (finished; private), an index in each `README.md`. Current recipe: `project/pixel_decoder/README.md`.
 
 The model code (`PixelHead`, `PixelTap`, `load_pixel_head`, `lat_patches`, `from_patches`,
 `PATCH`) lives in `library/anima/pixel_head.py`. A script here imports the
@@ -47,7 +47,7 @@ that led to the recipes are in `experiments/`; the two harnesses with LPIPS buil
 ### Archived (2026-11-21)
 
 Finished probes and speed benches with no ×2 path, and the closed ×2 branches (the last three
-rows; their flags left `x2_head.py` with them), moved to `_archive/bench/pixel_readout/` (local; in
+rows; their flags left `x2_head.py` with them), moved to `project/pixel_decoder/archive/bench_pixel_readout/` (private; in
 git up to `370ae506`, the last three up to `cfc75c5d`). They import this package as it was then.
 
 | script | what it did | records |
@@ -65,7 +65,7 @@ git up to `370ae506`, the last three up to `cfc75c5d`). They import this package
 
 ### Archived (2026-11-23, LPIPS → DINO)
 
-LPIPS-VGG built into the loop and the reads; moved to `_archive/bench/pixel_readout/` (local; in
+LPIPS-VGG built into the loop and the reads; moved to `project/pixel_decoder/archive/bench_pixel_readout/` (private; in
 git up to `f839c1b0`). The recipes they ran live on in `scripts/pixel_head/`.
 
 | script | what it did | records |

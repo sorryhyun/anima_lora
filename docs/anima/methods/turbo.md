@@ -74,7 +74,7 @@ early `grad_signal_rms` spike (~step 50). The student is untouched during it.
 The shipped recipe cold-starts from `weight_svd`. `[network] student_init_weights` /
 `fake_init_weights` instead seed the stacks from a plain LoRA checkpoint (Hub v3 was
 trained this way; on merged14 a warm start from Hub v3 regressed under the v1 recipe,
-`_archive/anima_turbo/reports/warm_v3.md`, local). `warm_start_plain_lora`
+`project/anima_turbo/archive/reports/warm_v3.md`, private). `warm_start_plain_lora`
 (`networks/methods/turbo_dmd.py`) reconstructs the file's exact ΔW per runtime module
 (re-fusing defused q/k/v), SVD-truncates it to the stack's rank, and writes
 `lora_down`/`lora_up`. File rank may differ from the network's in either direction.
@@ -114,7 +114,7 @@ the flag wins over the TOML. The shipped defaults:
 | Section | Key | Default | Notes |
 |---|---|---|---|
 | top | `output_name` | `anima_turbo` | output stem under `output/ckpt/` |
-| top | `iterations` | `1000` | the v1 length (`_archive/anima_turbo/1112_v1.md`, local); Hub v3 ran 10k from a warm start |
+| top | `iterations` | `1000` | the v1 length (`project/anima_turbo/archive/1112_v1.md`, private); Hub v3 ran 10k from a warm start |
 | top | `dit_path` / `dit_nonquant_path` | int8 GPTQ file / bf16 DiT | forward copies and bf16 weights (`docs/anima/optimizations/int8.md` § Forward copies) |
 | top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way. Code defaults are `off` / `fp32` |
 | `[network]` | `student_rank` / `fake_rank` | `64` / `64` (alpha `180` / `180`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); the warm start SVD-truncates the r96 delta to this rank |
@@ -130,7 +130,7 @@ the flag wins over the TOML. The shipped defaults:
 | `[dpdmd]` | `div_weight` (λ) | `0.1` | weight on the first-step diversity MSE; `0` skips the teacher anchor (its `2·k_anchor` teacher forwards per step) and the diversity term |
 | `[dpdmd]` | `anchor_only` | `false` | train step 0 on the anchor regression alone: no rollout, no DM, no fake update or warmup |
 | `[dpdmd]` | `anchor_cache` | `""` | directory of cached anchor targets (below); the run then trains on the cached samples only |
-| `[optim]` | `student_lr` / `fake_lr` | `5e-5` / `5e-5` | under the cosine (to 0.1×) from the `weight_svd` cold start; 2e-4 rendered worse (`_archive/anima_turbo/reports/runs.md`, `1112_1110`, local). `fm_mse` is anti-correlated with quality; rank by rendered 4-step samples |
+| `[optim]` | `student_lr` / `fake_lr` | `5e-5` / `5e-5` | under the cosine (to 0.1×) from the `weight_svd` cold start; 2e-4 rendered worse (`project/anima_turbo/archive/reports/runs.md`, `1112_1110`, private). `fm_mse` is anti-correlated with quality; rank by rendered 4-step samples |
 | `[optim]` | `fake_steps_per_student_step` | `4` | keep the fake ahead of the moving x_θ |
 | `[optim]` | `fake_warmup_steps` | `200` | fake (critic) head-start before the main loop — kills the early grad_signal_rms spike (~step 50); `0` = off |
 | `[optim]` | `grad_clip` | `1.0` | grad-norm cap (both nets) |

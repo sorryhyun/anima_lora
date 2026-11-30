@@ -1,6 +1,6 @@
 """Page matching and registration for hitocrawl edition twins.
 
-Lifted from ``_archive/ocr_reader/history/hito/build_crops.py`` (the recipe and
+Lifted from ``project/ocr_reader/archive/history/hito/build_crops.py`` (private; the recipe and
 its thresholds are measured there).
 """
 
