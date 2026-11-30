@@ -558,6 +558,10 @@ def cmd_daemon_run(extra):
     Own flags: ``--label NAME`` (display label, default: script basename) and
     ``--stall-timeout S`` (stall-watchdog budget, 0 = off), both before the
     script path — see ``split_daemon_run_args``.
+
+    Relative paths are written against the directory the submit was typed in
+    (``$ANIMA_DAEMON_SUBMIT_CWD`` when a Makefile forwarded from elsewhere) and
+    rewritten for the checkout — ``anima_daemon.client.rebase_argv``.
     """
     from scripts.tasks import _common
 
@@ -579,6 +583,11 @@ def cmd_daemon_run(extra):
         )
         sys.exit(2)
     from anima_daemon.cli import _label_for
+    from anima_daemon.client import rebase_argv
+
+    argv, rebased = rebase_argv(argv)
+    for old, new in rebased:
+        print(f"  path {old} → {new}")
 
     _common.run_command(
         label or _label_for(argv), argv, mode=mode, stall_timeout=stall_timeout

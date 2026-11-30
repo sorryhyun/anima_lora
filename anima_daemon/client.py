@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import sys
 import time
@@ -47,6 +48,77 @@ def venv_python(*, windowless: bool = False) -> str:
             if cand.exists():
                 return str(cand)
     return sys.executable
+
+
+# The directory a submit was typed in, when a forwarding Makefile (`make -C
+# ../anima_lora …`) has already moved the process to the checkout. ANIMA_DAEMON_*
+# is never captured into a job's env.
+SUBMIT_CWD_ENV = "ANIMA_DAEMON_SUBMIT_CWD"
+
+
+def rebase_argv(
+    argv: list[str],
+    cwd: str | Path | None = None,
+    root: str | Path | None = None,
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """Rewrite the relative paths in a command job's argv from the submitting
+    directory to ``root`` (the checkout, which is every job's cwd).
+
+    A token is a path when it exists under ``cwd``, or holds a ``/`` and its
+    parent directory exists there (an output path the job will create). A
+    ``--flag=value`` token has its value checked. Absolute paths, flags and a
+    leading ``-m <module>`` / ``-c <source>`` are left alone. A path under a top-level
+    symlink of the checkout (``project -> ../anima_research``) is written through
+    that link (``project/cjk_rl/x.py``), one elsewhere under the checkout
+    relative to it, anything else absolute.
+
+    ``cwd`` defaults to ``$ANIMA_DAEMON_SUBMIT_CWD``, else the process cwd.
+    Returns the new argv and the ``(old, new)`` pairs it changed; a submit
+    from the checkout itself changes nothing.
+    """
+    root = Path(root or config.ROOT)
+    cwd = Path(cwd or os.environ.get(SUBMIT_CWD_ENV) or os.getcwd()).resolve()
+    real_root = root.resolve()
+    if cwd == real_root:
+        return list(argv), []
+    bases: list[tuple[Path, Optional[str]]] = []
+    for child in sorted(root.iterdir()):
+        if child.is_symlink() and child.is_dir():
+            bases.append((child.resolve(), child.name))
+    bases.append((real_root, None))
+
+    def rebase(tok: str) -> str:
+        if not tok or tok.startswith("-") or os.path.isabs(tok) or "://" in tok:
+            return tok
+        p = cwd / tok
+        if not (p.exists() or ("/" in tok and p.parent.is_dir())):
+            return tok
+        p = Path(os.path.normpath(p))
+        for base, link in bases:
+            if p == base or base in p.parents:
+                rel = p.relative_to(base)
+                rel = Path(link) / rel if link else rel
+                return rel.as_posix() if rel.parts else "."
+        return str(p)
+
+    out: list[str] = []
+    changed: list[tuple[str, str]] = []
+    # `-m <module>` / `-c <source>` lead the argv (interpreter flags); a child's
+    # own `-c <file>` later on is a path like any other
+    skip = 2 if argv[:1] in (["-m"], ["-c"]) else 0
+    for i, tok in enumerate(argv):
+        new = tok
+        if i < skip:
+            pass
+        elif tok.startswith("--") and "=" in tok:
+            flag, value = tok.split("=", 1)
+            new = f"{flag}={rebase(value)}"
+        else:
+            new = rebase(tok)
+        if new != tok:
+            changed.append((tok, new))
+        out.append(new)
+    return out, changed
 
 
 def _resolve_port() -> int:

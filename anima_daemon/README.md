@@ -40,6 +40,15 @@ own `--label`), and a literal `--` passes everything after it verbatim. Absent a
 daemon-side label, the child's `--label` is folded into the display one
 (`run_bench --label ko3_a` → job `run_bench:ko3_a`).
 
+A command job always runs with the checkout as its cwd. A submit typed in another
+directory (the private research checkout linked in as `project/`) writes its paths
+from there: `daemon-run` and `submit` rewrite each relative path that exists, or
+whose parent directory exists, to its form from the checkout (`cjk_rl/run.py` →
+`project/cjk_rl/run.py`; outside the checkout, absolute) and print each rewrite.
+A Makefile that forwards with `make -C <checkout>` passes the typed directory as
+`ANIMA_DAEMON_SUBMIT_CWD=$(CURDIR)`. A submit from the checkout is unchanged
+(`client.rebase_argv`).
+
 The same verbs exist inside the package for callers that can't import `tasks.py`:
 
 ```bash

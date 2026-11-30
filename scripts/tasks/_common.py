@@ -678,7 +678,7 @@ def run_command(
     120 s command-job stall budget (0 disables it).
     """
     if mode == "inline":
-        run([PY, *argv])
+        run([PY, *argv], cwd=ROOT)  # the daemon's cwd, which the argv is written for
         return
 
     from anima_daemon import client as _daemon_client

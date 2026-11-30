@@ -97,6 +97,9 @@ def cmd_submit(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    argv, rebased = _client.rebase_argv(argv)
+    for old, new in rebased:
+        print(f"path {old} -> {new}", file=sys.stderr)
     label = args.label or _label_for(argv)
     cl = _client.ensure_daemon(expected_root=config.ROOT)
     resp = cl.submit_command(

@@ -33,7 +33,9 @@ Details and limits: § Waiting on a job.
   job's code (for a user at a terminal; agents pass `--queue`); `--queue` detaches, `--inline` bypasses the daemon; `--stall-timeout S`,
   `0` = off. daemon-run's own `--label`/`--stall-timeout` go **before** the script path:
   after it every token reaches the child (bench scripts take `--label` themselves), and
-  `--` passes everything after it verbatim.
+  `--` passes everything after it verbatim. Relative paths are read from the directory
+  the submit was typed in and rewritten for the checkout (from the research checkout,
+  `cjk_rl/run.py` → `project/cjk_rl/run.py`); the submit prints each rewrite.
 - **`make daemon-wait [JOB=<id>]`** blocks to terminal, prints the record + result
   envelope and exits with the job's code. Do not hand-roll an HTTP poll loop.
 - `daemon-pause` freezes the running job (SIGSTOP: VRAM held, the queue does not advance,

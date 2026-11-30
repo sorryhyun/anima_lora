@@ -60,6 +60,65 @@ def test_split_daemon_run_args_label_after_script_belongs_to_child():
     assert tail == []
 
 
+def test_rebase_argv_from_a_symlinked_research_checkout(tmp_path):
+    # anima_lora/project -> ../anima_research: a submit typed in anima_research
+    # names its paths from there; the job runs in anima_lora.
+    from anima_daemon.client import rebase_argv
+
+    root, research = tmp_path / "anima_lora", tmp_path / "anima_research"
+    (root / "configs").mkdir(parents=True)
+    (research / "cjk_rl" / "configs").mkdir(parents=True)
+    (research / "cjk_rl" / "results").mkdir()
+    (research / "cjk_rl" / "run.py").write_text("")
+    (research / "cjk_rl" / "configs" / "a.toml").write_text("")
+    (tmp_path / "elsewhere.txt").write_text("")
+    (root / "project").symlink_to(research)
+
+    argv = [
+        "cjk_rl/run.py",
+        "--config=cjk_rl/configs/a.toml",
+        "--out",
+        "cjk_rl/results/new_run",  # not there yet; its parent is
+        "--ref",
+        "../elsewhere.txt",
+        "--repo",
+        "sorryhyun/anima-turbo-4step",  # no such parent: not a path
+        "--name",
+        "smoke",
+        "--steps",
+        "4",
+    ]
+    out, changed = rebase_argv(argv, cwd=research, root=root)
+    assert out == [
+        "project/cjk_rl/run.py",
+        "--config=project/cjk_rl/configs/a.toml",
+        "--out",
+        "project/cjk_rl/results/new_run",
+        "--ref",
+        str(tmp_path / "elsewhere.txt"),
+        "--repo",
+        "sorryhyun/anima-turbo-4step",
+        "--name",
+        "smoke",
+        "--steps",
+        "4",
+    ]
+    assert len(changed) == 4
+
+    # a path already written from the checkout still runs from the checkout
+    out, _ = rebase_argv(["project/cjk_rl/run.py"], cwd=research, root=root)
+    assert out == ["project/cjk_rl/run.py"]
+    # a subdirectory of the checkout maps back to it
+    out, _ = rebase_argv(["a.toml"], cwd=research / "cjk_rl" / "configs", root=root)
+    assert out == ["project/cjk_rl/configs/a.toml"]
+    # a leading -m module is not a path, even when a same-named dir exists
+    out, _ = rebase_argv(["-m", "cjk_rl", "cjk_rl/run.py"], cwd=research, root=root)
+    assert out == ["-m", "cjk_rl", "project/cjk_rl/run.py"]
+    # from the checkout itself nothing changes
+    argv = ["configs", "--config=configs/x.toml"]
+    assert rebase_argv(argv, cwd=root, root=root) == (argv, [])
+
+
 def test_split_daemon_run_args_own_flags_before_script():
     from scripts.tasks.daemon import split_daemon_run_args
 
