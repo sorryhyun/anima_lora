@@ -64,7 +64,7 @@ file or round to nearest.
 ## `stream` and the budget
 
 `ama mitsuki`, one run per arm, 5070 Ti
-([anima_wqt_stream.md](../../../project/finished/int8_train/reports/anima_wqt_stream.md)):
+(anima_wqt_stream.md (`project/finished/int8_train/reports/anima_wqt_stream.md`, private)):
 
 | arm | samples | median | peak |
 |---|---|---|---|
@@ -123,7 +123,7 @@ linear by 1 LSB against the card.
 ## Measurements
 
 `ama mitsuki`, 848 steps, method `lora`, 5070 Ti
-([reports](../../../project/finished/int8_train/reports.md)):
+(reports (`project/finished/int8_train/reports.md`, private)):
 
 | | bf16 | int8 `full`, bf16 kernel input | int8 `full`, fp32 kernel input |
 |---|---|---|---|
@@ -144,4 +144,4 @@ Accuracy:
   the two `output_proj` and `mlp.layer2` get bf16, and the output is the same bits.
 - An fp32 stream ([`--stream fp32`](fp32_stream.md)) cuts the int8 base's error a further 21–36%;
   the gradient effect is mixed
-  ([anima_fp32_stream.md](../../../project/finished/int8_train/reports/anima_fp32_stream.md)).
+  (anima_fp32_stream.md (`project/finished/int8_train/reports/anima_fp32_stream.md`, private)).

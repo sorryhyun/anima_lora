@@ -90,7 +90,7 @@ RTX 5070 Ti, `x @ Wᵀ`, M = 4096, median of 50 (`gemm.py`):
 
 - fp16 with fp32 accumulation runs at bf16's rate on this card: no gain from the dtype alone.
 - fp16 accumulation is 1.6x. The ConvRot int8 linear, quantization included, is about 2.6x
-  ([gemm_microbench.md](../../../project/finished/int8_train/reports/gemm_microbench.md)), so
+  (gemm_microbench.md (`project/finished/int8_train/reports/gemm_microbench.md`, private)), so
   fp16acc is slower than the int8 plans. `--int8 stream` already runs dX in int8, and Turbo
   ships it.
 - `dY @ W` (the dX layout) was not timed.
@@ -122,7 +122,7 @@ Where the small medians sit by depth was not recorded. LayerNorm's backward divi
   `lora_bf16.toml`, MOSS i2i `train.toml`s, Turbo with DMAD): an fp16acc linear op on an fp32
   stream. Forward fp16 cast, fp16acc against an fp16 copy of the block weight; backward `dY`
   per-row scaled into fp16 range. Predicted: the block GEMMs were 280 of 594 ms of a bf16
-  Anima step ([step_profile.md](../../../project/finished/int8_train/reports/step_profile.md),
+  Anima step (step_profile.md (`project/finished/int8_train/reports/step_profile.md`, private),
   bf16-stream era), so 1.6x would take off about 105 ms, a 1.2x step. Error about bf16's;
   no VRAM saving.
 - **V100 and other cards without bf16**: fp32 accumulation runs at the full fp16 rate there,

@@ -7,9 +7,7 @@ Orientation and invariants for this repository. Task-shaped detail lives in skil
 `configs/`, `networks/`, `gui/`.
 
 **Read memory before the first action of a session.** Only the `MEMORY.md` index loads by
-itself. Read the memory files whose index line bears on the task. A line's memory holds its home
-path and the next step only: state and history stay in the line's plan and reports, and a rule that
-belongs to one line goes in its `project/<line>/README.md`.
+itself. Read the memory files whose index line bears on the task.
 
 ## What this repo is
 
@@ -57,8 +55,6 @@ can fail on the torch index split. Weights are rows in the model catalog
 - **Agent-launched GPU work goes through the daemon**: a GPU process started from a
   Claude Code background Bash is SIGKILLed by the harness sandbox after ~1 min, no trace.
   Load the `daemon` skill before any GPU launch: it holds the submit / wait / read loop.
-- What GPU work to queue unasked, run names, and how a result is read: the
-  `experiment-planning` skill.
 - **Use torch.compile wherever it can pay.** Any job that runs the DiT over more than a
   handful of images (training, batch renders, bench render loops, `make gen`, A/B sweeps)
   compiles the blocks (`torch_compile` in training, `--compile_blocks` /
@@ -252,8 +248,8 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 
 | Method | Gotcha / pointer |
 |---|---|
-| **CJK vocab pack** — T5-side rows for JA / KO / ZH spans; `vocab_pack` in `configs/base.toml` (on by default) drives training, TE caching and inference | Changing the pack is invisible to the mtime check — `make preprocess-te ARGS=--overwrite`; TE caches carry the pack digest. `docs/anima/methods/cjk_vocab_pack.md`. Active pack work: `project/cjk_anima_reseed/`, `project/cjk_ko/` (live on branches `cjk-reseed` / `cjk-ko`) |
-| **Turbo** — DP-DMD, 4-step student (`huggingface.co/sorryhyun/anima-turbo-4step`) | see Commands; `docs/anima/structure/turbo.md`. Research line: `project/anima_turbo/` |
+| **CJK vocab pack** — T5-side rows for JA / KO / ZH spans; `vocab_pack` in `configs/base.toml` (on by default) drives training, TE caching and inference | Changing the pack is invisible to the mtime check — `make preprocess-te ARGS=--overwrite`; TE caches carry the pack digest. `docs/anima/methods/cjk_vocab_pack.md` |
+| **Turbo** — DP-DMD, 4-step student (`huggingface.co/sorryhyun/anima-turbo-4step`) | see Commands; `docs/anima/structure/turbo.md` |
 | **EasyControl** — extended self-attn image conditioning, per-block cond LoRA + `b_cond` gate | source `easycontrol-dataset/` or the i2i staging tree. `docs/anima/experimental/easycontrol.md` |
 | **Soft Tokens** — per-layer × per-t soft text tokens | shipped config uses `softrank` (code default `infonce`). `configs/methods/soft_tokens.toml` |
 | **DirectEdit** — inversion + edit-conditioning swap | collapses if ψ_src is off-manifold; check with `exp-test-directedit-dry`. `docs/anima/experimental/directedit_editing_v3.md` |
@@ -268,16 +264,13 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 ## Projects, docs, history
 
 - What each kind of text holds: a `README.md` guides a first-time reader or indexes its
-  folder (a line's `project/<line>/README.md` also holds that line's rules); a comment says
-  why the code is written that way; a docstring says what the file or function does. Rules
-  for working here live in the `CLAUDE.md` files and the skills.
-- Active research lines: each directory under `project/` is one. **A line's
-  live work can sit on its own branch** — run `git branch -a` and check before editing a
-  `project/<line>/`.
-- A run's settings live in its config header; plans, reports, READMEs and memory name the config
-  file (`experiment-planning` and `report-writing` skills).
-- Finished lines: `project/finished/` (code search skips most of it); retired lines and
-  benches: the gitignored `_archive/`. Proposals: `docs/{moss,anima}/proposal/`.
+  folder; a comment says why the code is written that way; a docstring says what the file or
+  function does. Rules for working here live in the `CLAUDE.md` files and the skills.
+- **`project/` is an optional private checkout** (the research lines, `../anima_research`),
+  linked in as a gitignored symlink. Public code runs without it: a path into it is guarded
+  with a message, and a public doc names such a path in a code span marked private, never as
+  a link.
+- Retired lines and benches: the gitignored `_archive/`. Proposals: `docs/{moss,anima}/proposal/`.
 - Docs: one folder per line (`docs/moss/`, `docs/anima/`); docs shared across lines
   (installation, guidebooks, `inference/` for Spectrum / CNS / DAVE) sit at `docs/` — index
   `docs/README.md`.

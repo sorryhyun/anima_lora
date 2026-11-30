@@ -135,7 +135,7 @@ To recover pre-0413 uniform behavior (not recommended — prone to pink-collapse
 
 ### Distillation training
 
-The projection MLP must be trained via distillation before modulation guidance can be used. This trains only `pooled_text_proj` (~8M params) with the rest of the model frozen. **You normally never run this** — the distilled head ships as a release asset and the head is a one-shot artifact, re-distilled only when the base DiT changes. The loop lives in [`project/finished/mod_guidance/`](../../../project/finished/mod_guidance/) (a finished line — the `distill-prep` / `distill-mod` targets were removed with the move; ops in its [`README.md`](../../../project/finished/mod_guidance/README.md), verdicts in [`STATUS.md`](../../../project/finished/mod_guidance/STATUS.md)).
+The projection MLP must be trained via distillation before modulation guidance can be used. This trains only `pooled_text_proj` (~8M params) with the rest of the model frozen. **You normally never run this** — the distilled head ships as a release asset and the head is a one-shot artifact, re-distilled only when the base DiT changes. The loop lives in `project/finished/mod_guidance/` (private) (a finished line — the `distill-prep` / `distill-mod` targets were removed with the move; ops in its `README.md` (`project/finished/mod_guidance/README.md`, private), verdicts in `STATUS.md` (`project/finished/mod_guidance/STATUS.md`, private)).
 
 How distillation works (paper-faithful, Starodubcev et al. §5 — *"we propagate the textual prompt solely through the pooled text embedding, using an unconditional prompt for T5"*):
 
@@ -161,7 +161,7 @@ Phase 2 defaults are tuned to Anima's production environment (`num_steps=20`, `c
 
 #### Step 2 — distill
 
-There is no preset merge chain here (bespoke single-GPU loop) — pass the two hardware knobs by hand: `--grad_ckpt` (+ unsloth CPU offload) and `--blocks_to_swap N`, the `low_vram` equivalents. See the [line README](../../../project/finished/mod_guidance/README.md) for the full preset translation.
+There is no preset merge chain here (bespoke single-GPU loop) — pass the two hardware knobs by hand: `--grad_ckpt` (+ unsloth CPU offload) and `--blocks_to_swap N`, the `low_vram` equivalents. See the line README (`project/finished/mod_guidance/README.md`, private) for the full preset translation.
 
 Invocation (current defaults shown):
 

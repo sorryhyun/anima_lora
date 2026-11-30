@@ -51,6 +51,19 @@ SETS = ("b13_15", "b8", "heads4")
 ON_SHARE = 0.5
 
 
+def reseed_home():
+    """The cjk_anima_reseed line's checkout (readers, ruler scores), which lives in the
+    private research checkout linked in as ``project/``."""
+    home = resolve_under_home(RESEED)
+    if not home.is_dir():
+        raise SystemExit(
+            f"{RESEED} is missing: this bench reads the ruler through the "
+            "cjk_anima_reseed line, which lives in the private research checkout "
+            "(project -> ../anima_research)."
+        )
+    return home
+
+
 class Recorder:
     def __init__(self, anima):
         import torch
@@ -365,7 +378,7 @@ def main():
         "--reread", default="", help="a run dir: read and score its renders again"
     )
     a = p.parse_args()
-    home = resolve_under_home(RESEED)
+    home = reseed_home()
     for q in (
         home,
         home / "src",

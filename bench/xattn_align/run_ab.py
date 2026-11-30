@@ -69,6 +69,19 @@ HANDLE = {"plain": "plain", "twin": "twin", "box_lo": "boxlo",
 TARGET = {"box_lo": 0.1, "box_hi": 0.5}
 
 
+def reseed_home():
+    """The cjk_anima_reseed line's checkout (readers, ruler scores), which lives in the
+    private research checkout linked in as ``project/``."""
+    home = resolve_under_home(RESEED)
+    if not home.is_dir():
+        raise SystemExit(
+            f"{RESEED} is missing: this bench reads the ruler through the "
+            "cjk_anima_reseed line, which lives in the private research checkout "
+            "(project -> ../anima_research)."
+        )
+    return home
+
+
 def configure(name: str) -> None:
     global SET, TAG, OUT, PREFIX, N_TEXT, STATE, STYLE
     SET, TAG, out, PREFIX, N_TEXT = SETS[name]
@@ -288,7 +301,7 @@ def by_seed(d: Path) -> dict[int, Path]:
 
 
 def cmd_read(a) -> None:
-    home = resolve_under_home(RESEED)
+    home = reseed_home()
     sys.path += [str(home), str(home / "src")]
     from common.readers import Readers, load_bgr
     from eval.ruler.score import score_page, score_text
@@ -502,7 +515,7 @@ def main() -> None:
     a = p.parse_args()
     configure(a.set)
     if a.verb == "prompts":
-        home = resolve_under_home(RESEED)
+        home = reseed_home()
         sys.path += [str(home), str(home / "src")]
     globals()[f"cmd_{a.verb}"](a)
 

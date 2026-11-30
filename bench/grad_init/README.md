@@ -182,7 +182,7 @@ real-vs-real floor (0.61) for all six columns, so it cannot rank them. Only
 descriptive fact: `min_snr` stays closest to base (cos 0.941, CMMD 0.33 vs
 0.53–0.56 for the four init arms).
 
-**Blind A/B on general prompts (`e1_blind.py`, 12 `@aak` rows, 28 steps, cfg 4,
+**Blind A/B on general prompts (`e1_blind.py`, now in the private research checkout beside the blind-pairs probe; 12 `@aak` rows, 28 steps, cfg 4,
 2 seeds per set, fresh seeds per set so the shared control never recurs).**
 Direct pairings against the shipped `weight_svd` control, graded blind:
 
