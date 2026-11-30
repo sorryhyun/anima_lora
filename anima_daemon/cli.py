@@ -100,6 +100,10 @@ def cmd_submit(args: argparse.Namespace) -> int:
     argv, rebased = _client.rebase_argv(argv)
     for old, new in rebased:
         print(f"path {old} -> {new}", file=sys.stderr)
+    hits = _client.unlinked_private_paths(argv)
+    if hits:
+        print(_client.unlinked_private_message(hits), file=sys.stderr)
+        return 2
     label = args.label or _label_for(argv)
     cl = _client.ensure_daemon(expected_root=config.ROOT)
     resp = cl.submit_command(

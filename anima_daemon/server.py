@@ -20,7 +20,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, tail
+from . import client, config, tail
 from .manager import JobManager
 from .record import TERMINAL_STATES
 from .tools import TOOLS
@@ -176,6 +176,10 @@ class _Handler(BaseHTTPRequestHandler):
             argv = body.get("argv")
             if not isinstance(argv, list) or not argv:
                 self._send_json({"error": "missing 'argv' for command job"}, 400)
+                return
+            hits = client.unlinked_private_paths([str(a) for a in argv])
+            if hits:
+                self._send_json({"error": client.unlinked_private_message(hits)}, 400)
                 return
             stall_timeout = body.get("stall_timeout")
             try:

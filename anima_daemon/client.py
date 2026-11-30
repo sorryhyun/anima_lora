@@ -121,6 +121,41 @@ def rebase_argv(
     return out, changed
 
 
+# The private research checkout's link in the checkout (`project -> ../anima_research`).
+PRIVATE_LINK = "project"
+
+
+def unlinked_private_paths(
+    argv: list[str], root: str | Path | None = None
+) -> list[str]:
+    """The argv tokens that name ``project/…`` (or ``-m project.…``) when the
+    checkout has no live ``project`` link. Such a job would fail, or create
+    ``project/…`` as a real folder that ``/project`` in .gitignore hides; the
+    daemon refuses it instead. Empty when the link resolves."""
+    root = Path(root or config.ROOT)
+    if (root / PRIVATE_LINK).exists():
+        return []
+    hits: list[str] = []
+    if argv[:1] == ["-m"] and len(argv) > 1:
+        mod = argv[1]
+        if mod == PRIVATE_LINK or mod.startswith(PRIVATE_LINK + "."):
+            hits.append(mod)
+    skip = 2 if argv[:1] in (["-m"], ["-c"]) else 0
+    for tok in argv[skip:]:
+        value = tok.split("=", 1)[1] if tok.startswith("--") and "=" in tok else tok
+        if value == PRIVATE_LINK or value.startswith(PRIVATE_LINK + "/"):
+            hits.append(tok)
+    return hits
+
+
+def unlinked_private_message(hits: list[str], root: str | Path | None = None) -> str:
+    root = Path(root or config.ROOT)
+    return (
+        f"{root / PRIVATE_LINK} is missing or broken (the private research "
+        f"checkout's link); refusing a job that names it: {' '.join(hits)}"
+    )
+
+
 def _resolve_port() -> int:
     info = proc.read_pidfile(config.discover_pidfile())
     if info and info.get("port"):

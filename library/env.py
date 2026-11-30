@@ -55,6 +55,40 @@ def resolve_under_home(path) -> Path:
     return anima_home() / p
 
 
+RESEARCH_LINK = "project"
+
+
+def research_root() -> Path:
+    """The optional private research checkout: ``$ANIMA_RESEARCH_ROOT``, else the
+    ``project`` link (or folder, on a pod) under :func:`anima_home`.
+
+    Raises ``FileNotFoundError`` when it is not there, so a research script
+    never creates ``project/…`` as a real folder that ``.gitignore`` hides.
+    """
+    override = os.environ.get("ANIMA_RESEARCH_ROOT")
+    root = Path(override).expanduser() if override else anima_home() / RESEARCH_LINK
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"research checkout not found at {root}: set ANIMA_RESEARCH_ROOT or "
+            f"link it in as {anima_home() / RESEARCH_LINK}"
+        )
+    return root
+
+
+def resolve_under_research(path) -> Path:
+    """Resolve a path against :func:`research_root` (``cjk_rl/configs/x.toml``).
+
+    Absolute and ``~`` paths pass through. A leading ``project/`` (the spelling
+    from the checkout's root) is dropped, so both spellings resolve alike.
+    """
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        return p
+    if p.parts[:1] == (RESEARCH_LINK,):
+        p = Path(*p.parts[1:])
+    return research_root() / p
+
+
 def load_dotenv(path: Optional[Path] = None) -> dict[str, str]:
     """Read a ``.env`` file into ``os.environ`` (without overriding existing keys).
 

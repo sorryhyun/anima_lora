@@ -583,11 +583,19 @@ def cmd_daemon_run(extra):
         )
         sys.exit(2)
     from anima_daemon.cli import _label_for
-    from anima_daemon.client import rebase_argv
+    from anima_daemon.client import (
+        rebase_argv,
+        unlinked_private_message,
+        unlinked_private_paths,
+    )
 
     argv, rebased = rebase_argv(argv)
     for old, new in rebased:
         print(f"  path {old} → {new}")
+    hits = unlinked_private_paths(argv)
+    if hits:
+        print(unlinked_private_message(hits), file=sys.stderr)
+        sys.exit(2)
 
     _common.run_command(
         label or _label_for(argv), argv, mode=mode, stall_timeout=stall_timeout

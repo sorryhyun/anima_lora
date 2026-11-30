@@ -119,6 +119,33 @@ def test_rebase_argv_from_a_symlinked_research_checkout(tmp_path):
     assert rebase_argv(argv, cwd=root, root=root) == (argv, [])
 
 
+def test_unlinked_private_paths(tmp_path):
+    # without a live project link, a job naming project/… is refused
+    from anima_daemon.client import unlinked_private_paths
+
+    root, research = tmp_path / "anima_lora", tmp_path / "anima_research"
+    root.mkdir()
+    argv = [
+        "project/cjk_rl/run.py",
+        "--config=project/cjk_rl/configs/a.toml",
+        "--out",
+        "configs/x",
+        "--name",
+        "projected",
+    ]
+    want = ["project/cjk_rl/run.py", "--config=project/cjk_rl/configs/a.toml"]
+    assert unlinked_private_paths(argv, root=root) == want
+    assert unlinked_private_paths(["-m", "project.ocr_reader.x"], root=root) == [
+        "project.ocr_reader.x"
+    ]
+    assert unlinked_private_paths(["-c", "project/x", "configs/a"], root=root) == []
+    # a dangling link counts as missing
+    (root / "project").symlink_to(research)
+    assert unlinked_private_paths(argv, root=root) == want
+    research.mkdir()
+    assert unlinked_private_paths(argv, root=root) == []
+
+
 def test_split_daemon_run_args_own_flags_before_script():
     from scripts.tasks.daemon import split_daemon_run_args
 
@@ -848,6 +875,19 @@ def test_submit_stores_captured_env(daemon):
         captured_env={"ANIMA_DIT": "/x.safetensors"},
     )["job_id"]
     assert cl.get(jid)["captured_env"] == {"ANIMA_DIT": "/x.safetensors"}
+
+
+@pytest.mark.core
+def test_submit_refuses_project_paths_without_the_link(daemon, tmp_path, monkeypatch):
+    import urllib.error
+
+    cl, mgr = daemon
+    monkeypatch.setattr(config, "ROOT", tmp_path / "no_link_checkout")
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        cl.submit_command(label="x", argv=["project/cjk_rl/run.py"], start=False)
+    assert exc.value.code == 400
+    assert "project/cjk_rl/run.py" in json.loads(exc.value.read())["error"]
+    assert mgr.list_jobs() == []
 
 
 # --------------------------------------------------------------------------
