@@ -177,6 +177,10 @@ def train(
 ) -> Path:
     """The loop, over already-built ``samples`` (``run_train`` reads the cache;
     a fit smoke passes synthetic ones)."""
+    # The sm_120 FA2 build's fp16 dQ accumulator runs short of range in MOSS's blocks 40 and 41
+    # at 2^0; its 2^-2 variant costs MOSS nothing measurable (report_dq.md in the build's repo).
+    # Read on each backward call, so it applies under compile too; other wheels ignore it.
+    os.environ.setdefault("FLASH_ATTN_FP16ACC_DQ_SHIFT", "-2")
     if req.int8 != "off":
         from library.moss.dit_int8 import base as dit_int8
 
