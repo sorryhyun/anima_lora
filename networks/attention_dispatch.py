@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+import inspect
+import os
+
 import torch
 from typing import Optional, Union
 
@@ -22,6 +25,39 @@ try:
     from flash_attn import flash_attn_f16in_func, flash_attn_f16in_takes
 except ImportError:
     flash_attn_f16in_func = flash_attn_f16in_takes = None
+
+
+# Self-attention blocks whose S = QKᵀ stays on fp32 accumulation, by DiT depth. Block 25 of the
+# 28-block base carries raw logits near 2,400 (the other blocks stay under 350), and two fp16
+# accumulators read 2.2–7.4x stock's error on its dK. A depth that is not a key has not been
+# measured: every call of that model keeps the wheel's default.
+S_ACC_FP32_SELF_BLOCKS = {28: (25,)}
+
+
+def _s_acc_enabled() -> bool:
+    """Whether Anima's calls pick their own S mode by ``flash_attn_f16in_func``'s ``s_acc``.
+
+    Off with ``FLASH_ATTN_FP16ACC_FWD`` set (the variable then decides for every call; empty =
+    the wheel's default) and on a wheel without the argument (its ``all`` is one accumulator,
+    at 1.2–1.3x the error).
+    """
+    if flash_attn_f16in_func is None or "FLASH_ATTN_FP16ACC_FWD" in os.environ:
+        return False
+    return "s_acc" in inspect.signature(flash_attn_f16in_func).parameters
+
+
+def anima_s_acc(num_blocks: int, block: int) -> tuple[Optional[int], Optional[int]]:
+    """``s_acc`` of block ``block``'s self- and cross-attention in a ``num_blocks`` DiT.
+
+    1 is what ``FLASH_ATTN_FP16ACC_FWD=all`` names, QKᵀ in two fp16 accumulators of 64 head
+    dims: stock FlashAttention's error on Anima's calls outside the blocks above, and a LoRA
+    step 4% shorter. 0 is fp32 accumulation, ``None`` the wheel's default. It is an argument
+    of the call and not the process environment, so another model's calls keep their own mode.
+    """
+    if not _s_acc_enabled() or num_blocks not in S_ACC_FP32_SELF_BLOCKS:
+        return None, None
+    return (0 if block in S_ACC_FP32_SELF_BLOCKS[num_blocks] else 1), 1
+
 
 # Flash Attention 4 (flash-attention-sm120) is disabled; see docs/anima/optimizations/fa4.md.
 _flash_attn_4_func_raw = None
@@ -139,11 +175,13 @@ def dispatch_attention(
     v: Optional[torch.Tensor] = None,
     attn_params: Optional[AttentionParams] = None,
     drop_rate: float = 0.0,
+    s_acc: Optional[int] = None,
 ) -> torch.Tensor:
     """Scaled dot-product attention, routed to the active backend.
 
     ``qkv_or_q``/``k``/``v`` are ``[B, L, H, D]`` (or ``qkv_or_q`` a list of
-    such tensors). Returns ``[B, L, H*D]``.
+    such tensors). Returns ``[B, L, H*D]``. ``s_acc`` reaches the sm_120 FlashAttention
+    build's fp16-input call (``anima_s_acc``); ``None`` leaves the wheel's default.
     """
     if isinstance(qkv_or_q, list):
         q, k, v = qkv_or_q
@@ -286,7 +324,10 @@ def dispatch_attention(
                 and not _deterministic
                 and flash_attn_f16in_takes(q, k, v)
             ):
-                x = flash_attn_f16in_func(q, k, v, softmax_scale=scale)
+                if s_acc is None:
+                    x = flash_attn_f16in_func(q, k, v, softmax_scale=scale)
+                else:
+                    x = flash_attn_f16in_func(q, k, v, softmax_scale=scale, s_acc=s_acc)
             else:
                 x = flash_attn_func(
                     q,

@@ -308,6 +308,8 @@ class Attention(nn.Module):
     ) -> None:
         super().__init__()
         self.is_selfattn = context_dim is None
+        # S's accumulation on the sm_120 FlashAttention build; the DiT sets it per block
+        self.s_acc: Optional[int] = None
 
         context_dim = query_dim if context_dim is None else context_dim
         inner_dim = head_dim * n_heads
@@ -422,7 +424,9 @@ class Attention(nn.Module):
             )
         qkv = [q, k, v]
         del q, k, v
-        result = attention_dispatch.dispatch_attention(qkv, attn_params=attn_params)
+        result = attention_dispatch.dispatch_attention(
+            qkv, attn_params=attn_params, s_acc=self.s_acc
+        )
         return self.output_dropout(self.output_proj(result))
 
 
@@ -1427,6 +1431,10 @@ class Anima(nn.Module):
                 for _ in range(num_blocks)
             ]
         )
+        for i, block in enumerate(self.blocks):
+            block.self_attn.s_acc, block.cross_attn.s_acc = (
+                attention_dispatch.anima_s_acc(num_blocks, i)
+            )
 
         self.final_layer = FinalLayer(
             hidden_size=self.model_channels,

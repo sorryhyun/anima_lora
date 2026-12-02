@@ -833,6 +833,7 @@ def test_capture_env_whitelist():
         "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
         "TORCH_LOGS": "recompiles",
         "NCCL_DEBUG": "INFO",
+        "FLASH_ATTN_FP16ACC_FWD": "",
         "ANIMA_DAEMON_PORT": "8765",  # daemon-config → excluded
         "PATH": "/usr/bin",  # never captured
         "VIRTUAL_ENV": "/x/.venv",  # never captured
@@ -846,6 +847,7 @@ def test_capture_env_whitelist():
         "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
         "TORCH_LOGS": "recompiles",
         "NCCL_DEBUG": "INFO",
+        "FLASH_ATTN_FP16ACC_FWD": "",
     }
 
 

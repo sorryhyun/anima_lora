@@ -93,7 +93,15 @@ def source_fingerprint() -> str:
 # Submit-time env capture: a queued job runs with the submitter's shell env,
 # not the daemon's boot env (README POST /jobs). PATH / VIRTUAL_ENV are NOT
 # captured — the daemon must keep resolving its own venv interpreter.
-CAPTURED_ENV_PREFIXES = ("ANIMA_", "CUDA_", "HF_", "PYTORCH_", "TORCH_", "NCCL_")
+CAPTURED_ENV_PREFIXES = (
+    "ANIMA_",
+    "CUDA_",
+    "HF_",
+    "PYTORCH_",
+    "TORCH_",
+    "NCCL_",
+    "FLASH_ATTN_",
+)
 # ANIMA_DAEMON_* configures the daemon itself, not a job — never capture it.
 _CAPTURED_ENV_SKIP_PREFIXES = ("ANIMA_DAEMON_",)
 
