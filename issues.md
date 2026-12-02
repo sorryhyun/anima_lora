@@ -87,9 +87,12 @@ none of the 3.2%.
 
 Open:
 
-- `s_acc=1` with only the last blocks left on `s_acc=0` (from block 40, or from block 25): its
-  step time and its error on every block are not measured. Each block left out gives back about
-  0.73 ms.
+- `s_acc=1` with only the last blocks left on `s_acc=0`, read the same day on the released wheel
+  (the 62 calls, a compiled LoRA step of 947 ms): from block 40, dK at 1.36x stock by median and
+  2.06x on the worst call, the step 28.0 ± 3.5 ms shorter; from block 25, dK at 1.11x by median,
+  the step 7.9 ± 3.5 ms shorter (`s_acc=1` on every block in that run: 31.7 ± 3.5). Which of the
+  two the trainer takes, or neither, is not decided; the LoRA gradient and a training comparison
+  under either are not measured.
 - A constant held per block and subtracted from the keys (a calibrated file, or a tensor carried
   from earlier steps): not built; an outside constant is unread on blocks 29 – 40.
 - The LoRA gradient cannot rank S's modes on MOSS: on the bf16 base a rounding-only change of the
