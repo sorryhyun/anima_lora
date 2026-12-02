@@ -2,7 +2,7 @@
 
 The build (sorryhyun/flash-attention-fp16: fp16-accumulate backward with an fp16
 dQ accumulator, PV forward, ``flash_attn_f16in_func`` with QKᵀ in two fp16 accumulators
-by its ``s_acc`` argument, which Anima's dispatch sets) ships sm_120 kernels only, so it is the
+by its ``s_acc`` argument, which Anima's dispatch and MOSS's blocks set) ships sm_120 kernels only, so it is the
 opt-in ``fa2-sm120`` dependency group, not the default pin. Wheels are
 ``cp310-abi3`` on torch's stable ABI (torch 2.12+, cu132). The Linux wheel holds
 head dims 64, 96, 128 and 256 (96: PaddleOCR-VL's tower at 72; 256: OvisOCR3's LM full

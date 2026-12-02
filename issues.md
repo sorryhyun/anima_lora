@@ -69,30 +69,34 @@ per-head scale of dO, and whether a plain LoRA step at σ near 1 shows it.
 It touches the anchor term's gradient of turbo distillation through one block's cross-attention
 queries and keys. Renders are not affected (O).
 
-## MOSS: every call stays on `s_acc=0` (2026-12-02)
+## MOSS: blocks 0 – 39 run `s_acc=1` above stock's error (2026-12-02)
 
 What was seen, on 62 captured self-attention calls of t2i LoRA steps:
 
 - Under `s_acc=1` the error grows with depth, as the logits do: dK at 1.18x stock by median in
   blocks 1 – 24, 1.57x in blocks 25 – 39, 6.7x in block 40 and 4.0x in block 41, where O is at
   4.0x too. The raw q·k reaches 3,538 in block 40 and 6,745 in block 41.
-- On a compiled LoRA step `s_acc=1` on every block is 30.6 ms shorter of 969 (3.2%).
+- With blocks 40 and 41 on `s_acc=0`: O 1.11x, dQ 1.04x, dK 1.36x, dV 1.19x stock by median,
+  2.06x on the worst call's dK. A compiled LoRA step on it runs at 910 ms, where fp32
+  accumulation runs 939 – 947 and `s_acc=1` on every block 907 – 915 (medians of four and of three runs).
+- With blocks 25 – 41 on `s_acc=0`: dK at 1.11x by median; by the kernel times each block left on
+  `s_acc=0` gives back about 0.7 ms of a step.
 - Taking the mean key off K brings blocks 1 – 39 to 1.1 – 1.2x on dK and block 40 to 1.7x. The
-  mean computed inside the step costs 27 ms of the 30.6; a fixed tensor subtracted costs nothing,
+  mean computed inside the step costs 27 ms of the gain; a fixed tensor subtracted costs nothing,
   and the mean of another image at another σ centers as well on blocks 14 and 28.
 - Block 41 stays at 3.2x on O with the mean off: four head dims carry 86% of its logit.
 
-What the repo does: `library/moss/model.py` passes no `s_acc`, so MOSS runs fp32 accumulation and
-none of the 3.2%.
+What the repo does: `S_ACC_FP32_BLOCKS = {42: (40, 41)}` in `library/moss/model.py` keeps blocks
+40 and 41 on `s_acc=0` and gives blocks 0 – 39 `s_acc=1`, in training and generation, t2i and i2i
+(the user's choice of blocks, 2026-12-02). `FLASH_ATTN_FP16ACC_FWD=` (empty) in the job's
+environment puts every block back on fp32 accumulation.
 
 Open:
 
-- `s_acc=1` with only the last blocks left on `s_acc=0`, read the same day on the released wheel
-  (the 62 calls, a compiled LoRA step of 947 ms): from block 40, dK at 1.36x stock by median and
-  2.06x on the worst call, the step 28.0 ± 3.5 ms shorter; from block 25, dK at 1.11x by median,
-  the step 7.9 ± 3.5 ms shorter (`s_acc=1` on every block in that run: 31.7 ± 3.5). Which of the
-  two the trainer takes, or neither, is not decided; the LoRA gradient and a training comparison
-  under either are not measured.
+- Blocks 25 – 39 run at 1.4 – 1.9x stock on dK. What that does to a trained LoRA is not measured:
+  no LoRA gradient against fp32 and no training comparison under the setting.
+- i2i calls are not measured: their keys include the reference tokens, and the reference rows
+  have calls of their own.
 - A constant held per block and subtracted from the keys (a calibrated file, or a tensor carried
   from earlier steps): not built; an outside constant is unread on blocks 29 – 40.
 - The LoRA gradient cannot rank S's modes on MOSS: on the bf16 base a rounding-only change of the

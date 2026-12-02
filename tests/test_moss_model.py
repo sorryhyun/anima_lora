@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from library.moss import model as moss_model
 from library.moss.generate import denoise
 from library.moss.model import (
     MOSSImageScheduler,
@@ -378,3 +379,58 @@ def test_ref_pos_canvas_is_one_wide_picture(tiny):
         )
     finally:
         tiny.ref_pos = "aligned"
+
+
+def _f16in_with_s_acc(q, k, v, softmax_scale=None, s_acc=None):
+    return q
+
+
+def _f16in_without_s_acc(q, k, v, softmax_scale=None):
+    return q
+
+
+def test_blocks_ask_for_two_fp16_accumulators_but_the_last_two(monkeypatch):
+    monkeypatch.delenv("FLASH_ATTN_FP16ACC_FWD", raising=False)
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_func", _f16in_with_s_acc)
+    modes = [moss_model.block_s_acc(42, i) for i in range(42)]
+    assert modes[40:] == [0, 0]
+    assert modes[:40] == [1] * 40
+    # a depth that was not measured
+    assert moss_model.block_s_acc(4, 0) is None
+
+
+def test_s_acc_is_left_to_the_wheel_when_it_cannot_be_set(monkeypatch):
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_func", _f16in_with_s_acc)
+    for value in ("", "all", "0"):
+        monkeypatch.setenv("FLASH_ATTN_FP16ACC_FWD", value)
+        assert moss_model.block_s_acc(42, 0) is None
+    monkeypatch.delenv("FLASH_ATTN_FP16ACC_FWD")
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_func", _f16in_without_s_acc)
+    assert moss_model.block_s_acc(42, 0) is None
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_func", None)
+    assert moss_model.block_s_acc(42, 0) is None
+
+
+@torch.no_grad()
+def test_each_block_calls_fa2_with_its_s_acc(monkeypatch):
+    calls = []
+
+    def f16in(q, k, v, softmax_scale=None, s_acc="unset"):
+        calls.append(s_acc)
+        return moss_model._sdpa(q, k, v)
+
+    monkeypatch.delenv("FLASH_ATTN_FP16ACC_FWD", raising=False)
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_func", f16in)
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_takes", lambda q, k, v: True)
+    monkeypatch.setattr(moss_model, "_flash_ok", lambda x: True)
+    monkeypatch.setitem(moss_model.S_ACC_FP32_BLOCKS, 4, (3,))
+    torch.manual_seed(0)
+    model = MOSSImageTransformer(
+        dim=96, ffn_dim=128, num_heads=4, num_layers=4, text_dim=32, latent_channels=8
+    ).eval()
+    assert [layer.s_acc for layer in model.layers] == [1, 1, 1, 0]
+    x, e, mask = _inputs(batch=1)
+    model(x, 500.0, e, mask)
+    # the text embedder's two blocks pass no mode, then the four blocks pass theirs
+    assert calls == ["unset", "unset", 1, 1, 1, 0]
+    assert moss_model._S_ACC is None

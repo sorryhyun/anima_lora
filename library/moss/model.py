@@ -40,13 +40,17 @@ Changes from the reference, all additive:
 - Attention: unmasked CUDA bf16 / fp16 calls run FA2 (``flash_attn_func``) on
   ``(B, L, H, D)``; masked (``forward_batched``), CPU and fp32 calls keep the
   reference's SDPA. Same math, a different kernel: FA2 issues no ``% 8``
-  query-length guard under compile.
+  query-length guard under compile. On the sm_120 build each block's calls carry
+  its ``s_acc`` (``block_s_acc``): QKᵀ in two fp16 accumulators but in the last
+  two blocks.
 - ``pack_latents`` / ``unpack_latents``: the FLUX.2 VAE ↔ DiT latent boundary
   (2×2 ``patchify`` + the VAE's BatchNorm statistics).
 """
 
 from __future__ import annotations
 
+import inspect
+import os
 from contextlib import nullcontext
 
 import torch
@@ -68,6 +72,37 @@ try:
     from flash_attn import flash_attn_f16in_func, flash_attn_f16in_takes
 except ImportError:
     flash_attn_f16in_func = flash_attn_f16in_takes = None
+
+# Blocks whose S = QKᵀ stays on fp32 accumulation, by depth. The raw logits grow with depth and
+# reach 3,500 and 6,700 in blocks 40 and 41, where two fp16 accumulators read 4 to 7x stock
+# FlashAttention's error on dK. A depth that is not a key has not been measured: every block of
+# that model keeps the wheel's default.
+S_ACC_FP32_BLOCKS = {42: (40, 41)}
+
+
+def block_s_acc(num_layers, block):
+    """``s_acc`` of block ``block``'s attention calls in a ``num_layers`` DiT, for the sm_120
+    FlashAttention build's ``flash_attn_f16in_func``.
+
+    1 is QKᵀ in two fp16 accumulators of 64 head dims (what ``FLASH_ATTN_FP16ACC_FWD=all``
+    names), 0 fp32 accumulation. ``None`` leaves the wheel's default: a depth outside the
+    table, a wheel without the argument, or ``FLASH_ATTN_FP16ACC_FWD`` set (the variable then
+    decides for every call; empty = the wheel's default). Read when the model is built.
+    """
+    if (
+        num_layers not in S_ACC_FP32_BLOCKS
+        or flash_attn_f16in_func is None
+        or "FLASH_ATTN_FP16ACC_FWD" in os.environ
+        or "s_acc" not in inspect.signature(flash_attn_f16in_func).parameters
+    ):
+        return None
+    return 0 if block in S_ACC_FP32_BLOCKS[num_layers] else 1
+
+
+# The running block's ``s_acc``, set by ``_Block._attend`` around its ``_attention`` call. A
+# global and not an argument: probes replace ``_attention`` with wrappers of its nine-argument
+# call. Under ``torch.compile`` it is a constant of the block's graph.
+_S_ACC = None
 
 
 class _RMSNorm(nn.Module):
@@ -133,7 +168,8 @@ def _attention(
     and values appended to the key set. ``ref_gate = (rows, keep)``: the image
     queries ``rows`` read only the reference keys ``keep`` (``_gate_rows``). Unmasked
     CUDA half-precision calls run FA2, the rest SDPA (the ref-only call is unmasked:
-    its keys are all reference tokens)."""
+    its keys are all reference tokens), with the running block's ``_S_ACC`` on the sm_120
+    build's fp16-input call."""
     shape = (*q.shape[:2], heads, q.shape[-1] // heads)
     q = rotate(q.reshape(shape), rope).to(v.dtype)
     k = rotate(k.reshape(shape), rope).to(v.dtype)
@@ -152,7 +188,9 @@ def _attention(
     def attend(q, k, v, mask=None):
         if mask is None and flash:
             if flash_attn_f16in_func is not None and flash_attn_f16in_takes(q, k, v):
-                return flash_attn_f16in_func(q, k, v)
+                if _S_ACC is None:
+                    return flash_attn_f16in_func(q, k, v)
+                return flash_attn_f16in_func(q, k, v, s_acc=_S_ACC)
             return flash_attn_func(q, k, v)
         return _sdpa(q, k, v, mask)
 
@@ -253,6 +291,17 @@ class _Block(nn.Module):
         # (k, v) export adapters, set by LoRANetwork.apply_to with ref_rank. A tuple,
         # so they stay outside the block's modules (the swapper moves every .weight).
         self.ref_bank = None
+        # QKᵀ's accumulation on the sm_120 FlashAttention build (block_s_acc); the model sets it.
+        self.s_acc = None
+
+    def _attend(self, *args, **kw):
+        """``_attention`` with this block's ``s_acc`` as the running one."""
+        global _S_ACC
+        _S_ACC = self.s_acc
+        try:
+            return _attention(*args, **kw)
+        finally:
+            _S_ACC = None
 
     def forward(
         self,
@@ -339,7 +388,7 @@ class _Block(nn.Module):
         # By keyword and only when set: probes that patch ``_attention`` keep the
         # nine-argument call.
         gate = {} if ref_gate is None else {"ref_gate": ref_gate}
-        attn = _attention(
+        attn = self._attend(
             q, k, v, rope, self.heads, key_mask, ref_start, ref_isolate, ref_kv, **gate
         )
         x = x + _gated(self.proj["o"](attn), gate_a, ref_start)
@@ -371,7 +420,7 @@ class _Block(nn.Module):
             q, raw_k, v = self.qkv(y).chunk(3, -1)
         q = self.q_norm(heads(q)).flatten(2)
         k = self.k_norm(heads(raw_k)).flatten(2)
-        attn = _attention(q, k, v, rope, self.heads)
+        attn = self._attend(q, k, v, rope, self.heads)
         x = x + _gated(base("o", attn), gate_a, None)
         hidden = _affine(self.norm2(x), scale_f, shift_f, None).to(dtype)
         hidden, gate = base("ffn_up_gate", hidden).chunk(2, -1)
@@ -572,6 +621,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         self.layers = nn.ModuleList(
             [_Block(dim, ffn_dim, num_heads) for _ in range(num_layers)]
         )
+        for index, layer in enumerate(self.layers):
+            layer.s_acc = block_s_acc(num_layers, index)
         self.final_norm_video = _RMSNorm(dim)
         self.final_linear_video = nn.Linear(dim, latent_channels, bias=False)
         self.video_head_modulation = nn.Linear(dim, 2 * dim)
