@@ -42,6 +42,8 @@ or regenerate the source, then update the copy.
   regenerating, then publish.
 - DAVE: `dave_alpha.npz` is `networks/calibration/dave_alpha.npz`; `moss_dave_alpha.npz`
   carries `library/moss/calibration/{dave_alpha,massive_channels}.npz`.
+- `fa2.py` in the Anima Adapter Loader and the MOSS Toolkit: `S_ACC_FP32_SELF_BLOCKS` is
+  `networks/attention_dispatch.py`'s, `S_ACC_FP32_BLOCKS` is `library/moss/model.py`'s.
 - MOSS Toolkit:
   - `stream.py` mirrors `library/moss/loader.py::stream_fp32_`.
   - The ref forward (`reference.py`) mirrors `library/moss/model.py`, incl. `_ref_only`
