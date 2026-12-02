@@ -35,9 +35,13 @@ Open:
   step. Its table entry needs the same read on every block.
 - The table was read on the base weights. A merged checkpoint or a trained LoRA could move another
   block's logits to block 25's size; not measured.
-- The setting's own step time and a render under it are not measured. The step A/Bs (a LoRA step
-  393 → 377 ms, a turbo iteration 158 ms shorter of 4.3 s) and the renders ran with block 25 on
-  `s_acc=1` too.
+- A LoRA step and a render under the setting are not measured: the LoRA step A/B (393 → 377 ms)
+  and the renders ran with block 25 on `s_acc=1` too.
+
+Measured since: a turbo iteration under the setting is 152.0 ± 11.8 ms shorter than with every
+call on `s_acc=0` (about 4.3 s an iteration, 80 iterations, the two alternated in one process),
+where `s_acc=1` on every call, block 25 included, read 158.0 ± 9.5. Leaving block 25 out costs
+nothing the two runs can show.
 
 ## Anima: one cross-attention call at σ 1.0 reads far from stock (2026-12-02)
 
