@@ -6,6 +6,8 @@ Orientation and invariants for this repository. Task-shaped detail lives in skil
 .claude/skills`) and in the nested `CLAUDE.md` files: `library/moss/`, `library/qwen21/`,
 `configs/`, `networks/`, `gui/`.
 
+Problems found and not yet fixed or planned: `issues.md`.
+
 **Read memory before the first action of a session.** Only the `MEMORY.md` index loads by
 itself. Read the memory files whose index line bears on the task.
 
