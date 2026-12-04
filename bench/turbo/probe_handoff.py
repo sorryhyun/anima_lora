@@ -8,6 +8,7 @@ student step boundary, in both directions, and renders the result. Forward only.
 Arms per (prompt, seed), one noise per column:
 
   * ``T``      teacher, ``teacher_steps`` Euler steps, cfg ``teacher_cfg``
+               against ``--negative_prompt`` (empty by default)
   * ``S``      student, ``student_steps`` Euler steps, cfg 1
   * ``T>S@b``  teacher down to the student's boundary b (σ of student step b),
                then the student finishes steps b..N-1
@@ -187,6 +188,12 @@ def main() -> None:
     )
     p.add_argument("--teacher_steps", type=int, default=28)
     p.add_argument("--teacher_cfg", type=float, default=4.0)
+    p.add_argument(
+        "--negative_prompt",
+        default="",
+        help="the teacher's negative prompt (the CFG arms' unconditional branch); "
+        "empty by default, `make test` renders with a quality-tag negative",
+    )
     p.add_argument("--flow_shift", type=float, default=3.0)
     p.add_argument("--ts_handoffs", default="1,2,3", help="T>S boundaries")
     p.add_argument("--st_handoffs", default="1,2", help="S>T boundaries")
@@ -264,6 +271,7 @@ def main() -> None:
         vae=opts.vae,
         text_encoder=opts.text_encoder,
         prompt=prompts[0],
+        negative_prompt=opts.negative_prompt,
         save_path="output/tests/_handoff",
         infer_steps=T,
         guidance_scale=opts.teacher_cfg,
