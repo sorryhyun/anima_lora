@@ -107,6 +107,10 @@ dependencies = [
     # OCR reader train / eval / gate scripts (private OCR reader line).
     "pandas>=3.0.3",
     "datasets>=4.8.5",
+    # Kanji readings for placing furigana in the ruby label version (private OCR reader line).
+    "pykakasi>=2.3.0",
+    # pykakasi -> deprecated -> wrapt; prerelease = "allow" would take a dev build.
+    "wrapt>=2.0,<2.6.0.dev0",
 ]
 
 [project.optional-dependencies]
