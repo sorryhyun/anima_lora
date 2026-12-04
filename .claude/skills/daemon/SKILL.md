@@ -136,7 +136,7 @@ CLI). Covers train.py methods, `make turbo` **and** moss train (`scripts/moss/tr
 run-status RUN=<name>` prints that job's `daemon-jobs` line (state, `rc=`, job dir) — read
 the step off `make daemon-log JOB=<id>`.
 
-It scans an inline run's `output/logs/<name>.progress.jsonl` and a daemon job's
+It scans an inline run's `output/logs/progress/<name>.progress.jsonl` and a daemon job's
 `output/daemon/jobs/<id>/progress.jsonl` (a daemon run's dir under `output/logs/` holds the
 snapshot + TB events but no stream). It defaults to the newest stream from either, or
 names the daemon's running job while that has no stream yet (a train loop still loading).

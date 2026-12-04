@@ -586,7 +586,12 @@ def train(
             sampler.render(transformer, attached, tag)
 
     sink_path = command_job_path(
-        str(out_path.parent.parent / "logs" / f"{out_path.stem}.progress.jsonl")
+        str(
+            out_path.parent.parent
+            / "logs"
+            / "progress"
+            / f"{out_path.stem}.progress.jsonl"
+        )
     )
     sink = ProgressSink(sink_path, run=out_path.stem, method="moss", preset=None)
     sink.run_start(

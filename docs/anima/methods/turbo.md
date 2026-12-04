@@ -199,7 +199,7 @@ live TB scalars:
   pid is gone). Defaults to the newest run; `RUN=<output_name|job id>` picks one,
   `ARGS="--list"` reports all, `ARGS="--json"` for a machine-readable digest. The
   stream is `output/daemon/jobs/<id>/progress.jsonl` for a daemon job (`make turbo
-  --queue`, `make daemon-run`) and `output/logs/<output_name>.progress.jsonl` for an
+  --queue`, `make daemon-run`) and `output/logs/progress/<output_name>.progress.jsonl` for an
   inline run (`--no_log` disables it).
 - The console — the tqdm postfix on a TTY; redirected or daemon-headless, the
   same numbers come out as a greppable `step N/total … it/s … ETA` line at

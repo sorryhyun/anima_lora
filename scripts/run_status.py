@@ -11,7 +11,7 @@ Prints step N/total, rate, ETA, last losses, last checkpoint, and whether the
 run is still alive (``running``), finished (``ok``), or died (``error`` /
 ``stopped`` / ``dead``), for any run that emits the sink.
 
-An inline run writes ``output/logs/<output_name>.progress.jsonl``; a daemon job
+An inline run writes ``output/logs/progress/<output_name>.progress.jsonl``; a daemon job
 writes ``output/daemon/jobs/<id>/progress.jsonl``, a bare filename, so a run name
 there is matched against the ``run_start`` event inside the stream (a job id
 works as a target as well).
@@ -146,9 +146,12 @@ def _resolve(target: str | None, logs_dir: Path, jobs_dir: Path | None) -> Path:
         direct = resolve_under_home(target)
         if direct.is_file():
             return direct
-        named = logs_dir / f"{target}{_SUFFIX}"
-        if named.is_file():
-            return named
+        for named in (
+            logs_dir / "progress" / f"{target}{_SUFFIX}",
+            logs_dir / f"{target}{_SUFFIX}",
+        ):
+            if named.is_file():
+                return named
         # A run name that doesn't sit flat in logs_dir: a nested logs/<run>/ dir,
         # or a daemon job dir (matched on the in-stream run name, or the job id).
         # Streams are newest-first, so the first hit is the latest run of a name

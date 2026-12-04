@@ -42,8 +42,10 @@ def test_resolve_path_default_derives_to_sibling_logs_dir(tmp_path):
         progress_jsonl=None, output_dir=str(ckpt), output_name="my_run"
     )
     resolved = ProgressSink.resolve_path(args)
-    # sibling logs/ dir, not the checkpoint dir
-    assert resolved == os.path.join(str(tmp_path), "logs", "my_run.progress.jsonl")
+    # sibling logs/progress/ dir, not the checkpoint dir
+    assert resolved == os.path.join(
+        str(tmp_path), "logs", "progress", "my_run.progress.jsonl"
+    )
 
 
 def test_command_job_path_prefers_the_daemon_job_dir(tmp_path, monkeypatch):

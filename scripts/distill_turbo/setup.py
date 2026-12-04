@@ -332,7 +332,7 @@ def _build_logging(args, cfg: TurboConfig):
         )
 
     # Under the daemon the stream goes to the job dir (`make run-status RUN=<job id>`);
-    # inline, logs/<output_name>.progress.jsonl.
+    # inline, logs/progress/<output_name>.progress.jsonl.
     # --no_log keeps the console lines and drops the stream.
     sink_path = None if cfg.no_log else command_job_path(ProgressSink.resolve_path(cfg))
     progress_sink = ProgressSink(

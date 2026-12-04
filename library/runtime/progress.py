@@ -242,7 +242,7 @@ class ProgressSink:
     def resolve_path(args) -> Optional[str]:
         """Resolve the JSONL path from args, or ``None`` to disable.
 
-        ``--progress_jsonl`` unset → ``<output_dir>/../logs/<output_name>.progress.jsonl``
+        ``--progress_jsonl`` unset → ``<output_dir>/../logs/progress/<output_name>.progress.jsonl``
         (keeps the checkpoint dir to model artifacts); empty / ``none`` /
         ``off`` → disabled; else that path. The daemon always passes an
         explicit per-job path.
@@ -259,7 +259,7 @@ class ProgressSink:
         output_name = getattr(args, "output_name", None) or "run"
         # output_dir with no parent component: logs/ goes inside it
         parent = os.path.dirname(os.path.normpath(output_dir))
-        logs_dir = os.path.join(parent or output_dir, "logs")
+        logs_dir = os.path.join(parent or output_dir, "logs", "progress")
         return os.path.join(logs_dir, f"{output_name}.progress.jsonl")
 
     def _emit(self, ev: str, **fields: Any) -> None:

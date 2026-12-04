@@ -189,7 +189,7 @@ def add_training_arguments(parser: argparse.ArgumentParser, support_dreambooth: 
         type=str,
         default=None,
         help="path to the structured progress JSONL event stream. Unset → derive "
-        "<output_dir>/<output_name>.progress.jsonl (default on). Pass an empty string "
+        "<output_dir>/../logs/progress/<output_name>.progress.jsonl (default on). Pass an empty string "
         "/ 'none' / 'off' to disable.",
     )
     parser.add_argument(
