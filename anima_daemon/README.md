@@ -153,7 +153,7 @@ verbatim. `config_snapshot` (a merged config dict) or `config_file` (a path) pin
 the exact config; without one the daemon re-runs the `base → preset → method →
 overrides` merge at launch, so a config edit made while the job is queued reaches
 it. Optional `captured_env` is a whitelisted snapshot of the submitter's shell (`ANIMA_*`,
-`CUDA_*`, `HF_*`, `PYTORCH_*`, `TORCH_*`, `NCCL_*`, `FLASH_ATTN_*`) layered under the job's env at
+`CUDA_*`, `HF_*`, `PYTORCH_*`, `TORCH_*`, `NCCL_*`, `FLASH_ATTN_*`, `TORCHINDUCTOR_*`, `TRITON_*`) layered under the job's env at
 spawn (**daemon-env ← captured_env ← extra_env**). The Python client and MCP
 bridge fill it automatically; pass `{}` to opt out.
 
