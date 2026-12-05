@@ -11,11 +11,11 @@ output/
 .vscode/
 # Ship the SmoothQuant-style per-channel calibration as a vendored asset —
 # small (~3.5MB), strictly an input-magnitude prior on the base DiT, not a
-# checkpoint. Regenerate via `bench/channel_stats/analyze_lora_input_channels.py`.
+# checkpoint. Built by calibration/analyze_lora_input_channels.py (private checkout).
 !networks/calibration/channel_stats.safetensors
 !networks/calibration/cond_channel_stats.safetensors
 !networks/calibration/channel_mean.safetensors
-# MOSS-Image's (scripts/calibration/moss_channel_stats.py), same role.
+# MOSS-Image's (calibration/moss_channel_stats.py, private), same role.
 !library/moss/calibration/channel_stats.safetensors
 !library/moss/calibration/channel_mean.safetensors
 !library/moss/calibration/tone_dirs.safetensors

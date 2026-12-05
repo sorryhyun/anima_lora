@@ -66,7 +66,7 @@ The scale is absorbed into the down-projection, and **whether that tensor is tra
 
 ## EasyControl cond stream (`cond_channel_stats.safetensors`)
 
-The EasyControl cond LoRA (`networks/methods/easycontrol.py::_LoRAProj`) sees clean reference latents, not the noisy main stream, so its activation profile diverges from the main calibration: cosine(main, cond) is median 0.93 but p10 0.71 / min 0.56, and `output/calibration/cond_stream_profile.json` shows reusing the main file would make `mlp.layer2` dominance *worse* (negative transfer efficiency — block-7 layer2: 28× raw → 104× with the transferred scale). Hence the separate cond-specific calibration, wired 2026-06-09 and loaded by `_load_cond_channel_scales` with the same α from `channel_scaling_alpha`. Regenerate with `scripts/calibration/cond_stream_profile.py`.
+The EasyControl cond LoRA (`networks/methods/easycontrol.py::_LoRAProj`) sees clean reference latents, not the noisy main stream, so its activation profile diverges from the main calibration: cosine(main, cond) is median 0.93 but p10 0.71 / min 0.56, and `output/calibration/cond_stream_profile.json` shows reusing the main file would make `mlp.layer2` dominance *worse* (negative transfer efficiency — block-7 layer2: 28× raw → 104× with the transferred scale). Hence the separate cond-specific calibration, wired 2026-06-09 and loaded by `_load_cond_channel_scales` with the same α from `channel_scaling_alpha`. Built by `calibration/cond_stream_profile.py` (private checkout).
 
 Unlike the LoRA family (see save/load below), the cond stream has no save-time bake — `inv_scale` ships in the EasyControl checkpoint as a persistent buffer. External consumers that aren't `inv_scale`-aware (e.g. the standalone `~/ComfyUI-EasyControl-KSamplerCompat` node) will mis-scale a channel-scaled checkpoint; in-repo inference pre-allocates and loads it correctly.
 
@@ -78,22 +78,11 @@ At save time `bake_inv_scale` (`networks/lora_modules/lora.py`) folds `inv_scale
 
 Round-trip is covered by `tests/test_per_channel_scaling_roundtrip.py`.
 
-## Regenerating the calibration
+## How the calibration was built
 
-```bash
-python scripts/calibration/analyze_lora_input_channels.py --per_artist \
-    --dit models/diffusion_models/anima-base-v1.0.safetensors \
-    --dump_channel_stats networks/calibration/channel_stats.safetensors
-```
+The shipped file comes from `calibration/analyze_lora_input_channels.py` (private checkout), run with `--per_artist` on `anima-base-v1.0`. The script registers `forward_pre_hook` on every `nn.Linear` in the DiT, accumulates per-input-channel `sum|x|` and token count over a small batch of cached samples at 5 flow-matching sigmas, then writes one `mean|x|` vector per LoRA-target Linear. 16 samples × 5 sigmas saturates the calibration in practice; `--per_artist` (71 samples on the current dataset) broadens coverage without changing per-group dominance numbers meaningfully. The σ grid and image content barely matter: calibration is σ-grid-insensitive and content-agnostic (private measurement) — the dominance structure is weight/architecture-driven.
 
-The script registers `forward_pre_hook` on every `nn.Linear` in the DiT, accumulates per-input-channel `sum|x|` and token count over a small batch of cached samples at 5 flow-matching sigmas, then writes one `mean|x|` vector per LoRA-target Linear. 16 samples × 5 sigmas saturates the calibration in practice; `--per_artist` (71 samples on the current dataset) broadens coverage without changing per-group dominance numbers meaningfully. The σ grid and image content barely matter: calibration is σ-grid-insensitive and content-agnostic (private measurement) — the dominance structure is weight/architecture-driven.
-
-Only regenerate when:
-
-- The base DiT weights change (different normalization → different DC-bias channels).
-- The set of adapted Linears widens (new attention/MLP layers exposed by the trainer).
-
-See `scripts/calibration/README.md` for the script flags and the output JSON layout.
+It is rebuilt when the base DiT weights change (different normalization → different DC-bias channels) or the set of adapted Linears widens.
 
 ## When this helps more
 
@@ -115,4 +104,3 @@ The bench analysis confirms the precondition (20–100× per-channel dominance, 
 - `networks/methods/easycontrol.py::_load_cond_channel_scales` / `_LoRAProj` — cond-stream wiring.
 - `networks/lora_anima/loading.py` — q/k/v split/refuse handling for `inv_scale`.
 - `tests/test_per_channel_scaling_roundtrip.py` — save → load → rebuild forward-equality check.
-- `scripts/calibration/` — calibration scripts (`analyze_lora_input_channels.py`, `cond_stream_profile.py`), README and dominance analysis.

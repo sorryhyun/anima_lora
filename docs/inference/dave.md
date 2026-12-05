@@ -30,7 +30,7 @@ The edit applies to both the cond and uncond CFG forwards (a uniform representat
 
 ## Why it works on Anima — premise verified
 
-DAVE's decomposition (DC = seed-shared conditioning, AC = seed-specific structure) is real on Anima. The Phase-0 probe (`bench/dave/probe_dc_convergence.py`, 8 seeds × 24 steps, CFG 4.0) measured cross-seed cosine similarity of the disjoint DC vs AC residual per (step, block):
+DAVE's decomposition (DC = seed-shared conditioning, AC = seed-specific structure) is real on Anima. The Phase-0 probe (`calibration/dave_probe.py`, private checkout, 8 seeds × 24 steps, CFG 4.0) measured cross-seed cosine similarity of the disjoint DC vs AC residual per (step, block):
 
 | early steps | DC sim | AC sim | gap |
 |---|---|---|---|
@@ -90,7 +90,7 @@ python inference.py --dave auto --dave_strength 0.3   ...
 
 ## The mask artifact
 
-`networks/calibration/dave_alpha.npz` (loaded by `--dave auto`), derived offline by `bench/dave/derive_alpha_mask.py` from the Phase-0 probe — no GPU run:
+`networks/calibration/dave_alpha.npz` (loaded by `--dave auto`), derived offline from the Phase-0 probe by `calibration/dave_derive_alpha.py` (private checkout) — no GPU run:
 
 | key | meaning |
 |---|---|
@@ -100,7 +100,7 @@ python inference.py --dave auto --dave_strength 0.3   ...
 | `dc_thresh` / `gap_eps` / `block_cap` | the membership rule (`0.99` / `0.03` / `18`) |
 | `source_probe` | provenance |
 
-Re-derive with `uv run python bench/dave/derive_alpha_mask.py` (reads the latest `bench/dave/results/*/per_block.npz`). The mask must have one entry per block — re-derive from a probe on this model if the block count changes.
+The mask must have one entry per block, so it covers the 28-block base only; `--dave` on another depth stops with an error.
 
 ## Composition
 
@@ -143,8 +143,7 @@ The hooks are removed after each generation (the model is shared across seeds �
 | `library/inference/generation.py` | arms DAVE from `--dave`, removes hooks in a `finally`. |
 | `library/inference/args.py` | `--dave*` CLI surface. |
 | `scripts/tasks/inference.py` | `DAVE=1` make lever + `_dave_flags`. |
-| `bench/dave/derive_alpha_mask.py` | offline flat-pool mask derivation → the shipped npz. |
-| `bench/dave/probe_dc_convergence.py` | Phase-0 premise probe (read-only). |
+| `calibration/dave_probe.py`, `calibration/dave_derive_alpha.py` (private checkout) | Phase-0 premise probe; offline flat-pool mask derivation → the shipped npz. |
 | `bench/dave/eyeball.py` | dose/window visual sweeps. |
 | `networks/calibration/dave_alpha.npz` | shipped flat 8–18 mask (`--dave auto`). |
 

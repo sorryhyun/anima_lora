@@ -466,8 +466,8 @@ compose them when a MOD failure survives re-rolling.
 
 | File | Role |
 |---|---|
-| `probe_dc_convergence.py` | Phase-0 premise probe (read-only block hooks → `per_block.npz`). |
-| `derive_alpha_mask.py` | Phase-1/2d offline mask: `per_block.npz` → flat pool `networks/calibration/dave_alpha.npz`. |
+| `probe_dc_convergence.py` → `calibration/dave_probe.py` (private checkout) | Phase-0 premise probe (read-only block hooks → `per_block.npz`). |
+| `derive_alpha_mask.py` → `calibration/dave_derive_alpha.py` (private checkout) | Phase-1/2d offline mask: `per_block.npz` → flat pool `networks/calibration/dave_alpha.npz`. |
 | `eyeball.py` | Phase-2 sweep: baseline vs DAVE configs × seeds → `output/tests/dave/`. |
 | `probe_patch_imprint.py` | Phase-3 analytic dot-predictor: per-block patch-grid imprint → measured block cap. |
 | `probe_mod_presence.py` | Phase-4 sanity: same-seed MOD-on/off ΔDC per block (MOD is present + common-mode, not a no-op). |

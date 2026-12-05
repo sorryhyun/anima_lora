@@ -6,7 +6,7 @@ AC residual ``h − μ`` carries the seed-specific structure::
 
     ĥ^ℓ = h^ℓ − (1 − α_ℓ) · μ^ℓ,   1 − α_ℓ = strength · w(ℓ)
 
-``w(ℓ)`` is the offline "Power Ratio" gate (``bench/dave/derive_alpha_mask.py``);
+``w(ℓ)`` is the offline "Power Ratio" gate (``calibration/dave_derive_alpha.py``, private);
 the edit is σ-gated to ``[--dave_sigma_lo, --dave_sigma_hi]``. See
 ``docs/inference/dave.md``.
 
@@ -57,8 +57,8 @@ def _load_weight(path: str, num_blocks: int) -> np.ndarray:
     resolved = resolve_under_home(p)
     if not Path(resolved).exists():
         raise FileNotFoundError(
-            f"DAVE mask not found: {resolved}. Derive it with "
-            "`uv run python bench/dave/derive_alpha_mask.py`."
+            f"DAVE mask not found: {resolved}. The repo ships it; restore it "
+            "with `git checkout -- networks/calibration/dave_alpha.npz`."
         )
     w = np.load(resolved)["weight"].astype(np.float64)
     if w.shape[0] != num_blocks:

@@ -71,16 +71,9 @@ python inference.py --sampler er_sde --cns auto   ...   # shipped γ, full stren
 
 Cross-aspect variation is cosmetic (β MAD ~0.01, same conclusion as `project_dcw_bucket_prior_cosmetic`), so one averaged `(1, T, F)` γ ships and serves any resolution — the recolorer's nearest-aspect select degrades to index 0. Radial bins are normalized to [0, 1], so a γ calibrated at one grid maps onto any other shape by bin index. Caveat: all calibrated aspects are 4200-token, AR 0.6–1.34; extreme shapes are unmeasured extrapolation.
 
-## Calibration: `scripts/calibration/cns_calibrate.py`
+## Calibration
 
-```bash
-python scripts/calibration/cns_calibrate.py --cfg 4.0 --n_aspects 3            # compiled (default)
-python scripts/calibration/cns_calibrate.py --cfg 4.0 --no-compile            # eager
-# probe the adapter instead of base (γ is LoRA-transparent per Phase 0):
-python scripts/calibration/cns_calibrate.py --cfg 4.0 --extra --lora_weight output/ckpt/<x>.safetensors
-```
-
-Drives the Phase-0 euler capture across the deploy config — `--cfg 4.0` at the top-`--n_aspects` `DCW_ASPECT_BUCKETS` — and bundles per-aspect γ into the shipped npz (with `--average_aspects`, default on). γ is measured from the deterministic euler ODE (Eq. 8); the recoloring then applies on er_sde. Prompts are real captions (richest/most-tags across distinct artists, from preprocessed stems → `image_dataset/*.txt`), not synthetic — they matter: real-vs-synthetic β MAD 0.036, ~3–5× the cross-aspect MAD. GPU-heavy (3 aspects × prompts × seeds at cfg=4); loads the DiT once, precomputes all text, frees the TE before the loop (TE→free→DiT invariant), and compiles by default (the 3 default aspects are all token-count 4200 → one native-flatten graph reused across them). `gamma_probe.py` is the single-config read-only Phase-0 staircase check; `calibrate.py` reuses its helpers.
+The shipped γ comes from `calibration/cns_calibrate.py` (private checkout), run at `--cfg 4.0 --n_aspects 3`. It drives the Phase-0 euler capture across the deploy config — `--cfg 4.0` at the top-`--n_aspects` `DCW_ASPECT_BUCKETS` — and bundles per-aspect γ into the shipped npz (with `--average_aspects`, default on). γ is measured from the deterministic euler ODE (Eq. 8); the recoloring then applies on er_sde. Prompts are real captions (richest/most-tags across distinct artists, from preprocessed stems → `image_dataset/*.txt`), not synthetic — they matter: real-vs-synthetic β MAD 0.036, ~3–5× the cross-aspect MAD. GPU-heavy (3 aspects × prompts × seeds at cfg=4); loads the DiT once, precomputes all text, frees the TE before the loop (TE→free→DiT invariant), and compiles by default (the 3 default aspects are all token-count 4200 → one native-flatten graph reused across them). `gamma_probe.py` beside it is the single-config read-only Phase-0 staircase check.
 
 The shipped file was recalibrated on 2026-11-15 on the fp32 stream, the generation default (cfg 4, 3 aspects × 16 captions × 1 seed; aggregate σ50 0.537–0.542 per aspect). The stream changes γ: with four captions and two seed pairs matched at 1200×896, γ reads 0.02–0.05 higher on fp32 in the mid and high bands at σ 0.3–0.8 (σ50 +0.01–0.03 there, low bands unchanged), against a seed-set spread of 0.002–0.01. The recolor amplitude it produces moves by 0.5% (median) and 2% (p90) per band, the size of the seed-set spread. Against the 2026-05-31 bf16 file the new one differs by 0.8% / 2.4%.
 
@@ -138,11 +131,10 @@ One implementation divergence worth noting: Alg. 1 renormalizes by a single glob
 | `library/inference/sampling.py` | `ERSDESampler._sample_noise` — the recolor seam (white draw → `cns.recolor(white, σ_s)`); injection at `step()`. |
 | `library/inference/generation.py` | `_build_cns_recolorer` — builds from `--cns` / `--cns_strength`, warns if `--sampler` injects no noise. |
 | `inference.py` | `--cns` / `--cns_strength` CLI surface. |
-| `scripts/calibration/cns_calibrate.py` | Phase-1 completion-matrix calibration → the shipped npz + per-aspect γ heatmaps next to it. |
-| `scripts/calibration/gamma_probe.py` | Phase-0 read-only staircase check (one config). |
+| `calibration/cns_calibrate.py`, `calibration/gamma_probe.py` (private checkout) | Phase-1 calibration → the shipped npz; Phase-0 staircase check. |
 | `_archive/bench/cns/plan.md` | Precondition, phase log, composition tensions. |
 | `networks/calibration/cns_gamma.npz` | Shipped completion matrix (`--cns auto`). |
-| `networks/calibration/moss_cns_gamma*.npz` | MOSS-Image γ (`scripts/calibration/moss_cns_calibrate.py`, 50 steps). `library.moss.cns.GAMMA_PATHS` maps (variant, cfg) → file; `MossCNS.from_spec("auto", variant, cfg)` takes the nearest calibrated cfg. Table below. |
+| `networks/calibration/moss_cns_gamma*.npz` | MOSS-Image γ (`calibration/moss_cns_calibrate.py`, private checkout, 50 steps). `library.moss.cns.GAMMA_PATHS` maps (variant, cfg) → file; `MossCNS.from_spec("auto", variant, cfg)` takes the nearest calibrated cfg. Table below. |
 
 MOSS-Image γ files (aggregate σ50 / low−high spread at 1344×768; the Base cfg-3 file at 1024², its only size). `scripts/moss/generate.py` has no CNS flag: the files are read by `library.moss.cns` (`lora_ab.py`'s `cns` arms) and by the ComfyUI Spectrum node's `er_sde_cns`, which picks one by variant and cfg.
 

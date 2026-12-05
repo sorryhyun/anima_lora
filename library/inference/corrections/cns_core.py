@@ -26,7 +26,7 @@ import torch
 def radial_bins(h: int, w: int, n_bins: int) -> tuple[np.ndarray, np.ndarray]:
     """Radial-frequency bin index per FFT cell + bin centers in [0, 1].
 
-    Kept identical to ``scripts/calibration/gamma_probe.py::_radial_bins``.
+    The calibrator bins with this same function.
     ``r / r.max()`` makes bin centers independent of (h, w), so a γ calibrated
     on one grid maps onto another by bin index.
     """
@@ -85,8 +85,8 @@ class CNSRecolorer:
         """Construct from an already-resolved ``.npz`` path."""
         if not Path(resolved_path).exists():
             raise FileNotFoundError(
-                f"CNS calibration not found: {resolved_path}. Generate it with "
-                "`python scripts/calibration/cns_calibrate.py` (cfg=4.0, top-3 aspects)."
+                f"CNS calibration not found: {resolved_path}. The repo ships the "
+                "`networks/calibration/*cns_gamma*.npz` tables; restore with `git checkout`."
             )
         d = np.load(resolved_path)
         return cls(d["gamma"], d["aspects"], d["sigmas"], strength=strength)

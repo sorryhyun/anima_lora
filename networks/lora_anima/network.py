@@ -526,10 +526,8 @@ class LoRANetwork(_NetworkMetricsMixin, torch.nn.Module):
                 logger.warning(
                     f"channel_scaling: {len(self._channel_scale_misses)} DiT modules "
                     f"have no calibration stats (first: {self._channel_scale_misses[:3]}). "
-                    f"These will train without input rebalancing — regenerate the vendored "
-                    f"calibration with `python scripts/calibration/analyze_lora_input_channels.py "
-                    f"--per_artist --dump_channel_stats networks/calibration/channel_stats.safetensors` "
-                    f"if this is unexpected."
+                    f"These will train without input rebalancing (the shipped "
+                    f"calibration covers the 28-block base)."
                 )
 
         if self._channel_mean_misses:

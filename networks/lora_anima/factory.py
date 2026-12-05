@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 # Vendored SmoothQuant-style calibration — ships in-tree (~3.5 MB) so deploys
 # (including custom_nodes/*/_vendor/ trees) work without a separate download.
-# Regenerate via `scripts/calibration/analyze_lora_input_channels.py`.
+# Built by `calibration/analyze_lora_input_channels.py` (private checkout).
 _CHANNEL_STATS_PATH = (
     Path(__file__).resolve().parent.parent / "calibration" / "channel_stats.safetensors"
 )
@@ -60,10 +60,9 @@ def _load_channel_scales(
 
     if not _CHANNEL_STATS_PATH.is_file():
         raise FileNotFoundError(
-            f"vendored channel stats missing at {_CHANNEL_STATS_PATH}. "
-            f"Regenerate with:\n"
-            f"  python scripts/calibration/analyze_lora_input_channels.py "
-            f"--per_artist --dump_channel_stats {_CHANNEL_STATS_PATH}"
+            f"vendored channel stats missing at {_CHANNEL_STATS_PATH}. The repo "
+            f"ships it; restore it with `git checkout`, or set "
+            f"channel_scaling_alpha=0 to disable."
         )
     from safetensors.torch import load_file as _load_channel_stats_file
 
@@ -92,9 +91,8 @@ def _load_channel_mean(
         return None
     if not _CHANNEL_MEAN_PATH.is_file():
         raise FileNotFoundError(
-            f"down_init='weight_svd_nodc' needs {_CHANNEL_MEAN_PATH}. Generate with:\n"
-            f"  python scripts/calibration/analyze_lora_input_channels.py "
-            f"--per_artist --dump_channel_mean {_CHANNEL_MEAN_PATH}"
+            f"down_init='weight_svd_nodc' needs {_CHANNEL_MEAN_PATH}. The repo "
+            f"ships it; restore it with `git checkout`."
         )
     from safetensors.torch import load_file
 

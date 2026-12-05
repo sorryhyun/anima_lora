@@ -9,7 +9,7 @@ filter, and that octave is the one CNS feeds late. The reshape is
 stays white under it, and γ is per-channel scale-invariant.
 
 γ comes from the deterministic Euler trajectory (``gamma_for_trajectory``, the
-same estimator as ``scripts/calibration/gamma_probe.py``); the recolor applies on
+same estimator the private checkout's ``calibration/gamma_probe.py`` uses); the recolor applies on
 ``sampler="er_sde"`` only. ``MossCNS.auto`` picks the shipped γ calibrated for the
 variant at the cfg nearest the sampler's (``GAMMA_PATHS``).
 """
@@ -25,7 +25,7 @@ from library.env import resolve_under_home
 from library.inference.corrections.cns_core import CNSRecolorer, radial_bins
 from library.moss.model import patchify, unpatchify
 
-# (variant, cfg) → γ from scripts/calibration/moss_cns_calibrate.py (50 steps).
+# (variant, cfg) → γ from calibration/moss_cns_calibrate.py (private checkout; 50 steps).
 GAMMA_PATHS = {
     ("base", 3.0): "networks/calibration/moss_cns_gamma.npz",
     ("base", 4.0): "networks/calibration/moss_cns_gamma_cfg4.npz",

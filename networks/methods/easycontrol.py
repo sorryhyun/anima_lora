@@ -71,7 +71,7 @@ _BODY_PREFIXES = ("target_lora_", "adapter_lora.", "ext_lora_")
 
 # Cond-stream channel scaling uses a COND-SPECIFIC calibration — the LoRA-family
 # main-stream file does NOT transfer to the cond stream (post-GELU mlp.layer2
-# inputs diverge; xfer_eff ~0.06). See scripts/calibration/cond_stream_profile.py.
+# inputs diverge; xfer_eff ~0.06). Built by calibration/cond_stream_profile.py (private checkout).
 _COND_CHANNEL_STATS_PATH = (
     Path(__file__).resolve().parent.parent
     / "calibration"
@@ -106,8 +106,8 @@ def _load_cond_channel_scales(alpha: float) -> Optional[dict]:
     if not _COND_CHANNEL_STATS_PATH.is_file():
         raise FileNotFoundError(
             f"cond channel calibration missing at {_COND_CHANNEL_STATS_PATH}. "
-            "Regenerate via `scripts/calibration/cond_stream_profile.py "
-            "--dump_cond_stats ...`, or set channel_scaling_alpha=0 to disable."
+            "The repo ships it; restore it with `git checkout`, or set "
+            "channel_scaling_alpha=0 to disable."
         )
     from safetensors.torch import load_file
 

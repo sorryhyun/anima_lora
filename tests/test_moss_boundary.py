@@ -20,7 +20,6 @@ MOSS = ROOT / "library" / "moss"
 _MOSS_HOMES = (
     "library/moss/",
     "scripts/moss/",
-    "scripts/calibration/moss_",
     "scripts/tasks/training.py",  # the i2i cache job, from torch-free requests
     "gui/moss/",
     "bench/moss_",

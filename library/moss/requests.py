@@ -653,13 +653,13 @@ class TrainRequest(Request):
     channel_stats: str = _f(
         "library/moss/calibration/channel_stats.safetensors",
         "per-target mean|x| calibration for svd_drop_loud (from "
-        "scripts/calibration/moss_channel_stats.py on Base)",
+        "calibration/moss_channel_stats.py on Base, private checkout)",
         advanced=True,
     )
     channel_mean: str = _f(
         "library/moss/calibration/channel_mean.safetensors",
         "per-target signed token-mean x̄ for down_init weight_svd_nodc (from "
-        "scripts/calibration/moss_channel_stats.py on Base)",
+        "calibration/moss_channel_stats.py on Base, private checkout)",
         advanced=True,
     )
     lr: float = _f(

@@ -3,7 +3,7 @@
 Numerics live in :mod:`library.inference.corrections.cns_core` (shared with the
 ComfyUI Spectrum node); this module resolves the shipped γ artifact under the
 repo home (``--cns auto`` → ``DEFAULT_GAMMA_PATH``). The γ table is built by
-``scripts/calibration/cns_calibrate.py``.
+``calibration/cns_calibrate.py`` (private checkout).
 
 Seam: ``ERSDESampler._sample_noise`` (``library/inference/sampling.py``). CNS is a
 no-op on the euler/ODE default (no injected noise); only ``--sampler er_sde``

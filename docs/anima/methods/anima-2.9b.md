@@ -52,9 +52,8 @@ memory lever.
 `networks/calibration/channel_stats.safetensors` is baked at 28 blocks, so on a
 40-block DiT `channel_scaling` applies to blocks 0–27 and warns for the remaining
 120 modules (observed: `280 DiT modules received calibration-based input scaling`
-/ `120 DiT modules have no calibration stats`). Blocks 28–39 train without input rebalancing; regenerate with
-`scripts/calibration/analyze_lora_input_channels.py` for 2.9B runs.
-`dave_alpha.npz` is likewise a 28-vector and raises a clear re-derive error.
+/ `120 DiT modules have no calibration stats`). Blocks 28–39 train without input rebalancing.
+`dave_alpha.npz` is likewise a 28-vector, so `--dave` stops with an error on 2.9B.
 **CNS γ is not depth-baked** — its `(1, 28, 32)` middle axis is timesteps.
 
 ## Sample comparison
