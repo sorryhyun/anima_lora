@@ -9,7 +9,7 @@ FlashAttention build ([docs/moss/optimization/fa2_sm120.md](docs/moss/optimizati
 `s_acc=1` sums QKᵀ in two fp16 accumulators of 64 head dims, `s_acc=0` in fp32. The kernels do
 what they are built to do; the entries are about which calls of which model can take `s_acc=1`.
 Numbers are the error against fp32 SDPA over stock FlashAttention's on the same tensors, from
-private measurements of 2026-12-02 (`finished/int8_train/reports/fa2_anima_all.md` and
+private measurements of 2026-12-02 (`int8_train/reports/fa2_anima_all.md` and
 `fa2_qks2.md` in the private research checkout).
 
 ## Anima: which self-attention blocks take `s_acc=1` (2026-12-02)
