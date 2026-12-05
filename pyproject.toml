@@ -15,12 +15,11 @@ dependencies = [
     # Version comes from each torch's own pin; listed only so the PyPI source
     # in [tool.uv.sources] binds (sources apply to direct deps only).
     "triton ; sys_platform == 'linux'",
-    "accelerate>=1.13.0",
-    "transformers>=5.10.1",
-    # Pinned to a git commit in [tool.uv.sources]: the QwenImage21 classes
-    # (the Qwen-Image-2.1 line) exist only on main, not in any release.
-    "diffusers>=0.41.0.dev0",
-    "einops>=0.7.0",
+    "accelerate>=1.16.0",
+    "transformers>=5.26.0",
+    # 0.43.0: the first release with the QwenImage21 classes (the Qwen-Image-2.1 line).
+    "diffusers>=0.43.0",
+    "einops>=0.8.2",
     # Optimizers
     "pytorch-optimizer>=3.9.0",
     "prodigyopt>=1.1.2",
@@ -96,7 +95,7 @@ dependencies = [
     "pytest>=9.0.3",
     "blake3>=1.0.8",
     "scikit-learn>=1.9.0",
-    "peft>=0.20.0",
+    "peft>=0.22.0",
     # Curation package (caption grammar, Anima Tagger, caption stages — split
     # out 2026-08-30); pinned to a release tag in [tool.uv.sources]. [all]: since
     # 0.16 the bare package is the torch-free core.
@@ -189,13 +188,6 @@ requires-dist = [
 provides-extras = ["device-gfx1200", "device-gfx1201"]
 
 [tool.uv.sources]
-# diffusers: `QwenImage21Pipeline` / `QwenImage21Transformer2DModel` /
-# `AutoencoderKLQwenImage21` (the Qwen-Image-2.1 sidecar) landed on main after
-# the 0.40.0 release, so there is no wheel to pin to. Pinned to a commit rather
-# than floating `main` — the trainer's own diffusers surface is small
-# (`randn_tensor`, `EulerAncestralDiscreteScheduler`, `ConfigMixin`,
-# `modular_pipelines.anima`) but it still rides this pin. Bump deliberately.
-diffusers = { git = "https://github.com/huggingface/diffusers", rev = "80c7ed262aeffbeb43ef13ae04baeb9b84515a69" }
 # anime_tools: pinned release tag only. No sibling-checkout path source — the
 # lock would then reference ../anime_tools, and a flagless `uv sync` fails on
 # every machine without one. Test an unreleased change with
