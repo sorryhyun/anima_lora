@@ -26,6 +26,7 @@ from anima_daemon import config, gpu, gpu_guard, jobs, proc, record, watchdog
 # Bound at import time so tests that monkeypatch the client module's attribute
 # can still build a real (dead) client without recursing into their own patch.
 from anima_daemon.client import DaemonClient as _RealDaemonClient
+from anima_daemon import manager as manager_mod
 from anima_daemon.manager import JobManager
 from anima_daemon.mcp import MCPServer
 from anima_daemon.server import serve
@@ -387,6 +388,12 @@ def _fake_build_cmd(self, job):
     dur = float(job.overrides.get("duration", 1.0))
     cmd = [sys.executable, "-c", _FAKE_TRAINER, job.progress_path, str(dur)]
     return cmd, os.environ.copy()
+
+
+@pytest.fixture(autouse=True)
+def _fast_poll(monkeypatch):
+    """The 1 s liveness poll made every end-to-end job cost a second past its exit."""
+    monkeypatch.setattr(manager_mod, "_POLL_INTERVAL", 0.05)
 
 
 def _wait_until(pred, timeout=20.0, interval=0.1):
