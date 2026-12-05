@@ -11,12 +11,12 @@ def _without_s_acc(q, k, v, softmax_scale=None):
     return q
 
 
-def test_anima_asks_for_two_fp16_accumulators_outside_block_25(monkeypatch):
+def test_anima_asks_for_two_fp16_accumulators_outside_blocks_6_and_25(monkeypatch):
     monkeypatch.delenv("FLASH_ATTN_FP16ACC_FWD", raising=False)
     monkeypatch.setattr(attention_dispatch, "flash_attn_f16in_func", _with_s_acc)
     modes = [attention_dispatch.anima_s_acc(28, i) for i in range(28)]
-    assert modes[25] == (0, 1)
-    assert all(m == (1, 1) for i, m in enumerate(modes) if i != 25)
+    assert modes[6] == modes[25] == (0, 1)
+    assert all(m == (1, 1) for i, m in enumerate(modes) if i not in (6, 25))
 
 
 def test_an_unmeasured_depth_keeps_the_wheel_default(monkeypatch):

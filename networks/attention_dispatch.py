@@ -29,9 +29,12 @@ except ImportError:
 
 # Self-attention blocks whose S = QKᵀ stays on fp32 accumulation, by DiT depth. Block 25 of the
 # 28-block base carries raw logits near 2,400 (the other blocks stay under 350), and two fp16
-# accumulators read 2.2–7.4x stock's error on its dK. A depth that is not a key has not been
-# measured: every call of that model keeps the wheel's default.
-S_ACC_FP32_SELF_BLOCKS = {28: (25,)}
+# accumulators read 2.2–7.4x stock's error on its dK. Block 6 reads 1.2x there, and with its S in
+# fp16 the gradient of a LoRA's targets in blocks 0–11 sits 1.2–2.8x as far from an fp32 pass as
+# with every call on fp32 accumulation; with block 6 on fp32, 0.9–1.1x (four images, σ 0.3–1.0).
+# A depth that is not a key has not been measured: every call of that model keeps the wheel's
+# default.
+S_ACC_FP32_SELF_BLOCKS = {28: (6, 25)}
 
 
 def _s_acc_enabled() -> bool:

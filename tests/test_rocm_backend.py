@@ -169,7 +169,11 @@ def _flash_wheels(lines):
     for line in lines:
         if line.startswith("flash-attn"):
             name = line.split(" ; ")[0].rsplit("/", 1)[1]
-            torch_minor = name.split("torch", 1)[1].split("-", 1)[0]
+            if "torch" in name:
+                torch_minor = name.split("torch", 1)[1].split("-", 1)[0]
+            else:  # the sm_120 build's releases named by date
+                assert f"/{fa2.REPO}/releases/download/{fa2.TAG}/" in line, line
+                torch_minor = f"{fa2.TORCH_FLOOR}plus"
             wheels[name.rsplit("-", 1)[1].removesuffix(".whl")] = torch_minor
     return wheels
 
