@@ -30,15 +30,8 @@ from networks.spectrum_sea import (
 )
 
 # The Chebyshev forecasters live in the pure-compute core shared with the
-# ComfyUI node. Re-exported here: bench/spd and tests import them from
-# ``networks.spectrum``.
-from networks.spectrum_forecast import (  # noqa: F401
-    DTYPE,
-    ChebyshevForecaster,
-    SpectrumPredictor,
-    _flatten,
-    _unflatten,
-)
+# ComfyUI node.
+from networks.spectrum_forecast import SpectrumPredictor
 
 logger = logging.getLogger(__name__)
 

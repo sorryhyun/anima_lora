@@ -64,15 +64,15 @@ Domain mapping. Step indices map to $\tau = 2i/N - 1 \in [-1, 1]$ — the natura
 
 Design matrix. Chebyshev polynomials of the first kind via the three-term recurrence $T_{m+1} = 2\tau T_m - T_{m-1}$, up to degree $M$ = `spectrum_m` (default 3 — a cubic basis).
 
-Ridge solve. Flatten each observation to a vector, stack, and solve the $\ell_2$-regularized normal equations per feature column:
+Ridge solve. The $\ell_2$-regularized normal equations per feature column are
 
 $$
 (X^\top X + \lambda I)\,C\ =\ X^\top H
 $$
 
-via Cholesky — the Gram matrix is $(M{+}1)\times(M{+}1)$, SPD by construction, so the factorization is free; a jitter fallback reattempts on failure. The solve runs in fp32 even though features are bf16: a small Gram matrix is the last place to eat bf16 precision loss, and the cost is irrelevant.
+and the prediction $x^{\star\top} C$ is linear in the observations: $h^\star = \sum_k c_k\,h_{i_k}$ with $c = X\,(X^\top X + \lambda I)^{-1} x^\star$. The forecaster solves for the $K$ weights $c$ instead of the coefficients $C$ — the Gram matrix is $(M{+}1)\times(M{+}1)$ and SPD, factored by Cholesky in float64 on the CPU (a jitter fallback reattempts on failure).
 
-Prediction. At a cached step, evaluate the basis at $\tau^\star$ and multiply by the cached coefficients. Coefficients are invalidated only when a new observation arrives, so consecutive cached steps re-evaluate just the basis vector — no re-solve.
+Prediction. At a cached step the weights are solved for $\tau^\star$ and the stored observations are summed into an fp32 accumulator, one at a time, so a forecast holds a single feature-sized temporary. The history is kept in bf16 (an fp32-stream feature rounds by about 1e-3, against a forecast error of several 1e-2) and the result returns in the feature's own dtype.
 
 Optional Taylor blend. `SpectrumPredictor` blends the global polynomial with a first-order forward difference on the last two observations:
 

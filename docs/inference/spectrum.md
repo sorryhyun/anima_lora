@@ -158,9 +158,7 @@ On by default in `scripts/moss/generate.py` (`--no-spectrum` runs every step in 
   blocks and the text refiner.
 - **Same estimator and schedule as Anima**, re-implemented without importing `networks/`:
   `SpectrumPredictor`'s Chebyshev ridge fit blended with a first-order Taylor step, and the
-  growing window, precomputed from the step count. The weights are solved in float64 and the
-  bf16 history summed into an fp32 accumulator, which avoids the core's +3 GiB fp32 cast of
-  the history at 1024² with CFG. No SEA schedule.
+  growing window, precomputed from the step count. No SEA schedule.
 - **Cond and uncond are separate trajectories**: rows are stacked `[cond…, uncond…]` and each
   row is forecast from its own history, so the skip-22 uncond stays apart.
 - **Defaults** (`GenerateRequest`): window 2.0, `flex_window` 0.5 (0.25 / 0.5 / 1.0 = 22 / 19 /

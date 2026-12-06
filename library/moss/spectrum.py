@@ -13,10 +13,8 @@ re-implemented in its linear form; nothing here imports ``networks/``, and
 ``tests/test_moss_spectrum.py`` checks it against the core. A ridge prediction is
 ``x*ᵀ (XᵀX + λI)⁻¹ Xᵀ H``, a weighted sum ``Σ c_k H_k`` of the stored
 observations, and so is the Taylor term. ``_Forecaster`` solves the ``K``-vector
-of weights in float64 and sums the bf16 history into an fp32 accumulator, instead
-of the core's per-fit fp32 cast of the whole history (+3 GiB peak at 1024² with
-CFG). Numerically it is the core's fit without its bf16 rounding of τ and of the
-coefficients.
+of weights in float64 and sums the history into an fp32 accumulator, as the core
+does.
 
 Rows are stacked ``[cond…, uncond…]`` in one tensor. The weights are shared by
 every element, so each row is forecast from its own history only: cond and the

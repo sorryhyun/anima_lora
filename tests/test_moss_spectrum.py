@@ -62,8 +62,7 @@ def test_rows_are_independent():
 
 
 def test_matches_core_predictor():
-    """Same estimator as networks.spectrum_forecast.SpectrumPredictor (which
-    rounds τ and the coefficients to bf16, hence the loose tolerance)."""
+    """Same estimator as networks.spectrum_forecast.SpectrumPredictor."""
     from library.moss.spectrum import _Forecaster
     from networks.spectrum_forecast import SpectrumPredictor
 
@@ -83,6 +82,6 @@ def test_matches_core_predictor():
             torch.testing.assert_close(
                 ours.predict(t_star).float(),
                 core.predict(t_star).float(),
-                atol=0.03,
-                rtol=0.03,
+                atol=1e-6,
+                rtol=0,
             )

@@ -101,6 +101,9 @@ CAPTURED_ENV_PREFIXES = (
     "TORCH_",
     "NCCL_",
     "FLASH_ATTN_",
+    # Compile cache location (TORCHINDUCTOR_CACHE_DIR, TRITON_CACHE_DIR).
+    "TORCHINDUCTOR_",
+    "TRITON_",
 )
 # ANIMA_DAEMON_* configures the daemon itself, not a job — never capture it.
 _CAPTURED_ENV_SKIP_PREFIXES = ("ANIMA_DAEMON_",)
