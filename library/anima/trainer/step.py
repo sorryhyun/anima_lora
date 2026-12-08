@@ -91,6 +91,15 @@ class AnimaStep:
         for adapter in self.adapters:
             adapter.on_step_start(step_ctx, batch, is_train=is_train)
 
+    def run_after_backward(self, ctx: TrainCtx):
+        """Dispatch the post-backward hook to adapters (between
+        ``accelerator.backward`` and gradient clipping)."""
+        if not self.adapters:
+            return
+        step_ctx = self._step_ctx(ctx)
+        for adapter in self.adapters:
+            adapter.after_backward(step_ctx)
+
     # endregion
 
     def attach_network(self, args, network, unet) -> None:

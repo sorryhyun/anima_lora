@@ -199,6 +199,24 @@ def create_network(
     # library/training/repa.py.
     from networks.lora_anima.config import _as_bool
 
+    # Method adapters defined outside this tree: `method_adapters` is a
+    # comma-separated list of `package.module:Class`, `method_adapter_args` a
+    # `;`-separated list of `key=value` the adapters read as they see fit.
+    # Resolved by library/training/method_adapter.py::resolve_adapters.
+    network._ext_adapters = tuple(
+        spec.strip()
+        for spec in str(kwargs.get("method_adapters") or "").split(",")
+        if spec.strip()
+    )
+    network._ext_adapter_args = dict(
+        (k.strip(), v.strip())
+        for k, _, v in (
+            pair.partition("=")
+            for pair in str(kwargs.get("method_adapter_args") or "").split(";")
+            if pair.strip()
+        )
+    )
+
     if _as_bool(kwargs.get("use_repa")):
         network._repa_mode = str(kwargs.get("repa_mode", "relational")).lower()
         network._repa_weight = float(kwargs.get("repa_weight", 0.05) or 0.0)

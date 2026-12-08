@@ -582,6 +582,9 @@ def _run_step(trainer, state: LoopState, batch) -> torch.Tensor:
         if state.profile_started:
             torch.cuda.nvtx.range_pop()
 
+        # Adapter work that reads or adds to this micro-step's gradients.
+        trainer.run_after_backward(state.train_ctx)
+
         accum = max(1, int(args.gradient_accumulation_steps or 1))
         if state.is_tracking and accum > 1 and state.micro_step % accum == 0:
             grads = [

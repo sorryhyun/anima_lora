@@ -2,9 +2,12 @@
 
 Status: proposal, 2026-11-20. The probes (§ 2), the loss and the first A/B (§ 5a) ran; § 6 is
 next. On 2026-11-30 the code left the public tree for the private research checkout
-(`parked/xattn_align/`, private): `bench/xattn_loc/`, `bench/xattn_align/`,
-`configs/xattn_align/` and `library/training/xattn_align.py`, whose wiring (the
-`use_xattn_align` network kwargs, its method adapter and loss entry) is removed with it.
+(`xattn_align/`, private): `bench/xattn_loc/`, `bench/xattn_align/`,
+`configs/xattn_align/` and `library/training/xattn_align.py`, with the `use_xattn_align`
+network kwargs and the loss entry. Since 2026-12-08 the trainer loads the adapter from there
+by name: `method_adapters = "package.module:Class"` and `method_adapter_args` in a run config
+(`library/training/method_adapter.py::resolve_adapters`), its terms summed by the
+`adapter_terms` loss. The paths below are the ones the code had on 2026-11-20.
 
 The idea (user, 2026-11-20): a caption's quoted OCR string has a known place on its training
 image, the OCR line box. During LoRA training, add a term that puts the string tokens'

@@ -383,6 +383,18 @@ def _multiscale_loss(ctx: LossContext) -> torch.Tensor:
     return torch.nn.functional.mse_loss(pred_ds, target_ds)
 
 
+def _adapter_terms_loss(ctx: LossContext) -> torch.Tensor:
+    """Terms of method adapters from outside the tree (``method_adapters``).
+
+    ``aux["adapter_terms"]`` maps a term's name to a scalar the adapter has
+    already weighted; an adapter emits it on the steps its term applies to.
+    """
+    terms = ctx.aux.get("adapter_terms") if ctx.is_train else None
+    if not terms:
+        return ctx.model_pred.new_zeros(())
+    return sum(t.float() for t in terms.values())
+
+
 LOSS_REGISTRY: dict[str, LossFn] = {
     "flow_match": _flow_match_loss,
     "flow_matching_vr": _flow_matching_vr_loss,
@@ -390,6 +402,7 @@ LOSS_REGISTRY: dict[str, LossFn] = {
     "functional": _functional_loss,
     "multiscale": _multiscale_loss,
     "repa": _repa_loss,
+    "adapter_terms": _adapter_terms_loss,
 }
 
 
@@ -407,6 +420,8 @@ _LIVENESS_PROBES: dict[str, Callable[[dict], bool]] = {
     "flow_matching_vr": lambda aux: (aux.get("vr") or {}).get("z") is not None,
     "functional": lambda aux: aux.get("func_loss") is not None,
     "repa": lambda aux: aux.get("repa") is not None,
+    # Partial by construction where the adapter's term applies to some steps.
+    "adapter_terms": lambda aux: bool(aux.get("adapter_terms")),
 }
 
 
@@ -497,6 +512,7 @@ _STAGE_SCALAR_BROADCAST = (
     "hydra_balance",
     "functional",
     "repa",
+    "adapter_terms",
 )
 _STAGE_SCALAR_POST = ("multiscale",)
 __all__ = [
@@ -599,5 +615,7 @@ def build_loss_composer(
         active.append("multiscale")
     if float(getattr(network, "_repa_weight", 0.0) or 0.0) > 0.0:
         active.append("repa")
+    if getattr(network, "_adapter_terms_on", False):
+        active.append("adapter_terms")
 
     return LossComposer(active_losses=active, ledger=ledger)

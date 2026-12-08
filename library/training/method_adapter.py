@@ -129,6 +129,14 @@ class MethodAdapter:
         when inactive for this step."""
         return None
 
+    def after_backward(self, ctx: StepCtx) -> None:
+        """Called once per train micro-step, AFTER ``accelerator.backward`` and
+        BEFORE gradient clipping / the optimizer step.
+
+        For work that cannot share the primary forward / backward: reading the
+        gradient the primary loss left in ``.grad``, or a manual backward whose
+        gradients are to be clipped and stepped with it. No-op by default."""
+
     def validation_baselines(self) -> list[ValidationBaseline]:
         """Return baselines to evaluate alongside the primary validation
         forward (see :class:`ValidationBaseline`). For when the primary FM
@@ -165,4 +173,29 @@ def resolve_adapters(args, network) -> list[MethodAdapter]:
         from library.training.repa import REPAMethodAdapter
 
         adapters.append(REPAMethodAdapter())
+    for spec in getattr(network, "_ext_adapters", ()) or ():
+        adapters.append(_load_external(spec)())
     return adapters
+
+
+def _load_external(spec: str) -> type[MethodAdapter]:
+    """The adapter class a ``method_adapters`` entry names (``package.module:Class``).
+
+    An adapter of this kind lives outside the tree (a private research checkout
+    on ``sys.path``, say). It emits its loss terms, already weighted, under
+    ``aux["adapter_terms"]`` and turns ``network._adapter_terms_on`` on in
+    ``on_network_built`` when it will (``losses._adapter_terms_loss``)."""
+    import importlib
+
+    mod_name, _, cls_name = spec.partition(":")
+    try:
+        cls = getattr(importlib.import_module(mod_name), cls_name)
+    except (ImportError, AttributeError) as e:
+        raise RuntimeError(
+            f"method_adapters names {spec!r}, which does not import ({e}). It is "
+            "an adapter from outside this repository: put its package on sys.path "
+            "or drop the key."
+        ) from e
+    if not (isinstance(cls, type) and issubclass(cls, MethodAdapter)):
+        raise RuntimeError(f"method_adapters: {spec!r} is not a MethodAdapter class")
+    return cls
