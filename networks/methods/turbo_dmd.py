@@ -83,6 +83,10 @@ def load_step_expert_student(
     return network
 
 
+_FINAL_PATTERN = r".*final_layer\.linear"
+_FINAL_ROWS = 64
+
+
 def _plain_lora_module_delta(
     weights_sd: dict[str, torch.Tensor], lora_name: str
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
@@ -166,6 +170,10 @@ def warm_start_plain_lora(network: LoRANetwork, weights_path: str, label: str) -
         logger.info(
             f"{label}: renamed ComfyUI-layout adaln keys → runtime names for warm start."
         )
+    # The per-branch adaln down LoRAs of a delta extract, onto adaln_fused_down_1.
+    from networks.lora_anima.loading import _refuse_adaln_down_lora_keys
+
+    weights_sd = _refuse_adaln_down_lora_keys(weights_sd)
     if any(".lora_ups." in k or ".lora_up_weight" in k for k in weights_sd):
         raise RuntimeError(
             f"{weights_path}: MoE/step-expert layout — warm start needs a "
@@ -226,6 +234,8 @@ class TurboDMDNetwork:
         fake_adaln: bool | None = None,
         adaln_rank: int = 0,
         adaln_alpha: float = 0.0,
+        train_adaln_down: bool = False,
+        train_final: bool = False,
         before_apply: Callable[[], None] | None = None,
     ) -> None:
         self.unet = unet
@@ -243,6 +253,12 @@ class TurboDMDNetwork:
             raise ValueError("adaln_rank / adaln_alpha must be >= 0")
         if (self.adaln_rank > 0 or self.adaln_alpha > 0) and not self.train_adaln:
             raise ValueError("adaln_rank / adaln_alpha > 0 require train_adaln=true")
+        # The two groups a turbo release also moves (adaln.md, Path 1): the fused
+        # adaln down-projection, at the adaln rank and alpha, and final_layer.linear.
+        self.train_adaln_down = bool(train_adaln_down)
+        self.train_final = bool(train_final)
+        if self.train_adaln_down and not self.train_adaln:
+            raise ValueError("train_adaln_down requires train_adaln=true")
         # Per-input-channel rebalance absorbed into each lora_down (exact at init,
         # merges out at save); 0 off, 0.5 sqrt-balance.
         self.channel_scaling_alpha = float(channel_scaling_alpha)
@@ -298,12 +314,35 @@ class TurboDMDNetwork:
         kwargs: dict = {}
         if down_init != "kaiming":
             kwargs["down_init"] = down_init
+        include: list[str] = []
+        reg_dims: list[str] = []
+        reg_alphas: list[str] = []
         if adaln:
-            kwargs["include_patterns"] = [".*adaln_up_.*"]
+            pat = (
+                ".*adaln_(up_|fused_down).*"
+                if self.train_adaln_down
+                else ".*adaln_up_.*"
+            )
+            include.append(pat)
             if self.adaln_rank > 0:
-                kwargs["network_reg_dims"] = f".*adaln_up_.*={self.adaln_rank}"
+                reg_dims.append(f"{pat}={self.adaln_rank}")
             if self.adaln_alpha > 0:
-                kwargs["network_reg_alphas"] = f".*adaln_up_.*={self.adaln_alpha}"
+                reg_alphas.append(f"{pat}={self.adaln_alpha}")
+        if self.train_final:
+            # 64 rows: a rank past that adds nothing. Alpha follows alpha ∝ √rank.
+            include.append(_FINAL_PATTERN)
+            net_alpha = float(alpha if alpha is not None else rank)
+            if rank > _FINAL_ROWS:
+                reg_dims.append(f"{_FINAL_PATTERN}={_FINAL_ROWS}")
+                reg_alphas.append(
+                    f"{_FINAL_PATTERN}={net_alpha * (_FINAL_ROWS / rank) ** 0.5:.4f}"
+                )
+        if include:
+            kwargs["include_patterns"] = include
+        if reg_dims:
+            kwargs["network_reg_dims"] = ",".join(reg_dims)
+        if reg_alphas:
+            kwargs["network_reg_alphas"] = ",".join(reg_alphas)
         return create_network(
             multiplier=1.0,
             network_dim=rank,

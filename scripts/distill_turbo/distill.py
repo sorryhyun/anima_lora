@@ -273,6 +273,10 @@ def _student_metadata(cfg: TurboConfig, ctx: RunContext, step: int) -> dict[str,
         optional["ss_turbo_train_adaln"] = "1"
         if cfg.adaln_rank > 0:  # provenance; per-module rank lives in the file
             optional["ss_turbo_adaln_rank"] = str(cfg.adaln_rank)
+    if cfg.train_adaln_down:
+        optional["ss_turbo_train_adaln_down"] = "1"
+    if cfg.train_final:
+        optional["ss_turbo_train_final"] = "1"
     if cfg.student_init_weights:
         optional["ss_turbo_student_init_weights"] = os.path.basename(
             cfg.student_init_weights

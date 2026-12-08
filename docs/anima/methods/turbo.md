@@ -80,16 +80,24 @@ a private experiment). `warm_start_plain_lora`
 `lora_down`/`lora_up`. File rank may differ from the network's in either direction.
 Modules absent from the file keep their constructed init.
 
-The usual seed is the official turbo v1.1 release delta (adaln included), extracted
-against the base DiT:
+The usual seed is the official turbo v1.2b release delta, extracted against the base
+DiT with every weight group the release moves (attention and MLP linears, both adaln
+projections, `final_layer.linear`):
 
 ```bash
 python scripts/toolkits/extract_delta_lora.py \
-    --tuned models/diffusion_models/anima-turbo-v1.1.safetensors \
+    --tuned models/diffusion_models/anima-turbo-v1.2b.safetensors \
     --rank 96 --act_scales models/extracted/act_scales_base_4step.safetensors \
-    --include_adaln \
-    --out models/extracted/anima_turbo_v1.1_delta_r96_asvd_adaln.safetensors
+    --include_adaln --include_adaln_down --include_final \
+    --out models/extracted/anima_turbo_v1.2b_delta_r96_asvd_all.safetensors
 ```
+
+The stacks take all of it at `student_rank = 96` / `fake_rank = 96`, `adaln_rank = 96`,
+`train_adaln_down = true` and `train_final = true`; without the last two the adaln
+down-projections and the final layer stay at the base's. At rank 96 with these targets
+the loop does not fit a 16 GB card at the default `activation_memory_budget = 0.99` (a
+10-iteration smoke ran out of memory at 15.4 GB, and again at 0.7 and 0.5). It ran at budget
+0.3 (10.6 GB peak) and with `--grad_ckpt` (6.9 GB).
 
 Prefer the `_asvd` file (activation-whitened extraction, `--act_scales`): same rank and
 size as the plain SVD extraction, and a rank-96 ASVD delta reconstructs about as well as
@@ -119,6 +127,7 @@ the flag wins over the TOML. The shipped defaults:
 | top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way. Code defaults are `off` / `fp32` |
 | `[network]` | `student_rank` / `fake_rank` | `64` / `64` (alpha `180` / `180`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); the warm start SVD-truncates the r96 delta to this rank |
 | `[network]` | `train_adaln` / `adaln_rank` / `adaln_alpha` | `true` / `16` / `90` | adaln LoRA on student + fake (`docs/anima/methods/adaln.md` §Turbo) |
+| `[network]` | `train_adaln_down` / `train_final` | `false` / `false` | also target the fused adaln down-projection (at the adaln rank and alpha; needs `train_adaln`) and `final_layer.linear` (rank `min(rank, 64)`), on both stacks. The student ships them as `adaln_modulation_{branch}_1` and `final_layer_linear` |
 | `[network]` | `student_down_init` / `fake_down_init` | `weight_svd` / `weight_svd` | cold start: LoRA down from the base weight's top singular directions |
 | `[network]` | `student_init_weights` / `fake_init_weights` | `""` (off) | warm start from an extracted delta (below); excludes `weight_svd` |
 | `[dmd]` | `student_steps` (N) | `4` | Euler steps the student rolls; inference matches (`--infer_steps 4`) |

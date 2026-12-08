@@ -23,8 +23,18 @@ ComfyUI-native LoRA — core's generic key map covers every model weight,
 including adaln (``comfy/lora.py::model_lora_keys_unet``); the default
 ``runtime`` layout keeps the in-repo module names for the warm-start path.
 
-Both checkpoints must be in the ``net.``-prefixed Anima layout (re-key a
-ComfyUI ``model.diffusion_model.``-prefixed release first).
+``--include_adaln_down`` and ``--include_final`` extract the two remaining weight
+groups a turbo release moves: the adaln down-projections
+(``adaln_modulation_{branch}.1``, per branch) and ``final_layer.linear`` (64
+rows, so lossless from rank 64). Their keys follow the checkpoint paths
+(``lora_unet_blocks_{b}_adaln_modulation_{branch}_1``,
+``lora_unet_final_layer_linear``) in both layouts: ComfyUI's key map reads
+them, and the in-repo loaders fuse the branch LoRAs onto ``adaln_fused_down.1``.
+The turbo warm start fills the student's own modules: these two groups only with
+``train_adaln_down`` / ``train_final`` on.
+
+``--base`` is in the ``net.``-prefixed Anima layout; ``--tuned`` may be in that
+layout or a ComfyUI release's ``model.diffusion_model.`` one.
 """
 
 from __future__ import annotations
@@ -45,6 +55,7 @@ from networks.lora_modules.lora import defuse_standard_qkv
 # targets (factory default excludes modulation/norm/embedder — see
 # networks/lora_anima/config.py::_DEFAULT_EXCLUDE).
 _BLOCK_RE = re.compile(r"net\.blocks\.(\d+)\.")
+_TUNED_PREFIXES = ("net.", "model.diffusion_model.")
 _ADALN_UP_BRANCHES = ("self_attn", "cross_attn", "mlp")
 
 
@@ -105,6 +116,20 @@ def _adaln_module_specs(n_blocks: int) -> list[tuple[str, list[str]]]:
     ]
 
 
+def _adaln_down_module_specs(n_blocks: int) -> list[tuple[str, list[str]]]:
+    return [
+        (
+            f"lora_unet_blocks_{b}_adaln_modulation_{br}_1",
+            [f"net.blocks.{b}.adaln_modulation_{br}.1.weight"],
+        )
+        for b in range(n_blocks)
+        for br in _ADALN_UP_BRANCHES
+    ]
+
+
+_FINAL_SPEC = ("lora_unet_final_layer_linear", ["net.final_layer.linear.weight"])
+
+
 def svd_truncate(
     delta: torch.Tensor, rank: int, act_scale: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor, float]:
@@ -133,11 +158,13 @@ def svd_truncate(
 
 
 _LORA_NAME_RE = re.compile(r"^lora_unet_blocks_(\d+)_(self_attn|cross_attn|mlp)_(.+)$")
-_ADALN_NAME_RE = re.compile(r"^lora_unet_blocks_(\d+)_(adaln_up_\w+)$")
+_ADALN_NAME_RE = re.compile(r"^lora_unet_blocks_(\d+)_(adaln_(?:up|modulation)_\w+)$")
 
 
 def _module_path(lora_name: str) -> str:
     """lora_unet_blocks_0_self_attn_qkv_proj -> blocks.0.self_attn.qkv_proj."""
+    if lora_name == _FINAL_SPEC[0]:
+        return "final_layer.linear"
     if m := _ADALN_NAME_RE.match(lora_name):
         return f"blocks.{m.group(1)}.{m.group(2)}"
     m = _LORA_NAME_RE.match(lora_name)
@@ -165,11 +192,21 @@ def main() -> None:
         "--adaln_rank",
         type=int,
         default=0,
-        help="Truncate the adaln_up_{branch} deltas at their own rank "
+        help="Truncate the adaln deltas (up and down) at their own rank "
         "(0 = use --rank). Their in-dim is 256, so they are near-lossless well "
         "below attn rank (r64 keeps ~99.5%% of the r96 energy). Per-module "
         "alpha == rank is written either way, so mixed-rank files load "
         "everywhere plain LoRA does.",
+    )
+    ap.add_argument(
+        "--include_adaln_down",
+        action="store_true",
+        help="Also extract the adaln down-projections (adaln_modulation_{branch}.1).",
+    )
+    ap.add_argument(
+        "--include_final",
+        action="store_true",
+        help="Also extract final_layer.linear.",
     )
     ap.add_argument(
         "--adaln_layout",
@@ -209,7 +246,17 @@ def main() -> None:
     fb = safe_open(args.base, framework="pt")
     ft = safe_open(args.tuned, framework="pt")
     base_keys = set(fb.keys())
-    missing = base_keys - set(ft.keys())
+    tuned_keys = set(ft.keys())
+    # A ComfyUI release names the same weights under model.diffusion_model.
+    tuned_prefix = next(
+        (p for p in _TUNED_PREFIXES if any(k.startswith(p) for k in tuned_keys)),
+        "net.",
+    )
+
+    def tuned_key(k: str) -> str:
+        return tuned_prefix + k.removeprefix("net.")
+
+    missing = {k for k in base_keys if tuned_key(k) not in tuned_keys}
     if missing:
         raise SystemExit(
             f"--tuned is missing {len(missing)} base keys (first: "
@@ -220,6 +267,10 @@ def main() -> None:
     specs = _fused_module_specs(n_blocks)
     if args.include_adaln:
         specs += _adaln_module_specs(n_blocks)
+    if args.include_adaln_down:
+        specs += _adaln_down_module_specs(n_blocks)
+    if args.include_final:
+        specs.append(_FINAL_SPEC)
 
     save_dtype = getattr(torch, args.save_dtype)
     sd: dict[str, torch.Tensor] = {}
@@ -227,7 +278,7 @@ def main() -> None:
     for lora_name, wkeys in specs:
         delta = torch.cat(
             [
-                ft.get_tensor(k).to(args.device, torch.float32)
+                ft.get_tensor(tuned_key(k)).to(args.device, torch.float32)
                 - fb.get_tensor(k).to(args.device, torch.float32)
                 for k in wkeys
             ],
@@ -235,7 +286,11 @@ def main() -> None:
         )
         scale = act_scales.get(_module_path(lora_name)) if act_scales else None
         is_adaln = bool(_ADALN_NAME_RE.match(lora_name))
-        if act_scales and scale is None and not is_adaln:
+        if (
+            act_scales
+            and scale is None
+            and not (is_adaln or lora_name == _FINAL_SPEC[0])
+        ):
             print(f"warning: no act scale for {lora_name} — plain SVD for it")
         rank = args.adaln_rank if (is_adaln and args.adaln_rank > 0) else args.rank
         up, down, energy = svd_truncate(delta, rank, act_scale=scale)
@@ -264,6 +319,8 @@ def main() -> None:
                 "rank": args.rank,
                 "adaln_rank": args.adaln_rank if args.adaln_rank > 0 else None,
                 "include_adaln": bool(args.include_adaln),
+                "include_adaln_down": bool(args.include_adaln_down),
+                "include_final": bool(args.include_final),
                 "adaln_layout": args.adaln_layout if args.include_adaln else None,
                 "act_scales": Path(args.act_scales).name if args.act_scales else None,
                 "act_alpha": args.act_alpha if args.act_scales else None,

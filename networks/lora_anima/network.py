@@ -13,6 +13,7 @@ from library.log import setup_logging
 from networks import NETWORK_REGISTRY, NetworkSpec, lora_save
 from networks.lora_anima.config import LoRANetworkCfg
 from networks.lora_anima.loading import (
+    _refuse_adaln_down_lora_keys,
     _refuse_split_hydra_keys,
     _refuse_unfused_attn_lora_keys,
     _stack_lora_ups,
@@ -1088,6 +1089,7 @@ class LoRANetwork(_NetworkMetricsMixin, torch.nn.Module):
         weights_sd = _refuse_split_hydra_keys(weights_sd)
         # Refuse unfused attn projections (inverse of save_weights defusing).
         weights_sd = _refuse_unfused_attn_lora_keys(weights_sd)
+        weights_sd = _refuse_adaln_down_lora_keys(weights_sd)
 
         self._reabsorb_baked_inv_scale(weights_sd)
 

@@ -97,10 +97,22 @@ python scripts/toolkits/extract_delta_lora.py \
 
 Artifact: `models/extracted/anima_turboV10_delta_r96_asvd_adaln.safetensors`.
 
+`--include_adaln_down` and `--include_final` add the adaln down-projections
+(`adaln_modulation_{branch}.1`, one LoRA per branch) and `final_layer.linear`. Their
+keys follow the checkpoint paths (`…_adaln_modulation_{branch}_1`,
+`lora_unet_final_layer_linear`) in both layouts. ComfyUI reads them through its
+generic key map; in-repo, the static merge of `--lora_weight` and a network built from
+the file (`--int8` inference, `merge_to_dit`) fuse the three branch LoRAs onto
+`adaln_fused_down.1`. The turbo warm start fills the student's own modules: these two
+groups only with `train_adaln_down` / `train_final` on (`turbo.md`).
+
 Delta facts (official turbo vs base):
 
 - `.2` up-projs are the largest movers in the whole delta (rel-Δ 0.008–0.03);
-  `.1` down-projs barely moved (0.0002–0.006) — the extractor takes `.2` only.
+  `.1` down-projs barely moved (0.0002–0.006) — the extractor takes `.2` by default.
+  On turbo v1.2b the `.1` moved more (rel-Δ 0.004–0.018 per branch, `final_layer.linear`
+  0.071), and 4-step renders with those two groups left at the base's sit visibly off the
+  release's: `--include_adaln_down` / `--include_final`.
 - `.2` in-dim is 256, so r=96 captures ~99% energy (recon rel-err ≈ 0.10);
   the residual infidelity lives in attn/MLP.
 - Adding adaln lifts mean captured energy 0.803 → 0.860 vs the adaln-less
@@ -161,6 +173,8 @@ loader, so the comfy relayout does not apply.
 
 `network.train_adaln` wires the include on student+fake;
 `network.fake_adaln = false` builds an adaln-less critic (VRAM lever);
+`network.train_adaln_down` adds the fused down-projection (`adaln_fused_down.1`) at the
+same rank and alpha, saved per branch as `adaln_modulation_{br}_1`;
 `network.adaln_rank = N` builds the adaln modules at their own rank via the
 factory's `network_reg_dims` regex→dim override — on the r96 extract the adaln
 ΔW keeps 0.980/0.991/0.995 of its energy at r32/48/64 (in-dim is 256). The

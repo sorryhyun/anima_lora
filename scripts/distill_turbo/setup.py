@@ -159,6 +159,8 @@ def _build_model(cfg: TurboConfig, device, dtype) -> tuple[Anima, TurboDMDNetwor
         fake_adaln=cfg.fake_adaln,
         adaln_rank=cfg.adaln_rank,
         adaln_alpha=cfg.adaln_alpha,
+        train_adaln_down=cfg.train_adaln_down,
+        train_final=cfg.train_final,
         before_apply=convert_base,
     )
     turbo.freeze_dit()

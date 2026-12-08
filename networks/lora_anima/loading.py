@@ -2,6 +2,7 @@
 # (fused qkv/kv projections, stacked per-expert hydra ups).
 
 import logging
+import re
 from typing import Dict, List, Optional
 
 import torch
@@ -255,4 +256,70 @@ def _refuse_unfused_attn_lora_keys(
             ):
                 state_dict.pop(f"{shared_prefix}{suf}_proj.{subk}", None)
 
+    return state_dict
+
+
+# The adaln down-projections are one fused Linear at runtime (``adaln_fused_down.1``,
+# the three branches' rows stacked); a delta extract carries one LoRA per branch under
+# the checkpoint's names (``adaln_modulation_{branch}_1``). Same block-diagonal fuse as
+# the attention keys above, ranks free per branch.
+_ADALN_DOWN_BRANCHES = ("self_attn", "cross_attn", "mlp")
+_ADALN_DOWN_KEY_RE = re.compile(
+    r"^(lora_unet_blocks_\d+_)adaln_modulation_self_attn_1\.lora_down\.weight$"
+)
+
+
+def _refuse_adaln_down_lora_keys(
+    state_dict: Dict[str, torch.Tensor],
+) -> Dict[str, torch.Tensor]:
+    """Rewrite per-branch adaln down LoRA keys in-place onto ``adaln_fused_down_1``.
+
+    Returns the same dict for chaining. A block without all three branches is left
+    untouched.
+    """
+    prefixes = [
+        m.group(1) for k in list(state_dict) if (m := _ADALN_DOWN_KEY_RE.match(k))
+    ]
+    for prefix in prefixes:
+        names = [f"{prefix}adaln_modulation_{br}_1" for br in _ADALN_DOWN_BRANCHES]
+        if not all(
+            f"{n}.lora_down.weight" in state_dict
+            and f"{n}.lora_up.weight" in state_dict
+            for n in names
+        ):
+            continue
+        downs = [state_dict[f"{n}.lora_down.weight"] for n in names]
+        alphas = [state_dict.get(f"{n}.alpha") for n in names]
+        fused = f"{prefix}adaln_fused_down_1"
+        # A file saved from a fused module carries one down cloned per branch
+        # (``relayout_adaln_runtime_to_comfy``): stack the ups back, rank and alpha kept.
+        pre_fused = (
+            all(
+                d.shape == downs[0].shape and torch.equal(d, downs[0])
+                for d in downs[1:]
+            )
+            and all(a is not None for a in alphas)
+            and all(float(a) == float(alphas[0]) for a in alphas[1:])
+        )
+        if pre_fused:
+            state_dict[f"{fused}.lora_down.weight"] = downs[0].contiguous()
+            state_dict[f"{fused}.lora_up.weight"] = torch.cat(
+                [state_dict[f"{n}.lora_up.weight"] for n in names], dim=0
+            ).contiguous()
+            state_dict[f"{fused}.alpha"] = torch.tensor(float(alphas[0]))
+        else:
+            ups = []
+            for n, d, alpha in zip(names, downs, alphas):
+                scale = 1.0 if alpha is None else float(alpha) / d.shape[0]
+                ups.append(state_dict[f"{n}.lora_up.weight"] * scale)
+            state_dict[f"{fused}.lora_down.weight"] = torch.cat(
+                downs, dim=0
+            ).contiguous()
+            state_dict[f"{fused}.lora_up.weight"] = torch.block_diag(*ups).contiguous()
+            state_dict[f"{fused}.alpha"] = torch.tensor(
+                float(sum(d.shape[0] for d in downs))
+            )
+        for n in names:
+            for subk in ("lora_down.weight", "lora_up.weight", "alpha"):
+                state_dict.pop(f"{n}.{subk}", None)
     return state_dict

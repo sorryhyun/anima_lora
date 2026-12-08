@@ -30,6 +30,9 @@ _ADALN_BRANCHES = "self_attn|cross_attn|mlp"
 _ADALN_RUNTIME_KEY_RE = re.compile(
     rf"^(lora_unet_blocks_\d+_)adaln_up_({_ADALN_BRANCHES})(\..+)$"
 )
+_ADALN_FUSED_DOWN_KEY_RE = re.compile(
+    r"^(lora_unet_blocks_\d+_)adaln_fused_down_1(\.(?:lora_up\.weight|lora_down\.weight|alpha))$"
+)
 _ADALN_COMFY_KEY_RE = re.compile(
     rf"^(lora_unet_blocks_\d+_)adaln_modulation_({_ADALN_BRANCHES})_2(\..+)$"
 )
@@ -39,15 +42,27 @@ def relayout_adaln_runtime_to_comfy(
     weights_sd: Dict[str, torch.Tensor],
 ) -> Dict[str, torch.Tensor]:
     """Rename runtime adaln keys (``adaln_up_{br}``) to the ComfyUI layout
-    (``adaln_modulation_{br}_2``) so the file loads natively in ComfyUI."""
-    return {
-        (
-            f"{m.group(1)}adaln_modulation_{m.group(2)}_2{m.group(3)}"
-            if (m := _ADALN_RUNTIME_KEY_RE.match(k))
-            else k
-        ): v
-        for k, v in weights_sd.items()
-    }
+    (``adaln_modulation_{br}_2``) so the file loads natively in ComfyUI. A LoRA
+    on the fused down-projection (``adaln_fused_down_1``) is split per branch
+    onto ``adaln_modulation_{br}_1``: the up's rows chunked, the down shared.
+    ``_refuse_adaln_down_lora_keys`` (``networks/lora_anima/loading.py``) is the
+    inverse."""
+    out: Dict[str, torch.Tensor] = {}
+    for k, v in weights_sd.items():
+        if m := _ADALN_RUNTIME_KEY_RE.match(k):
+            out[f"{m.group(1)}adaln_modulation_{m.group(2)}_2{m.group(3)}"] = v
+        elif m := _ADALN_FUSED_DOWN_KEY_RE.match(k):
+            branches = _ADALN_BRANCHES.split("|")
+            parts = (
+                v.chunk(len(branches), dim=0)
+                if m.group(2) == ".lora_up.weight"
+                else [v.clone() for _ in branches]
+            )
+            for br, part in zip(branches, parts):
+                out[f"{m.group(1)}adaln_modulation_{br}_1{m.group(2)}"] = part
+        else:
+            out[k] = v
+    return out
 
 
 def relayout_adaln_comfy_to_runtime(
@@ -114,6 +129,12 @@ _FUSED_PROJ_FALLBACK = {
     )
     for spec in ATTN_FUSE_SPECS
 }
+# The adaln down-projections are fused at load too (`_dit_concat_hook`); a delta
+# extract carries them per branch under the checkpoint's names.
+_FUSED_PROJ_FALLBACK["adaln_fused_down.1"] = (
+    "adaln_modulation_{}.1",
+    ("self_attn", "cross_attn", "mlp"),
+)
 
 
 def _try_merge_unfused_lora(

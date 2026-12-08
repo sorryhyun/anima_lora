@@ -33,6 +33,8 @@ train_adaln = true
 fake_adaln = true
 adaln_rank = 16
 adaln_alpha = 90
+train_adaln_down = false
+train_final = false
 
 [dmd]
 student_steps = 4

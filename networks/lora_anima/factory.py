@@ -15,6 +15,7 @@ from library.log import setup_logging
 from networks import NETWORK_REGISTRY, resolve_network_spec
 from networks.lora_anima.config import LoRANetworkCfg
 from networks.lora_anima.loading import (
+    _refuse_adaln_down_lora_keys,
     _refuse_split_hydra_keys,
     _refuse_unfused_attn_lora_keys,
     _stack_lora_ups,
@@ -432,6 +433,7 @@ def create_network_from_weights(
     weights_sd = _refuse_split_hydra_keys(weights_sd)
     # Refuse unfused attn projections so modules_dim reflects the runtime (qkv/kv fused).
     weights_sd = _refuse_unfused_attn_lora_keys(weights_sd)
+    weights_sd = _refuse_adaln_down_lora_keys(weights_sd)
 
     modules_dim = {}
     modules_alpha = {}

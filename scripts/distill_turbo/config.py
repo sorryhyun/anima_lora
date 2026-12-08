@@ -126,6 +126,17 @@ class TurboConfig:
         "Own alpha for the adaln modules (0 = network's). Scale-preserving: "
         "student_alpha × adaln_rank / student_rank.",
     )
+    train_adaln_down: bool = knob(
+        "network.train_adaln_down",
+        False,
+        "Also target the fused adaln down-projection, at the adaln rank and alpha "
+        "(both stacks; needs train_adaln). Ships per branch as adaln_modulation_{br}_1.",
+    )
+    train_final: bool = knob(
+        "network.train_final",
+        False,
+        "Also target final_layer.linear (both stacks), at rank min(rank, 64).",
+    )
     partitioner_recompute_views: bool = knob("partitioner_recompute_views", False)
     partitioner_aggressive_recomputation: bool = knob(
         "partitioner_aggressive_recomputation", False
@@ -408,6 +419,10 @@ def _validate(c: TurboConfig) -> None:
     _require(
         c.adaln_rank >= 0 and c.adaln_alpha >= 0,
         "network.adaln_rank / adaln_alpha must be >= 0",
+    )
+    _require(
+        c.train_adaln or not c.train_adaln_down,
+        "network.train_adaln_down requires network.train_adaln = true",
     )
     _require(
         c.train_adaln or (c.adaln_rank == 0 and c.adaln_alpha == 0),
