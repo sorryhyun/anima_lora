@@ -4,6 +4,8 @@
   grad step run under no_grad, and x_pred's graph covers step g only.
 * ``v_target=None`` (``div_weight = 0``) drops the anchor term and step 0 runs
   under no_grad.
+* ``dmd.p_last`` draws the grad step, and ``dmd.band`` moves the fake's levels
+  into the grad step's interval.
 * The config refuses the keys of the removed rollout variants.
 """
 
@@ -17,7 +19,12 @@ import torch
 import torch.nn as nn
 
 from scripts.distill_turbo.config import build_argparser, resolve_config
-from scripts.distill_turbo.steps import student_rollout
+from scripts.distill_turbo.steps import (
+    draw_grad_step,
+    grad_step_band,
+    sample_fake_tau,
+    student_rollout,
+)
 
 SIGMAS = [1.0, 0.75, 0.5, 0.0]
 DIV_W = 0.1
@@ -118,3 +125,34 @@ def test_removed_keys_are_refused(cfg):
 def test_removed_keys_at_their_only_value_load():
     c = _resolve(cfg={"dpdmd": {"dm_first_step": False}, "gan": {"weight_gen": 0.0}})
     assert c.k_anchor == 7 and c.teacher_anchor_steps == 28
+
+
+def test_grad_step_draw():
+    torch.manual_seed(0)
+    uniform = [draw_grad_step(4, 0.0) for _ in range(600)]
+    assert set(uniform) == {1, 2, 3}
+    torch.manual_seed(0)
+    half = [draw_grad_step(4, 0.5) for _ in range(2000)]
+    assert set(half) == {1, 2, 3}
+    assert 0.45 < half.count(3) / len(half) < 0.55
+    assert {draw_grad_step(4, 1.0) for _ in range(50)} == {3}
+    assert {draw_grad_step(2, 0.5) for _ in range(50)} == {1}  # one refinement step
+
+
+def test_band_levels_lie_in_the_grad_step_interval():
+    sigmas = [1.0, 0.9, 0.75, 0.5, 0.0]
+    ctx = SimpleNamespace(device=torch.device("cpu"), dtype=torch.float32)
+    for g in (1, 2, 3):
+        lo, hi = grad_step_band(sigmas, g)
+        assert (lo, hi) == (sigmas[g + 1], sigmas[g])
+        tau = sample_fake_tau(ctx, _cfg(), 256, (lo, hi))
+        assert float(tau.min()) >= lo and float(tau.max()) <= hi
+    tau = sample_fake_tau(ctx, _cfg(), 256)
+    assert float(tau.min()) < 0.5 < float(tau.max())
+
+
+def test_p_last_is_bounded():
+    with pytest.raises(ValueError, match="p_last"):
+        _resolve(cfg={"dmd": {"p_last": 1.5}})
+    c = _resolve(cfg={"dmd": {"p_last": 0.5, "band": True}})
+    assert c.p_last == 0.5 and c.band

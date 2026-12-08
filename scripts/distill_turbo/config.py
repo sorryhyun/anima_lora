@@ -192,6 +192,26 @@ class TurboConfig:
     norm_floor: float = knob(
         "dmd.norm_floor", 0.05, "Floor of the --dm_x0_norm denominator."
     )
+    teacher_negative: str = knob(
+        "dmd.teacher_negative",
+        "",
+        "Negative prompt as the teacher's CFG unconditional input (the anchor and "
+        "the DMD real score), encoded at startup through Qwen3 and the DiT's LLM "
+        'adapter. Empty: the T5("") sidecar.',
+    )
+    p_last: float = knob(
+        "dmd.p_last",
+        0.0,
+        "Probability that an iteration's grad step is the last step; the others "
+        "draw it uniformly from 1..N-2. 0: g ~ U{1..N-1}.",
+    )
+    band: bool = knob(
+        "dmd.band",
+        False,
+        "Draw the DM query level and the fake's renoise levels from the grad "
+        "step's own interval U(σ_{g+1}, σ_g) instead of over [0, 1) (AnyFlow "
+        "2.0's local band). The fake head-start keeps the full range.",
+    )
 
     # Optimizer + scheduler
     student_lr: float = knob("optim.student_lr", 1e-5)
@@ -454,6 +474,7 @@ def _validate(c: TurboConfig) -> None:
     _require(
         c.norm_floor > 0.0, f"dmd.norm_floor={c.norm_floor}: must be > 0 (latent scale)"
     )
+    _require(0.0 <= c.p_last <= 1.0, f"dmd.p_last={c.p_last}: must be in [0, 1]")
     _require(c.grad_accum >= 1, f"optim.grad_accum={c.grad_accum}: must be >= 1")
     _require(
         c.fake_steps_per_student_step >= 1,
@@ -493,10 +514,25 @@ def _log_summary(c: TurboConfig) -> None:
             if c.div_weight > 0.0
             else "teacher anchor OFF (div_weight=0), "
         )
-        + ("anchor only (no DM), " if c.anchor_only else "grad step g ~ U{1..N-1}, ")
+        + ("anchor only (no DM), " if c.anchor_only else _grad_step_text(c))
         + f"student N={c.student_steps} @ flow_shift={c.flow_shift}, "
-        f"teacher_cfg={c.teacher_cfg}."
+        f"teacher_cfg={c.teacher_cfg}, uncond "
+        + (f"negative {c.teacher_negative!r}." if c.teacher_negative else 'T5("").')
     )
+
+
+def _grad_step_text(c: TurboConfig) -> str:
+    draw = (
+        f"grad step g = N-1 with p {c.p_last}, else U{{1..N-2}}, "
+        if c.p_last > 0
+        else "grad step g ~ U{1..N-1}, "
+    )
+    levels = (
+        "DM and fake levels in (σ_{g+1}, σ_g), "
+        if c.band
+        else "DM and fake levels over [0, 1), "
+    )
+    return draw + levels
 
 
 def snapshot_toml_text(c: TurboConfig, *, source_config: str | None = None) -> str:
@@ -520,6 +556,9 @@ _TB_KEYS = (
     "channel_scaling_alpha",
     "student_steps",
     "teacher_cfg",
+    "teacher_negative",
+    "p_last",
+    "band",
     "fake_warmup_steps",
     "student_lr",
     "fake_lr",

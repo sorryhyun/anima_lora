@@ -5,6 +5,8 @@ Usage:
 
 Per iteration: teacher K-step anchor → step 0 regressed on it → student rollout to
 a refinement step with the DMD gradient on its x0-prediction → fake/critic update.
+``dmd.p_last`` sets how often that step is the last one, and ``dmd.band`` keeps the
+DM and fake levels inside its σ interval.
 ``dpdmd.anchor_only`` runs the step-0 regression alone. ``run_loop`` consumes the
 ``RunContext`` that :mod:`scripts.distill_turbo.setup` builds.
 """
@@ -46,7 +48,9 @@ from .steps import (
     anchor_only_loss,
     clip_or_norm,
     dmd_surrogate,
+    draw_grad_step,
     fake_update,
+    grad_step_band,
     student_rollout,
     teacher_anchor,
 )
@@ -142,19 +146,21 @@ def anchor_only_iteration(
 
 def dpdmd_iteration(ctx: RunContext, cfg, batch: Batch, step: int, grad_mean) -> None:
     """One DP-DMD iteration: the anchored step 0, the rollout to a refinement step
-    g ~ U{1..N−1}, the DMD surrogate on its x_θ, the student update, then the fake."""
+    g (``draw_grad_step``), the DMD surrogate on its x_θ, the student update, then
+    the fake. Under ``dmd.band`` the DM query and the fake levels lie in
+    (σ_{g+1}, σ_g)."""
     c = batch.crossattn_emb
     B = batch.latents.shape[0]
     c_null = uncond_for_batch(ctx.uncond_base, c)
     eps, v_target = _anchor(ctx, cfg, batch, c_null)
 
     sigmas = ctx.student_sigmas
-    n_steps = len(sigmas) - 1
-    g = int(torch.randint(1, n_steps, (1,)).item())
+    g = draw_grad_step(len(sigmas) - 1, cfg.p_last)
+    band = grad_step_band(sigmas, g) if cfg.band else None
     roll = student_rollout(ctx, cfg, eps, v_target, sigmas, g, c, B)
     x_pred = roll.x_pred
 
-    dmd = dmd_surrogate(ctx, cfg, x_pred, c, c_null, B)
+    dmd = dmd_surrogate(ctx, cfg, x_pred, c, c_null, B, band)
     # The DMD surrogate on x_θ; the anchor term's gradient is already in .grad, and
     # grad_clip runs once on the sum.
     loss = (dmd.grad_signal * x_pred.float()).mean()
@@ -165,7 +171,7 @@ def dpdmd_iteration(ctx: RunContext, cfg, batch: Batch, step: int, grad_mean) ->
     loss.backward()
     gn_student = _student_update(ctx, cfg, grad_mean)
 
-    fake_loss, gn_fake = fake_update(ctx, cfg, x_pred, c, B)
+    fake_loss, gn_fake = fake_update(ctx, cfg, x_pred, c, B, band)
 
     ctx.metrics.accumulate_per_step(
         fake_loss_mean_t=fake_loss,
@@ -268,6 +274,9 @@ def _student_metadata(cfg: TurboConfig, ctx: RunContext, step: int) -> dict[str,
             else None
         ),
         "ss_turbo_grad_accum": str(cfg.grad_accum) if cfg.grad_accum > 1 else None,
+        "ss_turbo_p_last": str(cfg.p_last) if cfg.p_last > 0 else None,
+        "ss_turbo_band": "1" if cfg.band else None,
+        "ss_turbo_teacher_negative": cfg.teacher_negative or None,
     }
     if cfg.train_adaln:
         optional["ss_turbo_train_adaln"] = "1"

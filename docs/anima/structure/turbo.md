@@ -110,8 +110,11 @@ x \leftarrow x - (\sigma_i - \sigma_{i+1})\,G_\theta(x, \sigma_i, c),
 $$
 
 Backpropagating through the whole rollout would cost N grad-bearing forwards. Each
-iteration instead draws one grad step $g \sim \mathcal U\{1..N-1\}$, runs steps $1..g-1$
-under no_grad, and takes step $g$'s one-step x0-prediction with grad:
+iteration instead draws one grad step $g$, runs steps $1..g-1$ under no_grad, and takes
+step $g$'s one-step x0-prediction with grad. The draw is the last step $N-1$ with
+probability `p_last` and uniform over $1..N-2$ otherwise; `p_last` $=0$ makes it
+$g \sim \mathcal U\{1..N-1\}$ (`turbo.toml` ships 0.5, so the last step, which sets the
+final detail, gets half the updates):
 
 $$
 x_\theta = x_g - \sigma_g\,G_\theta(x_g, \sigma_g, c)
@@ -205,8 +208,10 @@ frees step 0's activations before step $g$ runs.
 
 ### 5.3 DMD on $x_\theta$ with a CFG-guided real score
 
-DMD scores $x_\theta$ at $\tau_\text{dm} \sim \mathcal U[0,1]$ (§4). The real score is
-CFG-guided,
+DMD scores $x_\theta$ at a query level $\tau_\text{dm}$ (§4). Under `band` it is drawn
+from the grad step's own interval, $\tau_\text{dm} \sim \mathcal U(\sigma_{g+1}, \sigma_g)$,
+the levels that step covers at inference; otherwise $\tau_\text{dm} \sim \mathcal U[0,1)$.
+The real score is CFG-guided,
 
 $$
 s^\text{real}_\text{cond} = v_u + \alpha\,(v_c - v_u),
@@ -214,8 +219,10 @@ $$
 
 because it is the only place guidance enters (as in the reference `compute_dmd_loss`).
 With a cond-only real score $v_\text{real} \approx v_\text{fake}$ (`dm_cos ≈ 0.9999`) and
-the quality gradient is noise. The fake stays cond-only. The uncond input is the T5("")
-sidecar, not zeros (`docs/anima/methods/turbo.md`).
+the quality gradient is noise. The fake stays cond-only. The uncond input $v_u$ is
+conditioned on `teacher_negative` (`make test`'s negative prompt in `turbo.toml`), or on the
+T5("") sidecar when that is empty, never on zeros (`docs/anima/methods/turbo.md`). The
+anchor's teacher (§5.1) uses the same input.
 
 ---
 
@@ -232,7 +239,9 @@ x_\tau^\text{fake} = (1-\tau_\text{fake})\,x_\theta^\text{detach} + \tau_\text{f
 $$
 
 `fake_steps_per_student_step` inner steps run against the same $x_\theta^\text{detach}$,
-resampling $(\tau, \varepsilon)$ each time. The fake's target moves as the student
+resampling $(\tau, \varepsilon)$ each time. Under `band`, $\tau_\text{fake}$ is moved
+into the same interval $(\sigma_{g+1}, \sigma_g)$ as the DM query, so the fake is
+trained at the levels it is read at. The fake's target moves as the student
 sharpens, and a lagging critic gives noisy DM gradients, so it gets more updates than the
 student (the reference uses 5). A `fake_warmup_steps` head-start trains the fake alone
 before the main loop (`scripts/distill_turbo/warmup.py`).

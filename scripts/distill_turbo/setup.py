@@ -19,7 +19,7 @@ import torch
 from library.anima import weights as anima_utils
 from library.anima.models import Anima
 from library.anima.stream import latent_dtype, stream_fp32_
-from library.anima.uncond import default_uncond_path, load_uncond_crossattn
+from library.anima.uncond import cfg_uncond_crossattn
 from library.datasets.cache import CachedDataset, make_cached_collate
 from library.inference.sampling import get_timesteps_sigmas
 from library.int8.linear import int8_input_tag
@@ -386,8 +386,26 @@ def _build_ema(cfg: TurboConfig, turbo, student_updates: int, start_step: int):
 
 
 def build_run(args, cfg: TurboConfig) -> RunContext:
-    torch.manual_seed(cfg.seed)
     device, dtype = resolve_device_dtype()
+    # The teacher's CFG unconditional input. Not zeros: an all-zero crossattn is
+    # off-distribution, and its uncond direction amplified at (α-1)=3× drives the
+    # student off-manifold (saturated white). A negative prompt loads the text
+    # encoder, so it runs before the DiT and before the seed.
+    uncond_base = cfg_uncond_crossattn(
+        cfg.teacher_negative,
+        dit_path=cfg.dit_nonquant_path or cfg.dit_path,
+        device=device,
+        dtype=dtype,
+    )
+    logger.info(
+        "teacher CFG uncond: "
+        + (
+            f"negative prompt {cfg.teacher_negative!r}"
+            if cfg.teacher_negative
+            else 'the T5("") sidecar'
+        )
+    )
+    torch.manual_seed(cfg.seed)
 
     # Before any block traces: the views give each block more graphs than the
     # default limit of 8, and pin_dynamo_limit survives into backward.
@@ -454,15 +472,6 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
         cfg, device, dtype, state_dtype, start_step
     )
     writer, run_log, progress_sink = _build_logging(args, cfg)
-
-    # The CFG uncond input is the T5("") embedding (only padding zeroed). An all-zero
-    # tensor is off-distribution: its uncond direction, amplified at (α-1)=3×, drives
-    # the student off-manifold (saturated white). Staged by `make preprocess-te`.
-    uncond_path = str(default_uncond_path())
-    uncond_base = load_uncond_crossattn(uncond_path, device=device, dtype=dtype)
-    logger.info(
-        f"loaded T5('') uncond sidecar: {uncond_path}  shape={tuple(uncond_base.shape)}"
-    )
 
     pad_cache = PadCache(dtype)
 

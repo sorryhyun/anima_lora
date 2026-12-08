@@ -16,6 +16,7 @@ from scripts.distill_turbo.anchor_cache import (
     anchor_collate,
     key_stem,
     keep_stems,
+    manifest_negative,
     pair_eps,
     pair_path,
     pair_seed,
@@ -37,6 +38,7 @@ def _cfg(tmp_path, **over):
         teacher_anchor_steps=28,
         seed=42,
         data_dir=str(tmp_path / "data"),
+        teacher_negative="",
     )
     base.update(over)
     return SimpleNamespace(**base)
@@ -64,7 +66,15 @@ class _Base(torch.utils.data.Dataset):
 
 
 def _write_cache(
-    cache_dir, cfg, samples, draws, shape=(16, 4, 6), skip=(), seed=7, keys=None
+    cache_dir,
+    cfg,
+    samples,
+    draws,
+    shape=(16, 4, 6),
+    skip=(),
+    seed=7,
+    keys=None,
+    teacher_extra=None,
 ):
     cache_dir.mkdir(parents=True, exist_ok=True)
     if keys is None:
@@ -73,7 +83,7 @@ def _write_cache(
         json.dumps(
             {
                 "format": FORMAT,
-                "teacher": teacher_signature(cfg),
+                "teacher": {**teacher_signature(cfg), **(teacher_extra or {})},
                 "seed": seed,
                 "data_dir": cfg.data_dir,
                 "draws": draws,
@@ -170,3 +180,33 @@ def test_cache_of_another_anchor_depth_is_refused(tmp_path):
     AnchorDataset(base, cache, cfg)  # the same settings load
     with pytest.raises(ValueError, match="k_anchor 14 / 7"):
         AnchorDataset(base, cache, _cfg(tmp_path, k_anchor=7))
+
+
+NEG = "worst quality, low quality"
+
+
+def test_negative_prompt_of_a_manifest(tmp_path):
+    """``negative`` is read as is; an older cache's ``uncond`` file by its prompt
+    metadata, None when the file has none."""
+    assert manifest_negative({}) == ""
+    assert manifest_negative({"negative": NEG}) == NEG
+    f = tmp_path / "neg.safetensors"
+    save_file({"crossattn_emb": torch.zeros(4, 8)}, str(f), metadata={"prompt": NEG})
+    assert manifest_negative({"uncond": str(f)}) == NEG
+    save_file({"crossattn_emb": torch.zeros(4, 8)}, str(f))
+    assert manifest_negative({"uncond": str(f)}) is None
+
+
+def test_another_negative_prompt_warns(tmp_path, caplog):
+    """The targets' negative prompt differs from the run's: the cache loads with a
+    warning (the run's DMD real score uses its own)."""
+    cfg = _cfg(tmp_path, teacher_negative=NEG)
+    base = _Base(cfg)
+    cache = tmp_path / "cache"
+    _write_cache(cache, cfg, base.samples, draws=1, teacher_extra={"negative": NEG})
+    with caplog.at_level("WARNING"):
+        AnchorDataset(base, cache, cfg)
+    assert "another teacher" not in caplog.text
+    with caplog.at_level("WARNING"):
+        AnchorDataset(base, cache, _cfg(tmp_path))
+    assert "another teacher" in caplog.text and "negative" in caplog.text

@@ -132,6 +132,30 @@ def student_rollout(
     )
 
 
+def draw_grad_step(n_steps: int, p_last: float) -> int:
+    """The grad step g of an iteration, in 1..N−1: uniform with ``p_last`` 0, else
+    the last step with probability ``p_last`` and uniform over 1..N−2 otherwise."""
+    if p_last <= 0.0:
+        return int(torch.randint(1, n_steps, (1,)).item())
+    last = n_steps - 1
+    if float(torch.rand(())) < p_last or last == 1:
+        return last
+    return int(torch.randint(1, last, (1,)).item())
+
+
+def grad_step_band(sigmas: list[float], g: int) -> tuple[float, float]:
+    """``dmd.band``: grad step g's own interval (σ_{g+1}, σ_g)."""
+    return float(sigmas[g + 1]), float(sigmas[g])
+
+
+def _in_band(tau: torch.Tensor, band: tuple[float, float] | None) -> torch.Tensor:
+    """A level drawn over [0, 1) moved into ``band`` (unchanged when None)."""
+    if band is None:
+        return tau
+    lo, hi = band
+    return lo + (hi - lo) * tau
+
+
 @dataclass
 class DmdResult:
     """Outputs of the DMD surrogate."""
@@ -151,21 +175,25 @@ def dmd_surrogate(
     crossattn_emb: torch.Tensor,
     c_null: torch.Tensor,
     B: int,
+    band: tuple[float, float] | None = None,
 ) -> DmdResult:
     """DMD on x_θ: CFG'd teacher against the cond-only fake, at a uniform query
-    level τ.
+    level τ (over [0, 1), or inside ``band``).
 
     The real score must be CFG'd: with cond-only on both sides v_real ≈ v_fake
     (dm_cos ≈ 0.9999) and the signal is noise. The signal is ``τ·Δ``; under
     ``dm_x0_norm`` it is divided by the per-sample mean ``|τ·v_real|`` (floored at
     ``norm_floor``), which cancels τ.
     """
-    tau_dm = sample_t(
-        B,
-        distribution="uniform",
-        sigmoid_scale=cfg.sigmoid_scale,
-        device=ctx.device,
-        dtype=ctx.dtype,
+    tau_dm = _in_band(
+        sample_t(
+            B,
+            distribution="uniform",
+            sigmoid_scale=cfg.sigmoid_scale,
+            device=ctx.device,
+            dtype=ctx.dtype,
+        ),
+        band,
     )
     eps_dm = torch.randn_like(x_pred)
     x_renoised_dm = renoise(x_pred.detach(), tau_dm, eps_dm)
@@ -249,15 +277,18 @@ def fake_regression_step(
     return loss, gn
 
 
-def sample_fake_tau(ctx: RunContext, cfg, B: int) -> torch.Tensor:
-    """Fake renoise level, from ``sampling.t_distribution``."""
-    return sample_t(
+def sample_fake_tau(
+    ctx: RunContext, cfg, B: int, band: tuple[float, float] | None = None
+) -> torch.Tensor:
+    """Fake renoise level, from ``sampling.t_distribution`` (moved into ``band``)."""
+    tau = sample_t(
         B,
         distribution=cfg.t_distribution,
         sigmoid_scale=cfg.sigmoid_scale,
         device=ctx.device,
         dtype=ctx.dtype,
     )
+    return _in_band(tau, band)
 
 
 def fake_update(
@@ -266,14 +297,15 @@ def fake_update(
     x_pred: torch.Tensor,
     crossattn_emb: torch.Tensor,
     B: int,
+    band: tuple[float, float] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """``fake_steps_per_student_step`` fake (critic) updates against
-    ``x_pred.detach()``, each on fresh (τ, ε). Returns the mean loss and the mean
-    pre-clip gradient norm."""
+    ``x_pred.detach()``, each on fresh (τ, ε), τ inside ``band`` when given.
+    Returns the mean loss and the mean pre-clip gradient norm."""
     x_pred_d = x_pred.detach()
     loss_sum = gn_sum = torch.zeros((), device=ctx.device)
     for _ in range(cfg.fake_steps_per_student_step):
-        tau = sample_fake_tau(ctx, cfg, B)
+        tau = sample_fake_tau(ctx, cfg, B, band)
         eps = torch.randn_like(x_pred_d)
         fake_loss, gn_fake = fake_regression_step(
             ctx, cfg, x_pred_d, crossattn_emb, tau, eps

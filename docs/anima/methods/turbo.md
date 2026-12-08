@@ -24,6 +24,7 @@ make turbo ARGS="--int8 off --stream bf16"       # bf16 base
 make turbo ARGS="--student_rank 128 --iterations 5000"
 make turbo ARGS="--single_prompt_idx 0"          # single-prompt overfit
 make turbo PRESET=graft                           # a preset's blocks_to_swap / sample_ratio / gradient_checkpointing carry over
+make turbo ARGS="--no-band --p_last 0"           # the loop before the 2026-12-08 recipe
 
 make test-turbo                                   # infer latest student LoRA @ 4 steps, cfg=1.0
 ```
@@ -49,21 +50,44 @@ teacher (both LoRA stacks off), student (student on), fake (fake on).
 
 1. Teacher K-step CFG anchor (no grad): `k_anchor` Euler steps on the
    `teacher_anchor_steps` grid from a shared `ε` give `v_target = (ε − z_tk) / (1 − t_k)`.
+   With `anchor_cache` set, `ε` and `v_target` are read from the cache instead.
 2. Student rollout. Step 0 (from `ε`, σ = 1) regresses on `v_target`; that term
-   is backwarded at once and the graph severed. The loop draws a grad step `g ~ U{1..N−1}`, runs steps `1..g−1` under
-   no_grad, and grads only step `g`'s x0-prediction `x_g − σ_g·v_g`.
-3. DMD on `x_θ`: CFG-guided teacher against the cond-only fake at `τ_DM ~ U[0,1]`,
-   applied as `loss = (grad_signal · x_θ).mean()`. `grad_clip` runs once on the
+   is backwarded at once and the graph severed. The loop draws a grad step g: the last
+   step with probability `p_last`, otherwise uniform over 1..N−2 (`p_last = 0`: g ~
+   U{1..N−1}). Steps 1..g−1 run under no_grad, and only step g's x0-prediction
+   `x_g − σ_g·v_g` carries grad.
+3. DMD on `x_θ`: CFG-guided teacher against the cond-only fake at a query level τ_DM,
+   applied as `loss = (grad_signal · x_θ).mean()`. With `band` on, τ_DM ~ U(σ_{g+1}, σ_g),
+   the grad step's own interval; with it off, τ_DM ~ U[0, 1). `grad_clip` runs once on the
    accumulated student grad.
 4. Fake update: `fake_steps_per_student_step` flow-matching steps on `x_θ.detach()`,
-   each on fresh (τ, ε).
+   each on fresh (τ, ε), τ in the same interval when `band` is on.
 
 Derivation, sign convention and the view chain: `docs/anima/structure/turbo.md`.
 
-The teacher uncond is the T5("") sidecar (`library/anima/uncond.py`), not a zero
-tensor: a zero crossattn is out of distribution, and its `v_real_uncond` amplified at
-(α−1)=3× drives the student off-manifold (saturated white output). Staged by
-`make preprocess-te`; shared with the mod-guidance distill.
+The teacher's CFG unconditional input, for the anchor and the DMD real score, is
+`teacher_negative` encoded at startup through Qwen3 and the DiT's LLM adapter (the text
+encoder is freed before the DiT loads). `turbo.toml` sets `make test`'s negative prompt.
+Empty, it is the T5("") sidecar (`library/anima/uncond.py`). It is never a zero tensor: a
+zero crossattn is out of distribution, and its `v_real_uncond` amplified at (α−1)=3× drives
+the student off-manifold (saturated white output). The fake stays cond-only.
+
+### The 2026-12-08 recipe: band, last step, negative prompt
+
+`turbo.toml` turns on three settings that came out of private runs on a merged-soup teacher,
+warm-started from the v1.2b delta (below), 1 000 iterations each, judged on blind pairs:
+
+- `teacher_negative` and `p_last = 0.5` came in together, so their separate effects have not
+  been measured. The run with both read 12 of 12 over its untrained warm start.
+- `band = true` (AnyFlow 2.0's local band, arXiv 2612.05524): a grad step's DM query and its
+  fake updates both stay inside the σ interval that step covers at inference, so each grad
+  step's fake tracks the student's output only at the levels it is queried on. Added to
+  the run above, it read 22 of 23 over that run. It raises step 1's gradient (σ 0.9 → 0.75):
+  the mean pre-clip norm went from 0.26 to 0.59, and 22 of 235 iterations went over
+  `grad_clip` against 1. Steps 2 and 3 barely moved. Which of the two, the levels or that push,
+  makes the gain has not been separated.
+
+The fake head-start (`fake_warmup_steps`) keeps drawing over the whole range.
 
 A fake (critic) head-start runs `fake_warmup_steps` fake-only updates before the main
 loop, so the critic is calibrated before the student LR warmup ends; it removes the
@@ -92,12 +116,13 @@ python scripts/toolkits/extract_delta_lora.py \
     --out models/extracted/anima_turbo_v1.2b_delta_r96_asvd_all.safetensors
 ```
 
-The stacks take all of it at `student_rank = 96` / `fake_rank = 96`, `adaln_rank = 96`,
-`train_adaln_down = true` and `train_final = true`; without the last two the adaln
-down-projections and the final layer stay at the base's. At rank 96 with these targets
-the loop does not fit a 16 GB card at the default `activation_memory_budget = 0.99` (a
-10-iteration smoke ran out of memory at 15.4 GB, and again at 0.7 and 0.5). It ran at budget
-0.3 (10.6 GB peak) and with `--grad_ckpt` (6.9 GB).
+The stacks take all of it at `student_rank = 96` / `fake_rank = 96` (alpha 220.45, so
+alpha / √rank is 22.5), `adaln_rank = 96`, `adaln_alpha = 220.45`, `train_adaln_down = true`
+and `train_final = true`; without the last two the adaln down-projections and the final layer
+stay at the base's. At rank 96 with these targets the loop fits a 16 GB card only with the
+partitioner recomputing: at `activation_memory_budget` 0.4 (`turbo.toml`'s) it peaks at
+12.6 GB, 3.0 – 3.2 s an iteration, over 1 000 iterations; at 0.5 and above it ran out of memory.
+`--grad_ckpt` fits in 6.9 GB at a second forward per grad pass.
 
 Prefer the `_asvd` file (activation-whitened extraction, `--act_scales`): same rank and
 size as the plain SVD extraction, and a rank-96 ASVD delta reconstructs about as well as
@@ -124,6 +149,7 @@ the flag wins over the TOML. The shipped defaults:
 | top | `output_name` | `anima_turbo` | output stem under `output/ckpt/` |
 | top | `iterations` | `1000` | the v1 length (private experiment); Hub v3 ran 10k from a warm start |
 | top | `dit_path` / `dit_nonquant_path` | int8 GPTQ file / bf16 DiT | forward copies and bf16 weights (`docs/anima/optimizations/int8.md` § Forward copies) |
+| top | `activation_memory_budget` | `0.4` (code default `1.0`) | compile partitioner's saved-activation fraction; below 1 it recomputes in the backward. Ignored under `--grad_ckpt` |
 | top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way. Code defaults are `off` / `fp32` |
 | `[network]` | `student_rank` / `fake_rank` | `64` / `64` (alpha `180` / `180`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); the warm start SVD-truncates the r96 delta to this rank |
 | `[network]` | `train_adaln` / `adaln_rank` / `adaln_alpha` | `true` / `16` / `90` | adaln LoRA on student + fake (`docs/anima/methods/adaln.md` §Turbo) |
@@ -134,6 +160,9 @@ the flag wins over the TOML. The shipped defaults:
 | `[dmd]` | `teacher_cfg` (α) | `4` | CFG scale baked into the teacher anchor + DMD real score (Anima prod CFG=4) |
 | `[dmd]` | `dm_x0_norm` | `true` | per-sample x0-space magnitude normalization of the DM grad |
 | `[dmd]` | `norm_floor` | `0.05` | clamp_min for the `dm_x0_norm` denominator (latent scale) |
+| `[dmd]` | `teacher_negative` | `make test`'s negative prompt (code default `""`) | the teacher's CFG unconditional input, for the anchor and the DMD real score; `""` is the T5("") sidecar. Stamped as `ss_turbo_teacher_negative` |
+| `[dmd]` | `p_last` | `0.5` (code default `0`) | probability that an iteration's grad step is the last step; the others draw uniformly from 1..N−2. `0` draws g ~ U{1..N−1} |
+| `[dmd]` | `band` | `true` (code default `false`) | DM query and fake renoise levels drawn inside the grad step's interval (σ_{g+1}, σ_g) instead of over [0, 1); the fake head-start keeps the full range |
 | `[dpdmd]` | `k_anchor` (K) | `7` | teacher steps rolled to the diversity anchor; must end on the student's σ₁ (below) |
 | `[dpdmd]` | `teacher_anchor_steps` | `28` | teacher σ-grid the K is counted against |
 | `[dpdmd]` | `div_weight` (λ) | `0.1` | weight on the first-step diversity MSE; `0` skips the teacher anchor (its `2·k_anchor` teacher forwards per step) and the diversity term |
@@ -164,14 +193,29 @@ PE-pooled metric is blind to pose).
 ### Anchor target cache
 
 The anchor target depends only on the prompt, the noise and the frozen teacher, so it can be
-rolled once. `python -m scripts.distill_turbo.anchor_cache --out <dir> --prompts N --draws K
-[--k_anchor 7 --teacher_anchor_steps 28 …]` (a daemon job, resumable) writes K targets for each of
-N samples of `data_dir`; the noise of a pair is regenerated from a seed hashed from (seed, sample
-key, draw), so only the target is stored, and a cache built at another `k_anchor` with the same
-seed uses the same noise. A run reads it with `dpdmd.anchor_cache = "<dir>"`; the manifest's
-teacher fields (`k_anchor`, `teacher_anchor_steps`, `flow_shift`, `teacher_cfg`, the DiT) have to
-match the run's. `--uncond <file>` rolls the teacher's CFG against that `crossattn_emb` file in
-place of the empty-prompt sidecar and writes it into the manifest. With `anchor_only` an iteration is then one student forward and backward.
+rolled once instead of costing `2·k_anchor` teacher forwards every iteration. Build it from the
+run's own TOML, so its teacher is the run's:
+
+```bash
+make daemon-run ARGS="--queue -m scripts.distill_turbo.anchor_cache \
+    --config configs/methods/turbo.toml --out post_image_dataset/turbo_anchor_cache/<name> \
+    --prompts 500 --draws 2"
+```
+
+The builder reads the teacher settings (`dit_path`, `dit_nonquant_path`, `int8`, `int8_file`,
+`stream`, `teacher_cfg`, `flow_shift`, `k_anchor`, `teacher_anchor_steps`, `teacher_negative`),
+`data_dir` and `seed` from `--config`. A flag of the same name overrides each one. It writes
+`--draws` targets for each of `--prompts` samples of `data_dir` (0: all of them). It resumes
+where it stopped, and `--grow` / a larger `--draws` extend a cache in place. The noise of a pair
+is regenerated from a seed hashed from (seed, sample key, draw), so only the target is stored,
+and a cache built at another `k_anchor` with the same seed uses the same noise.
+
+A run reads it with `dpdmd.anchor_cache = "<dir>"` and then trains only on the cached samples
+of its `data_dir`; epoch e reads draw e mod `draws`. `manifest.json` records the teacher. A cache
+rolled at another `k_anchor`, `teacher_anchor_steps`, `flow_shift` or `teacher_cfg` is refused.
+Another DiT, int8 mode, stream or negative prompt only gets a warning, because the run's DMD real
+score still uses the run's own teacher. With `anchor_only`, an iteration is then one student
+forward and backward.
 
 ## Inference: step count
 

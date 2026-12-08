@@ -48,7 +48,7 @@ class RunContext:
 
     student_sigmas: list[float]
     teacher_anchor_sigmas: list[float]
-    uncond_base: torch.Tensor  # T5("") crossattn
+    uncond_base: torch.Tensor  # teacher CFG uncond: T5("") or dmd.teacher_negative
 
     writer: object | None
     progress_sink: ProgressSink

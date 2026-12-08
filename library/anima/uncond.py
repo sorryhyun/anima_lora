@@ -49,12 +49,14 @@ def encode_uncond_with_models(
     *,
     seq_len: int = DEFAULT_SEQ_LEN,
     device: torch.device,
+    prompt: str = "",
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Encode ``T5("")`` using already-loaded models. Returns
-    ``(crossattn_emb (seq_len, 1024), pooled (1024,))`` as bf16 CPU tensors.
+    """Encode ``T5(prompt)`` (the empty prompt by default) using already-loaded models.
+    Returns ``(crossattn_emb (seq_len, 1024), pooled (1024,))`` as bf16 CPU tensors.
+    A non-empty ``prompt`` gives a negative prompt as the CFG unconditional input.
     """
     with torch.no_grad():
-        tokens_and_masks = tokenize_strategy.tokenize([""])
+        tokens_and_masks = tokenize_strategy.tokenize([prompt])
         prompt_embeds, attn_mask, t5_input_ids, t5_attn_mask = (
             encoding_strategy.encode_tokens(
                 tokenize_strategy, [text_encoder], tokens_and_masks
@@ -87,8 +89,9 @@ def encode_uncond_crossattn(
     t5_tokenizer_path: str | None = None,
     seq_len: int = DEFAULT_SEQ_LEN,
     device: torch.device | None = None,
+    prompt: str = "",
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Run ``T5("")`` through Qwen3 + LLM adapter, zero padding positions,
+    """Run ``T5(prompt)`` (``T5("")`` by default) through Qwen3 + LLM adapter, zero padding positions,
     pad/truncate to ``seq_len``. Returns ``(crossattn_emb, pooled)``, both bf16
     on CPU. Shape: ``(seq_len, 1024)`` and ``(1024,)``.
 
@@ -125,6 +128,7 @@ def encode_uncond_crossattn(
         llm_adapter,
         seq_len=seq_len,
         device=device,
+        prompt=prompt,
     )
 
     text_encoder.to("cpu")
@@ -155,6 +159,30 @@ def load_uncond_crossattn(path: str, device, dtype) -> torch.Tensor:
             f"Expected (seq, dim) tensor in {path!r}; got shape {tuple(uncond.shape)}"
         )
     return uncond.to(device=device, dtype=dtype).unsqueeze(0).contiguous()
+
+
+def cfg_uncond_crossattn(
+    negative: str, *, dit_path: str, device, dtype, qwen3_path: str | None = None
+) -> torch.Tensor:
+    """The CFG unconditional input as a ``(1, seq, 1024)`` tensor: the shipped
+    ``T5("")`` sidecar when ``negative`` is empty, else ``negative`` encoded through
+    Qwen3 and ``dit_path``'s LLM adapter (the text encoder is loaded and freed here,
+    so call it before the DiT loads)."""
+    if not negative:
+        return load_uncond_crossattn(str(default_uncond_path()), device, dtype)
+    from library.env import resolve_under_home
+
+    if qwen3_path is None:
+        from library.downloads import default_anima_path
+
+        qwen3_path = str(default_anima_path("te"))
+    crossattn_emb, _ = encode_uncond_crossattn(
+        str(resolve_under_home(qwen3_path)),
+        str(resolve_under_home(dit_path)),
+        device=torch.device(device),
+        prompt=negative,
+    )
+    return crossattn_emb.to(device=device, dtype=dtype).unsqueeze(0).contiguous()
 
 
 def uncond_for_batch(uncond_1: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:

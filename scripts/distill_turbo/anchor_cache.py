@@ -6,23 +6,25 @@ fixed set of samples of ``data_dir``; pair ``(sample, k)`` uses an ε regenerate
 seed hashed from ``(seed, sample key, k)``, so only ``v_target`` is stored.
 
 Build (a daemon job; resumable, skips pairs already on disk). The builder loads the
-frozen teacher alone and takes no run config::
+frozen teacher alone; its teacher settings, ``data_dir`` and seed come from the run's
+turbo TOML (``--config``, ``configs/methods/turbo.toml`` by default), and a flag
+overrides one::
 
-    python -m scripts.distill_turbo.anchor_cache --out <dir> --prompts 64 --draws 2 \
-        [--dit_path … --k_anchor 7 --teacher_anchor_steps 28 --teacher_cfg 4 …]
+    python -m scripts.distill_turbo.anchor_cache --config <run>.toml --out <dir> \
+        --prompts 500 --draws 2
 
-``--k_anchor`` of ``--teacher_anchor_steps`` sets the σ the chord ends on; it has to be
+``k_anchor`` of ``teacher_anchor_steps`` sets the σ the chord ends on; it has to be
 the first boundary σ_1 of the student grid the run trains (7 of 28 for 4 steps at
-shift 3, 14 of 28 for 2 steps).
+shift 3, 14 of 28 for 2 steps). ``dmd.teacher_negative`` (``--teacher_negative``)
+rolls the teacher's CFG against that negative prompt in place of the empty prompt.
 
 A run trains on it with ``dpdmd.anchor_cache = "<dir>"``: the loop keeps only the cached
 samples of its ``data_dir``, ``AnchorDataset`` adds each sample's pair to the DataLoader
 item, and epoch e reads draw e mod K.
 
-``manifest.json`` records the teacher the targets were rolled with, the ε seed and the
-sample keys. ``--uncond <file>`` rolls the teacher's CFG with that file as its
-unconditional input in place of the empty-prompt sidecar (a ``crossattn_emb`` file, as
-``load_uncond_crossattn`` reads); the manifest's teacher then carries ``uncond``.
+``manifest.json`` records the teacher the targets were rolled with (``negative`` when a
+negative prompt was used; caches built before it may name a ``crossattn_emb`` file as
+``uncond`` instead), the ε seed and the sample keys.
 
 The builder is no-grad, so an int8 teacher loads straight from the int8 checkpoint as
 ``infer`` linears (``library.anima.int8.infer_load_file``); every int8 mode runs the
@@ -69,6 +71,24 @@ TEACHER_FIELDS = (
 
 def teacher_signature(src) -> dict:
     return {f: getattr(src, f) for f in TEACHER_FIELDS}
+
+
+def manifest_negative(teacher: dict) -> str | None:
+    """The negative prompt a cache's targets were rolled with ("" for the empty
+    prompt). An older cache names a ``crossattn_emb`` file as ``uncond``: its
+    ``prompt`` metadata is read, and None returned when the file or the key is gone."""
+    if "negative" in teacher:
+        return teacher["negative"]
+    path = teacher.get("uncond", "")
+    if not path:
+        return ""
+    from safetensors import safe_open
+
+    try:
+        with safe_open(str(resolve_under_home(path)), "pt") as f:
+            return (f.metadata() or {}).get("prompt")
+    except FileNotFoundError:
+        return None
 
 
 def sample_key(te_path: str, data_dir: str) -> str:
@@ -146,6 +166,22 @@ class AnchorDataset(torch.utils.data.Dataset):
                 f"dpdmd.anchor_cache {self.dir}: the cache was rolled with other "
                 "teacher settings than this run's (cache, run): "
                 + ", ".join(f"{f} {a} / {b}" for f, (a, b) in differs.items())
+            )
+        # The rest only moves the targets, while the run's own teacher (the DMD real
+        # score) runs as configured: a warning.
+        other = {
+            f: (rolled[f], getattr(cfg, f))
+            for f in ("dit_path", "int8", "stream")
+            if f in rolled and rolled[f] != getattr(cfg, f)
+        }
+        negative = manifest_negative(rolled)
+        if negative != cfg.teacher_negative:
+            other["negative"] = (negative, cfg.teacher_negative)
+        if other:
+            logger.warning(
+                f"dpdmd.anchor_cache {self.dir}: the anchor targets were rolled with "
+                "another teacher than this run's DMD real score (cache, run): "
+                + ", ".join(f"{f} {a!r} / {b!r}" for f, (a, b) in other.items())
             )
         self.draws = int(man["draws"])
         self.seed = int(man["seed"])
@@ -290,11 +326,7 @@ def _load_teacher(a, device, dtype, token_counts):
 
 def _build(a) -> None:
     from library.anima.stream import latent_dtype
-    from library.anima.uncond import (
-        default_uncond_path,
-        load_uncond_crossattn,
-        uncond_for_batch,
-    )
+    from library.anima.uncond import cfg_uncond_crossattn, uncond_for_batch
     from library.datasets.cache import CachedDataset
     from library.inference.sampling import get_timesteps_sigmas
     from library.runtime.progress import ProgressSink, command_job_path
@@ -308,17 +340,17 @@ def _build(a) -> None:
     man_path = cache_dir / MANIFEST
     teacher = teacher_signature(a)
 
-    if a.uncond:
-        teacher["uncond"] = a.uncond
+    if a.teacher_negative:
+        teacher["negative"] = a.teacher_negative
 
     if man_path.exists():
         man = read_manifest(cache_dir)
         teacher = man["teacher"]
-        rolled = teacher.get("uncond", "")
-        if rolled != a.uncond:
+        rolled = manifest_negative(teacher)
+        if rolled != a.teacher_negative:
             raise SystemExit(
-                f"{cache_dir}: rolled with uncond {rolled or '(the empty prompt)'}, "
-                f"against --uncond {a.uncond or '(the empty prompt)'}"
+                f"{cache_dir}: rolled with the negative prompt {rolled!r}, against "
+                f"--teacher_negative {a.teacher_negative!r}"
             )
         if man["seed"] != a.seed or man["data_dir"] != a.data_dir:
             raise SystemExit(
@@ -382,13 +414,20 @@ def _build(a) -> None:
         return
 
     device, dtype = torch.device("cuda"), torch.bfloat16
+    # Before the DiT: a negative prompt loads the text encoder.
+    uncond = cfg_uncond_crossattn(
+        a.teacher_negative,
+        dit_path=a.dit_nonquant_path or a.dit_path,
+        device=device,
+        dtype=dtype,
+    )
+    logger.info(
+        f"CFG unconditional input: {a.teacher_negative or 'the empty prompt'!r}"
+    )
     model = _load_teacher(
         a, device, dtype, latent_token_counts(npz for npz, _ in dataset.samples)
     )
     state_dtype = latent_dtype(model, dtype)
-    uncond_path = resolve_under_home(a.uncond) if a.uncond else default_uncond_path()
-    uncond = load_uncond_crossattn(str(uncond_path), device=device, dtype=dtype)
-    logger.info(f"CFG unconditional input: {uncond_path}")
     sigmas = get_timesteps_sigmas(a.teacher_anchor_steps, a.flow_shift, "cpu")[1]
     sigmas = sigmas.tolist()
     pad_cache = PadCache(dtype)
@@ -459,10 +498,37 @@ def _build(a) -> None:
     sink.run_end(status="ok", final_step=len(todo))
 
 
+# Builder settings read from the run's turbo TOML when their flag is not given.
+_FROM_CONFIG = ("data_dir", "seed", *TEACHER_FIELDS, "teacher_negative")
+
+
+def _config_defaults(a) -> None:
+    """Fill each unset ``_FROM_CONFIG`` flag from ``--config`` (then the loop's
+    default), as ``resolve_config`` reads the same key."""
+    from library.config.io import toml_get
+    from library.config.resolved import load_toml
+
+    from .config import _FIELDS, _coerce
+
+    toml = load_toml(a.config)
+    for name in _FROM_CONFIG:
+        if getattr(a, name) is None:
+            f = _FIELDS[name]
+            setattr(a, name, _coerce(f, toml_get(toml, f.metadata["toml"], f.default)))
+
+
 def build_argparser() -> argparse.ArgumentParser:
+    from .config import DEFAULT_CONFIG
+
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--out", required=True, help="cache dir")
-    p.add_argument("--data_dir", default="post_image_dataset/lora")
+    p.add_argument(
+        "--config",
+        default=DEFAULT_CONFIG,
+        help="turbo TOML the teacher settings, data_dir and seed are read from "
+        "(each flag below overrides its key)",
+    )
+    p.add_argument("--data_dir", default=None)
     p.add_argument(
         "--prompts",
         type=int,
@@ -483,22 +549,16 @@ def build_argparser() -> argparse.ArgumentParser:
         help="on an existing cache, add samples of data_dir it does not hold, up to "
         "--prompts in all (0: every sample). Held pairs are kept.",
     )
-    p.add_argument("--seed", type=int, default=42, help="sample choice and ε seeds")
-    p.add_argument(
-        "--dit_path",
-        default="models/diffusion_models/anima_merged15_int8_gptq.safetensors",
-    )
-    p.add_argument(
-        "--dit_nonquant_path",
-        default="models/diffusion_models/anima_merged15.safetensors",
-    )
-    p.add_argument("--int8", default="stream", choices=["off", "fwd", "full", "stream"])
+    p.add_argument("--seed", type=int, default=None, help="sample choice and ε seeds")
+    p.add_argument("--dit_path", default=None)
+    p.add_argument("--dit_nonquant_path", default=None)
+    p.add_argument("--int8", default=None, choices=["off", "fwd", "full", "stream"])
     p.add_argument("--int8_file", default=None)
-    p.add_argument("--stream", default="fp32", choices=["fp32", "bf16"])
-    p.add_argument("--teacher_cfg", type=float, default=4.0)
-    p.add_argument("--flow_shift", type=float, default=3.0)
-    p.add_argument("--k_anchor", type=int, default=7)
-    p.add_argument("--teacher_anchor_steps", type=int, default=28)
+    p.add_argument("--stream", default=None, choices=["fp32", "bf16"])
+    p.add_argument("--teacher_cfg", type=float, default=None)
+    p.add_argument("--flow_shift", type=float, default=None)
+    p.add_argument("--k_anchor", type=int, default=None)
+    p.add_argument("--teacher_anchor_steps", type=int, default=None)
     p.add_argument(
         "--cfg_batch",
         action="store_true",
@@ -506,10 +566,10 @@ def build_argparser() -> argparse.ArgumentParser:
         "B=1 forwards).",
     )
     p.add_argument(
-        "--uncond",
-        default="",
-        help="crossattn_emb file used as the teacher's CFG unconditional input "
-        "(default: the empty-prompt sidecar). Fixed by the first build of a cache dir.",
+        "--teacher_negative",
+        default=None,
+        help="negative prompt as the teacher's CFG unconditional input ('': the "
+        "empty prompt). Fixed by the first build of a cache dir.",
     )
     p.add_argument("--attn_mode", default="flash")
     p.add_argument("--no_compile", dest="compile", action="store_false")
@@ -525,6 +585,7 @@ def main() -> None:
         level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
     )
     a = build_argparser().parse_args()
+    _config_defaults(a)
     if not 1 <= a.k_anchor < a.teacher_anchor_steps:
         raise SystemExit("--k_anchor in [1, --teacher_anchor_steps)")
     _build(a)
