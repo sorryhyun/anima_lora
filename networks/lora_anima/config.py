@@ -162,6 +162,11 @@ _DEFAULT_EXCLUDE = (
 )
 
 
+# ``final_layer.linear`` (``train_final``): its 64 output rows cap the useful rank.
+FINAL_PATTERN = r".*final_layer\.linear"
+FINAL_ROWS = 64
+
+
 @dataclass(frozen=True)
 class LoRANetworkCfg:
     """Run-fixed configuration for a ``LoRANetwork``."""
@@ -307,6 +312,13 @@ class LoRANetworkCfg:
             raise ValueError("adaln_rank > 0 requires train_adaln = true")
         if adaln_alpha > 0 and not train_adaln:
             raise ValueError("adaln_alpha > 0 requires train_adaln = true")
+        # The two groups an official turbo release also moves (adaln.md): the fused
+        # adaln down-projection (adaln_fused_down, at the adaln rank and alpha) and
+        # final_layer.linear (rank min(network_dim, 64), alpha by the √r law).
+        train_adaln_down = _as_bool(kwargs.get("train_adaln_down"))
+        train_final = _as_bool(kwargs.get("train_final"))
+        if train_adaln_down and not train_adaln:
+            raise ValueError("train_adaln_down requires train_adaln = true")
 
         layer_start = kwargs.get("layer_start")
         layer_start = int(layer_start) if layer_start is not None else None
@@ -516,7 +528,9 @@ class LoRANetworkCfg:
         )
 
         if train_adaln:
-            _adaln_pat = ".*adaln_up_.*"
+            _adaln_pat = (
+                ".*adaln_(up_|fused_down).*" if train_adaln_down else ".*adaln_up_.*"
+            )
             include_patterns = (include_patterns or []) + [_adaln_pat]
             if adaln_rank > 0:
                 reg_dims = {**(reg_dims or {}), _adaln_pat: adaln_rank}
@@ -526,6 +540,14 @@ class LoRANetworkCfg:
                 _r = adaln_rank if adaln_rank > 0 else network_dim
                 adaln_alpha = network_alpha * math.sqrt(_r / max(network_dim, 1))
             reg_alphas = {**(reg_alphas or {}), _adaln_pat: adaln_alpha}
+        if train_final:
+            include_patterns = (include_patterns or []) + [FINAL_PATTERN]
+            if network_dim > FINAL_ROWS:
+                reg_dims = {**(reg_dims or {}), FINAL_PATTERN: FINAL_ROWS}
+                reg_alphas = {
+                    **(reg_alphas or {}),
+                    FINAL_PATTERN: network_alpha * math.sqrt(FINAL_ROWS / network_dim),
+                }
 
         verbose = _as_bool(kwargs.get("verbose"))
 

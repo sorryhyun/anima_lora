@@ -66,6 +66,11 @@ channel_scaling_alpha = 0.5
 gradient_accumulation_steps=1
 train_adaln = true
 adaln_rank = 16
+# Also the adaln down-projections (at adaln_rank, needs train_adaln) and final_layer.linear
+# (rank min(network_dim, 64)): the two groups an official turbo release also moves.
+# docs/anima/methods/adaln.md.
+train_adaln_down = false
+train_final = false
 
 sigma_lowres = false
 sigma_lowres_route = "1024:896"

@@ -140,6 +140,20 @@ derived from the network's own rank/alpha by the √r law below
 (`network_alpha·√(adaln_rank/network_dim)`) whenever it is 0/unset — set it only
 to override. `adaln_rank` / `adaln_alpha` without `train_adaln` raise.
 
+Two more groups, both off in `configs/base.toml`, extend the set toward what an official
+turbo release moves (Path 1):
+
+- `train_adaln_down = true` widens the pattern to `.*adaln_(up_|fused_down).*`, so the fused
+  down-projection (`adaln_fused_down.1`, the three branches' `.1` rows stacked) trains at the
+  same `adaln_rank` / `adaln_alpha`. It needs `train_adaln`. The save writes it per branch as
+  `adaln_modulation_{br}_1`, which ComfyUI's key map reads; the in-repo loaders fuse it back.
+- `train_final = true` adds `final_layer.linear` (`.*final_layer\.linear`). It has 64 output
+  rows, so its rank is `min(network_dim, 64)`; past 64 the alpha follows the √r law
+  (`network_alpha·√(64/network_dim)`).
+
+Neither has been measured on a plain LoRA here; the turbo loop is the one that trains them
+(below). Guards in `tests/test_lora_adaln_ext.py`.
+
 They reach the network as top-level TOML keys, not `network_args` — the
 allowlist is AST-derived from the `kwargs.get()` reads (`networks/__init__.py::
 _derive_network_kwargs`) and `library/anima/trainer/cli.py::resolve_network_kwargs` forwards them. So

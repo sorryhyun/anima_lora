@@ -48,6 +48,8 @@ not the current working directory.
 | Key | Default | What it controls |
 |---|---|---|
 | `network_module` | `networks.lora_anima` | Python import path of the adapter family. The LoRA family routes its variants through the three-axis surface (`use_moe_style` / `route_per_layer` / `router_source`) in the method TOML, not here. |
+| `train_adaln` / `adaln_rank` / `adaln_alpha` | `true` / `16` / derived | Also train the adaln up-projections, at their own rank; alpha from the √r law when unset. `docs/anima/methods/adaln.md` |
+| `train_adaln_down` / `train_final` | `false` / `false` | Also train the fused adaln down-projection (at `adaln_rank`, needs `train_adaln`) and `final_layer.linear` (rank `min(network_dim, 64)`), the two groups an official turbo release also moves. Not measured on a plain LoRA. `docs/anima/methods/adaln.md` |
 | `network_train_unet_only` | `true` | Train only the DiT-side adapter. Leave it on — it is the only supported mode (the text encoder is cached and frozen). |
 
 ## Dataset paths & selection

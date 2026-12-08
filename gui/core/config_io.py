@@ -197,6 +197,8 @@ _GROUPS = {
         "train_adaln",
         "adaln_rank",
         "adaln_alpha",
+        "train_adaln_down",
+        "train_final",
         "network_train_unet_only",
     },
     "Paths": {

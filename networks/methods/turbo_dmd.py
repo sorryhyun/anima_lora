@@ -13,6 +13,8 @@ from typing import Literal
 import torch
 
 from networks.attn_fuse import match_fused_spec
+from networks.lora_anima.config import FINAL_PATTERN as _FINAL_PATTERN
+from networks.lora_anima.config import FINAL_ROWS as _FINAL_ROWS
 from networks.lora_anima.factory import create_network
 from networks.lora_anima.network import LoRANetwork
 
@@ -81,10 +83,6 @@ def load_step_expert_student(
         f"({len(network.unet_loras)} modules, K={K} heads, rank={rank})"
     )
     return network
-
-
-_FINAL_PATTERN = r".*final_layer\.linear"
-_FINAL_ROWS = 64
 
 
 def _plain_lora_module_delta(
