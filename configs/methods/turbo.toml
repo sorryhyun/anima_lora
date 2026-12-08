@@ -15,7 +15,7 @@ seed = 42
 channel_scaling_alpha = 0.0
 compile_dynamic_seq = true
 dynamo_recompile_limit = 64
-activation_memory_budget = 0.99
+activation_memory_budget = 0.4
 int8 = "stream"
 stream = "fp32"
 
