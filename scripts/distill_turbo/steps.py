@@ -76,6 +76,8 @@ class Rollout:
     """The student rollout up to its grad step g."""
 
     x_pred: torch.Tensor  # x_g − σ_g·v_g, attached through step g only
+    x_g: torch.Tensor  # the grad step's input (a leaf)
+    v_g: torch.Tensor  # the grad step's velocity, attached
     s_g: float
     v_first: torch.Tensor  # step-0 velocity (metrics)
     div_loss: torch.Tensor  # pre-weight; 0 with the anchor off
@@ -122,6 +124,8 @@ def student_rollout(
     v_g = ctx.forward("student", x_g, t_b, crossattn_emb, no_grad=False)
     return Rollout(
         x_pred=x_g - s_g * v_g,
+        x_g=x_g,
+        v_g=v_g,
         s_g=s_g,
         v_first=v_first,
         div_loss=div_loss.detach(),
