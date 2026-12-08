@@ -20,7 +20,9 @@ samples of its ``data_dir``, ``AnchorDataset`` adds each sample's pair to the Da
 item, and epoch e reads draw e mod K.
 
 ``manifest.json`` records the teacher the targets were rolled with, the ε seed and the
-sample keys.
+sample keys. ``--uncond <file>`` rolls the teacher's CFG with that file as its
+unconditional input in place of the empty-prompt sidecar (a ``crossattn_emb`` file, as
+``load_uncond_crossattn`` reads); the manifest's teacher then carries ``uncond``.
 
 The builder is no-grad, so an int8 teacher loads straight from the int8 checkpoint as
 ``infer`` linears (``library.anima.int8.infer_load_file``); every int8 mode runs the
@@ -306,9 +308,18 @@ def _build(a) -> None:
     man_path = cache_dir / MANIFEST
     teacher = teacher_signature(a)
 
+    if a.uncond:
+        teacher["uncond"] = a.uncond
+
     if man_path.exists():
         man = read_manifest(cache_dir)
         teacher = man["teacher"]
+        rolled = teacher.get("uncond", "")
+        if rolled != a.uncond:
+            raise SystemExit(
+                f"{cache_dir}: rolled with uncond {rolled or '(the empty prompt)'}, "
+                f"against --uncond {a.uncond or '(the empty prompt)'}"
+            )
         if man["seed"] != a.seed or man["data_dir"] != a.data_dir:
             raise SystemExit(
                 f"{cache_dir}: seed / data_dir ({man['seed']}, {man['data_dir']}) "
@@ -375,9 +386,9 @@ def _build(a) -> None:
         a, device, dtype, latent_token_counts(npz for npz, _ in dataset.samples)
     )
     state_dtype = latent_dtype(model, dtype)
-    uncond = load_uncond_crossattn(
-        str(default_uncond_path()), device=device, dtype=dtype
-    )
+    uncond_path = resolve_under_home(a.uncond) if a.uncond else default_uncond_path()
+    uncond = load_uncond_crossattn(str(uncond_path), device=device, dtype=dtype)
+    logger.info(f"CFG unconditional input: {uncond_path}")
     sigmas = get_timesteps_sigmas(a.teacher_anchor_steps, a.flow_shift, "cpu")[1]
     sigmas = sigmas.tolist()
     pad_cache = PadCache(dtype)
@@ -493,6 +504,12 @@ def build_argparser() -> argparse.ArgumentParser:
         action="store_true",
         help="run cond and uncond as one B=2 forward (the training teacher runs two "
         "B=1 forwards).",
+    )
+    p.add_argument(
+        "--uncond",
+        default="",
+        help="crossattn_emb file used as the teacher's CFG unconditional input "
+        "(default: the empty-prompt sidecar). Fixed by the first build of a cache dir.",
     )
     p.add_argument("--attn_mode", default="flash")
     p.add_argument("--no_compile", dest="compile", action="store_false")

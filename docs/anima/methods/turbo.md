@@ -170,7 +170,8 @@ N samples of `data_dir`; the noise of a pair is regenerated from a seed hashed f
 key, draw), so only the target is stored, and a cache built at another `k_anchor` with the same
 seed uses the same noise. A run reads it with `dpdmd.anchor_cache = "<dir>"`; the manifest's
 teacher fields (`k_anchor`, `teacher_anchor_steps`, `flow_shift`, `teacher_cfg`, the DiT) have to
-match the run's. With `anchor_only` an iteration is then one student forward and backward.
+match the run's. `--uncond <file>` rolls the teacher's CFG against that `crossattn_emb` file in
+place of the empty-prompt sidecar and writes it into the manifest. With `anchor_only` an iteration is then one student forward and backward.
 
 ## Inference: step count
 
