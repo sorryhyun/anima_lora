@@ -69,6 +69,9 @@ ANIMA_PIXEL_HEAD_REPO = "sorryhyun/anima-pixel-decoder"
 ANIMA_PIXEL_HEADS_DIR = "pixel_heads"
 ANIMA_PIXEL_HEAD_SUBFOLDER = "x1"
 ANIMA_PIXEL_HEAD_FILE = "anima_pixel_decoder_base.safetensors"
+# v2 of the base: from scratch against the VAE decode at every point (base DiT σ 0 – 0.136,
+# turbo v5 at σ 0.5); picked like the sharp file.
+ANIMA_PIXEL_HEAD_BASE_V2_FILE = "anima_pixel_decoder_base_v2.safetensors"
 # The base with a GAN finish; never a default, picked with --pixel_head / PIXEL_HEAD=.
 ANIMA_PIXEL_HEAD_SHARP_FILE = "anima_pixel_decoder_sharp.safetensors"
 # RGBA preview: RGB and alpha from one readout, base points only; picked like the sharp file.
@@ -474,6 +477,19 @@ def anima_catalog() -> tuple[Asset, ...]:
             notes="~95 MB. Reads the DiT's last-step features and writes RGB in "
             "place of the VAE decode; trained on the base DiT at shift-3 Euler "
             "20-50 steps and the 4-step turbo LoRA. Fetched on first use.",
+        ),
+        Asset(
+            id="anima_pixel_head_base_v2",
+            pack="anima-pixel-head",
+            title="Anima pixel head base v2",
+            repo=ANIMA_PIXEL_HEAD_REPO,
+            files=(ANIMA_PIXEL_HEAD_BASE_V2_FILE,),
+            subfolder=ANIMA_PIXEL_HEAD_SUBFOLDER,
+            dest=models_dir() / ANIMA_PIXEL_HEADS_DIR,
+            used_by="inference.py --decoder pixel_head --pixel_head <this file> (PIXEL=1 PIXEL_HEAD=…)",
+            notes="~95 MB. The ×1 head trained from scratch against the VAE decode at every "
+            "point: closer to the VAE decode than the base file (base DiT, any last-step "
+            "σ up to 0.136; the v5 turbo). Screentone dots come out as smooth grey.",
         ),
         Asset(
             id="anima_pixel_head_sharp",
