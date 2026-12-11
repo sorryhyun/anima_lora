@@ -108,6 +108,25 @@ def test_x1_term_on_real_samples_and_control_replay_draws():
     assert arm._replay_rng.getstate() == ctl._replay_rng.getstate()
 
 
+def test_x1_dino_ratio_scales_the_rgb_gradient():
+    tr = _trainer(_dino(), lambda_dino=0.0, dino_ratio=0.2)
+    f, lat, tgt, _ = next(_rollouts(1))
+    pred = tr._predict(f, lat, compiled=False)
+    rec = tr._rec(pred, tgt)[0]
+    dn = tr._dino_term(pred, tgt, random.Random(0), compiled=False)
+    sur = tr._dino_ratio_term(rec, dn, pred)
+    (g_r,) = torch.autograd.grad(rec, pred, retain_graph=True)
+    (g_s,) = torch.autograd.grad(sur, pred)
+    ratio = (g_s.abs().mean() / g_r.abs().mean()).item()
+    assert abs(ratio - 0.2) < 1e-4, ratio
+    # through update(): λ is logged, the loss shown is rec + λ·DINO
+    for f, lat, tgt, real in _rollouts(4):
+        tr.push(f, lat, tgt, real)
+        out = tr.update()
+    assert tr.lam_dino_ema is not None and tr.lam_dino_ema > 0
+    assert out["loss"] < 10
+
+
 def _x2_trainer(dino=None, **kw) -> X2Trainer:
     torch.manual_seed(0)
     base = PixelHead(D_FEAT, 64, width=16, depth=3, ls_init=1.0, up=1)

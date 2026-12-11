@@ -227,6 +227,11 @@ class X1TrainConfig:
     # the head equals that of the 0.05 × LPIPS it replaced, over the first 8 :real
     # rollouts from mixr_1119_1455 (x1dv3s_1122_2240)
     lambda_dino: float = 331.6
+    # > 0: the DINO term's weight set at each update so that the mean |gradient| it sends
+    # into the head's RGB is `dino_ratio` × rec's, per sample over the whole image
+    # (FastFrames' cap_gradient form, there 0.2 on its adversarial term; ml-fastframes
+    # a65c592); lambda_dino is not used then. dinoratio_1211_1612 (private)
+    dino_ratio: float = 0.0
     dino_tiles: int = 4  # 224-px tiles per update
     # PE-GAN, the finish's term, on the :real samples: once per rollout its weight is
     # set so its gradient norm over the head is `pegan_ratio` times that of
@@ -253,11 +258,16 @@ class X1Trainer:
         compile: bool = False,
     ):
         assert cfg.lambda_dino == 0 or dino is not None, "lambda_dino needs a DinoFeat"
+        assert cfg.dino_ratio == 0 or dino is not None, "dino_ratio needs a DinoFeat"
+        assert cfg.dino_ratio == 0 or cfg.pegan_ratio == 0, (
+            "dino_ratio with pegan_ratio: the GAN weight rule reads lambda_dino"
+        )
         assert cfg.pegan_ratio == 0 or disc is not None, "pegan_ratio needs a PEDisc"
         assert cfg.pegan_crop % 16 == 0, "pegan_crop: a multiple of 16"
         self.head, self.cfg, self.dino = head, cfg, dino
         self.disc = disc if cfg.pegan_ratio > 0 else None
         self._dino_ema: torch.Tensor | None = None  # on the GPU: no sync per step
+        self._lam_dino_ema: torch.Tensor | None = None  # dino_ratio's λ
         if (
             compile
         ):  # one compile over every image size (library/anima/pixel_head_compile.py)
@@ -284,6 +294,21 @@ class X1Trainer:
     @property
     def dino_ema(self) -> float | None:
         return None if self._dino_ema is None else self._dino_ema.item()
+
+    @property
+    def lam_dino_ema(self) -> float | None:
+        return None if self._lam_dino_ema is None else self._lam_dino_ema.item()
+
+    def _dino_ratio_term(self, rec, dn, pred) -> torch.Tensor:
+        """A surrogate whose gradient into ``pred`` is the DINO term's, scaled per sample
+        to ``dino_ratio`` × rec's mean |gradient|."""
+        g_r = torch.autograd.grad(rec, pred, retain_graph=True)[0].float()
+        g_d = torch.autograd.grad(dn, pred, retain_graph=True)[0].float()
+        lam = self.cfg.dino_ratio * g_r.abs().mean() / g_d.abs().mean().clamp_min(1e-20)
+        self._lam_last = lam
+        ema = self._lam_dino_ema
+        self._lam_dino_ema = lam if ema is None else 0.98 * ema + 0.02 * lam
+        return (pred.float() * (lam * g_d).detach()).sum()
 
     def push(self, f, lat, target, real: bool) -> None:
         """A rollout's features, x_t patches and target image; ``real`` = the sample
@@ -349,9 +374,16 @@ class X1Trainer:
             f, lat, tgt, real = self._replay_rng.choice(self.replay)
             pred = self._predict(f, lat)
             loss, mse = self._rec(pred, tgt.float())
-            if real and cfg.lambda_dino > 0:
+            shown = None
+            if real and (cfg.lambda_dino > 0 or cfg.dino_ratio > 0):
                 dn = self._dino_term(pred, tgt, self._dino_rng)
-                loss = loss + cfg.lambda_dino * dn
+                if cfg.dino_ratio > 0:
+                    # the surrogate's value means nothing: the logged loss is rec + λ·DINO
+                    sur = self._dino_ratio_term(loss, dn, pred)
+                    shown = loss.detach() + self._lam_last * dn.detach()
+                    loss = loss + sur
+                else:
+                    loss = loss + cfg.lambda_dino * dn
                 v, ema = dn.detach(), self._dino_ema
                 self._dino_ema = v if ema is None else 0.98 * ema + 0.02 * v
             gan = real and self.disc is not None
@@ -366,7 +398,8 @@ class X1Trainer:
             if gan:  # one discriminator update, on this step's pair, detached
                 self.gan_log.update(self.disc.step())
                 self.gan_steps += 1
-        return {"loss": loss.item(), "mse": mse.item()}
+        shown = loss.detach() if shown is None else shown
+        return {"loss": shown.item(), "mse": mse.item()}
 
 
 def save_x1_head(head: PixelHead, path: str | Path, stamp: dict[str, str]) -> None:

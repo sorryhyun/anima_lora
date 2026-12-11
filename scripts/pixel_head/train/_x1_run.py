@@ -76,6 +76,11 @@ class X1Request(Request):
         "", "DINOv3 repo of the read's dino_* columns alone; empty = dino's"
     )
     lambda_dino: float = _f(331.6, "DINO feature term's weight on the :real points")
+    dino_ratio: float = _f(
+        0.0,
+        "> 0: the DINO term's weight set each update to this × rec's mean |RGB gradient| "
+        "(FastFrames' 0.2); lambda_dino unused",
+    )
     dino_tiles: int = _f(4, "224-px tiles per update")
     seed: int = _f(0, "also moves the held-out noise")
     # the read
@@ -334,7 +339,13 @@ def run(req: X1Request) -> Path:
     }
     if req.page_target != "real":
         stamp["page_target"] = req.page_target
-    if cfg.lambda_dino > 0:
+    if cfg.dino_ratio > 0:
+        stamp |= {
+            "dino": req.dino,
+            "dino_ratio": cfg.dino_ratio,
+            "dino_tiles": cfg.dino_tiles,
+        }
+    elif cfg.lambda_dino > 0:
         stamp |= {
             "dino": req.dino,
             "lambda_dino": cfg.lambda_dino,
@@ -391,6 +402,8 @@ def run(req: X1Request) -> Path:
             meters |= trainer.gan_log
             if trainer.dino_ema is not None:
                 meters["dino"] = trainer.dino_ema
+            if trainer.lam_dino_ema is not None:
+                meters["lam_dino"] = trainer.lam_dino_ema
             if disc is not None:
                 meters["gan_steps"] = trainer.gan_steps
             sink.step(meters, global_step=done)
