@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 
 import comfy_kitchen
 import torch
@@ -50,8 +51,8 @@ _fp32_division: bool | None = None
 def kernel_divides_fp32() -> bool:
     """Whether ``comfy_kitchen.int8_linear`` divides a bf16 activation in fp32, so that a
     bf16 input gives the bits of the same input cast to fp32 (comfy-kitchen#289: stock
-    0.2.41 rounds the value, scale and quotient to bf16; the ``0.2.41+fp32div`` wheel from
-    the README does not). Probed once on the card; False without one."""
+    0.2.41 rounds the value, scale and quotient to bf16; the ``fa2-sm120-fp32div`` stack's
+    wheel does not). Probed once on the card; False without one."""
     global _fp32_division
     if _fp32_division is None:
         _fp32_division = False
@@ -104,6 +105,54 @@ def _(x, wq, s):
     return x.new_empty((*x.shape[:-1], wq.shape[0]), dtype=torch.bfloat16)
 
 
+_dy_fast: bool | None = None
+
+
+def dy_fast_available() -> bool:
+    """Whether ``comfy_kitchen``'s standalone ConvRot quantizer takes the fast bf16 path
+    (comfy-kitchen #333, which the fork's build turns on for that quantizer alone), on a
+    card. The backward's ``dY`` then goes through it (:func:`mm_dy`) and the forward keeps
+    ``int8_linear``'s fp32 division: the fast path costs the forward 5% of prediction
+    error and leaves the LoRA gradient level on ``dY``. Probed once: on that path a bf16
+    row and the same row cast to fp32 quantize differently. ``ANIMA_INT8_DY_FAST=0`` turns
+    it off."""
+    global _dy_fast
+    if _dy_fast is None:
+        _dy_fast = False
+        if (
+            torch.cuda.is_available()
+            and hasattr(comfy_kitchen, "int8_mm_quantized")
+            and os.environ.get("ANIMA_INT8_DY_FAST", "1") != "0"
+        ):
+            from comfy_kitchen.backends import cuda as ckc
+
+            g = torch.Generator(device="cuda").manual_seed(0)
+            x = torch.randn(64, 3072, device="cuda", generator=g).bfloat16()
+            q16, _ = ckc.quantize_int8_rowwise_convrot(x, GROUP)
+            q32, _ = ckc.quantize_int8_rowwise_convrot(x.float(), GROUP)
+            _dy_fast = not torch.equal(q16, q32)
+    return _dy_fast
+
+
+@torch.library.custom_op("int8_train::mm_dy", mutates_args=())
+def mm_dy(dy: torch.Tensor, wq_t: torch.Tensor, s_t: torch.Tensor) -> torch.Tensor:
+    """:func:`int8_mm` for the backward's ``dY``: with :func:`dy_fast_available` its rows
+    are quantized by the standalone quantizer ahead of the GEMM."""
+    if not dy_fast_available():
+        return int8_mm(dy, wq_t, s_t)
+    from comfy_kitchen.backends import cuda as ckc
+
+    rows = dy.reshape(-1, dy.shape[-1]).contiguous()
+    q, xs = ckc.quantize_int8_rowwise_convrot(rows, GROUP)
+    y = comfy_kitchen.int8_mm_quantized(q, xs, wq_t, s_t, out_dtype=torch.bfloat16)
+    return y.reshape(*dy.shape[:-1], wq_t.shape[0])
+
+
+@mm_dy.register_fake
+def _(dy, wq_t, s_t):
+    return dy.new_empty((*dy.shape[:-1], wq_t.shape[0]), dtype=torch.bfloat16)
+
+
 @torch.library.custom_op("int8_train::linear_full", mutates_args=())
 def linear_full(
     x: torch.Tensor,
@@ -130,7 +179,7 @@ def _full_backward(ctx, dy):
     wq_t, s_t = ctx.saved_tensors
     dx = None
     if ctx.needs_input_grad[0]:
-        dx = int8_mm(dy, wq_t, s_t).to(ctx.x_dtype)
+        dx = mm_dy(dy, wq_t, s_t).to(ctx.x_dtype)
     return dx, None, None, None, None
 
 
@@ -206,7 +255,7 @@ def close_stream() -> None:
 
 @torch.library.custom_op("int8_train::dx_stream", mutates_args=())
 def dx_stream(dy: torch.Tensor, s_t: torch.Tensor, sid: torch.Tensor) -> torch.Tensor:
-    return int8_mm(dy, _stream.get(int(sid)), s_t)
+    return mm_dy(dy, _stream.get(int(sid)), s_t)
 
 
 @dx_stream.register_fake
@@ -248,11 +297,103 @@ def _stream_backward(ctx, dy):
 linear_stream.register_autograd(_stream_backward, setup_context=_stream_setup)
 
 
+_proj_ok: bool | None = None
+
+
+def proj_available() -> bool:
+    """Whether a LoRA down is read by the int8 quantizer: ``ANIMA_INT8_PROJ=1``, on a
+    card, with a ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (the
+    ``fa2-sm120-fp32div`` stack's wheel). Off by default: at the default
+    ``activation_memory_budget`` the partitioner recomputes the q|k|v GEMM in the
+    backward once that op carries the downs, and the step comes out slower."""
+    global _proj_ok
+    if _proj_ok is None:
+        _proj_ok = (
+            torch.cuda.is_available()
+            and hasattr(comfy_kitchen, "quantize_int8_convrot_proj")
+            and os.environ.get("ANIMA_INT8_PROJ", "0") == "1"
+        )
+    return _proj_ok
+
+
+# backward GEMM of the base, by Int8TrainLinear mode
+_PROJ_MODES = {"infer": 0, "full": 1, "stream": 2, "fwd": 3}
+
+
+@torch.library.custom_op("int8_train::proj", mutates_args=())
+def proj_op(
+    x: torch.Tensor,
+    wq: torch.Tensor,
+    s: torch.Tensor,
+    p: torch.Tensor,
+    bwd: torch.Tensor | None,
+    bwd_s: torch.Tensor | None,
+    sid: torch.Tensor | None,
+    mode: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(x @ dequant(wq)ᵀ, x @ pᵀ)``: the base linear and a rank projection ``p``
+    (R, K) (the LoRA downs on this input, stacked), with ``x`` read once for the
+    quantizer and the projection. The second output is in ``p``'s dtype."""
+    k = x.shape[-1]
+    q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(
+        x.reshape(-1, k), p, out_dtype=p.dtype
+    )
+    y = comfy_kitchen.int8_mm_quantized(q, xs, wq, s, out_dtype=torch.bfloat16)
+    lead = x.shape[:-1]
+    return y.reshape(*lead, wq.shape[0]), h.reshape(*lead, p.shape[0])
+
+
+@proj_op.register_fake
+def _(x, wq, s, p, bwd, bwd_s, sid, mode):
+    lead = x.shape[:-1]
+    return (
+        x.new_empty((*lead, wq.shape[0]), dtype=torch.bfloat16),
+        x.new_empty((*lead, p.shape[0]), dtype=p.dtype),
+    )
+
+
+def _proj_setup(ctx, inputs, output):
+    x, _wq, _s, p, bwd, bwd_s, sid, mode = inputs
+    ctx.save_for_backward(x, p, bwd, bwd_s, sid)
+    ctx.mode = mode
+
+
+def _proj_backward(ctx, dy, dh):
+    x, p, bwd, bwd_s, sid = ctx.saved_tensors
+    dx = dp = None
+    if ctx.needs_input_grad[0]:
+        if ctx.mode == 1:
+            dx = mm_dy(dy, bwd, bwd_s)
+        elif ctx.mode == 2:
+            dx = dx_stream(dy, bwd_s, sid)
+        elif ctx.mode == 3:
+            dx = dy.to(bwd.dtype) @ bwd
+        else:
+            raise RuntimeError("int8_train::proj: no input gradient in mode infer")
+        dx = dx.to(x.dtype)
+        if dh is not None:
+            dx = dx + (dh.to(p.dtype) @ p).to(x.dtype)
+    if ctx.needs_input_grad[3] and dh is not None:
+        k = x.shape[-1]
+        dp = dh.reshape(-1, p.shape[0]).to(p.dtype).t() @ x.reshape(-1, k).to(p.dtype)
+    return dx, None, None, dp, None, None, None, None
+
+
+proj_op.register_autograd(_proj_backward, setup_context=_proj_setup)
+
+
+@register_flop_formula(torch.ops.int8_train.proj)
+def _proj_flops(x_shape, wq_shape, s_shape, p_shape, *args, **kwargs) -> int:
+    m = math.prod(x_shape[:-1])
+    return int(0.5 * m * wq_shape[0] * wq_shape[1] + 2 * m * p_shape[0] * p_shape[1])
+
+
 # The partitioner's knapsack prices an op by its flops, and an op with no formula at 1:
 # recomputed first at any budget. 0.5 = int8's 0.42 ms against bf16's 0.87 ms (gemm_bench).
 @register_flop_formula(
     [torch.ops.int8_train.linear_full, torch.ops.int8_train.linear_stream]
     + [torch.ops.int8_train.linear_fwd, torch.ops.int8_train.mm]
+    + [torch.ops.int8_train.mm_dy]
 )
 def _int8_flops(x_shape, wq_shape, *args, **kwargs) -> int:
     return int(0.5 * math.prod(x_shape[:-1]) * wq_shape[0] * wq_shape[1])
@@ -305,6 +446,21 @@ class Int8TrainLinear(nn.Linear):
         if self.int8_mode == "stream":
             return linear_stream(x, self.wq, self.s, self.s_t, self.sid)
         return linear_fwd(x, self.wq, self.s, self.weight)
+
+    def forward_proj(
+        self, x: torch.Tensor, p: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(self(x), x @ pᵀ)`` from one read of ``x`` (:func:`proj_op`); needs
+        :func:`proj_available`."""
+        mode = self.int8_mode
+        bwd = bwd_s = sid = None
+        if mode == "full":
+            bwd, bwd_s = self.wq_t, self.s_t
+        elif mode == "stream":
+            bwd_s, sid = self.s_t, self.sid
+        elif mode == "fwd":
+            bwd = self.weight
+        return proj_op(x, self.wq, self.s, p, bwd, bwd_s, sid, _PROJ_MODES[mode])
 
 
 def load_int8_file(path: str, name_keys) -> tuple[dict, dict]:

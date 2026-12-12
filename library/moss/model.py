@@ -61,6 +61,7 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import nn
 from torch.nn import functional as F
 
+from library.lines.adapters import int8_proj_qkv
 from library.moss.requests import DEFAULT_SHIFT
 
 try:
@@ -360,6 +361,14 @@ class _Block(nn.Module):
         """``proj.q`` / ``k`` / ``v`` on ``y``, adapters included."""
         if self.qkv is None:
             return self.proj["q"](y), self.proj["k"](y), self.proj["v"](y)
+        parts = [self.proj[name] for name in "qkv"]
+        fused = int8_proj_qkv(self.qkv, parts, y)
+        if fused is not None:
+            rows, lxs = fused
+            return tuple(
+                part(y, row) if lx is None else part(y, row, lx=lx)
+                for part, row, lx in zip(parts, rows, lxs)
+            )
         rows = self.qkv(y).chunk(3, -1)
         return tuple(self.proj[name](y, row) for name, row in zip("qkv", rows))
 

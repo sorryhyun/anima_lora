@@ -362,8 +362,7 @@ def test_sync_detection_never_overrides_a_saved_stack(monkeypatch, tmp_path):
 def test_fa2_sm120_fp32div_stack_takes_the_kitchen_wheel():
     rows = _export("--no-default-groups", "--group", "fa2-sm120-fp32div")
     kitchen = [r for r in rows if r.startswith("comfy-kitchen")]
-    assert any("fp32div" in r and "linux_x86_64" in r for r in kitchen), kitchen
-    assert not any(
-        "fp32div" in r for r in _export("--no-default-groups", "--group", "fa2-sm120")
-    )
-    assert not any("fp32div" in r for r in _export())
+    assert any("anima" in r and "linux_x86_64" in r for r in kitchen), kitchen
+    plain = _export("--no-default-groups", "--group", "fa2-sm120")
+    assert not any("anima" in r for r in plain if r.startswith("comfy-kitchen"))
+    assert not any("anima" in r for r in _export() if r.startswith("comfy-kitchen"))

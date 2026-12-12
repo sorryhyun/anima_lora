@@ -156,16 +156,65 @@ class LoRAAdapter(nn.Module):
         basis = _top_right_singular_vectors(weight, end)
         self.down.weight.copy_(basis[:, idx.to(basis.device)].T / math.sqrt(3.0))
 
-    def forward(self, x: torch.Tensor, base_out: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, base_out: torch.Tensor, lx: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """``lx``: ``down(x)`` when the base linear computed it (:func:`int8_down`)."""
         if self.multiplier == 0.0:
             return base_out
         work = base_out.dtype
-        lx = F.linear(x.to(work), self.down.weight.to(work))
-        delta = F.linear(lx, self.up.weight.to(work))
+        if lx is None:
+            lx = F.linear(x.to(work), self.down.weight.to(work))
+        delta = F.linear(lx.to(work), self.up.weight.to(work))
         return base_out + _masked(delta, self.row_mask) * (self.scale * self.multiplier)
 
-    def patched(self, module: nn.Linear, base, x: torch.Tensor) -> torch.Tensor:
-        return self(x, base(module, x))
+    def fused_down(self) -> torch.Tensor | None:
+        """The down weight for an int8 base linear to apply on its own read of ``x``."""
+        return None if self.multiplier == 0.0 else self.down.weight
+
+    def patched(
+        self, module: nn.Linear, base, x: torch.Tensor, lx: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        if lx is None and self.multiplier != 0.0 and int8_proj_ok(module):
+            out, lx = module.forward_proj(x, self.down.weight.to(PROJ_DTYPE))
+            return self(x, out, lx)
+        return self(x, base(module, x), lx)
+
+
+# the dtype a LoRA down runs in on an int8 base: its output's, bf16
+PROJ_DTYPE = torch.bfloat16
+
+
+def int8_proj_ok(module: nn.Module) -> bool:
+    """``module`` is an int8 base linear that can hand a LoRA its ``down(x)``."""
+    if not hasattr(module, "forward_proj"):
+        return False
+    from library.int8.linear import proj_available
+
+    return proj_available()
+
+
+def int8_down(module: nn.Module) -> torch.Tensor | None:
+    """The down weight of the adapter patched onto ``module`` when that adapter can
+    take ``down(x)`` from the base linear (``forward(x, *known, lx=…)``), else None."""
+    fused = getattr(getattr(module.forward, "adapter", None), "fused_down", None)
+    return None if fused is None else fused()
+
+
+def int8_proj_qkv(
+    fused: nn.Module, parts: list[nn.Module], x: torch.Tensor
+) -> tuple[tuple[torch.Tensor, ...], list[torch.Tensor | None]] | None:
+    """The rows of ``fused`` (an int8 linear holding ``parts``' rows, in order) and each
+    part's ``down(x)``, from one read of ``x``; None when no part's adapter takes it."""
+    if not int8_proj_ok(fused):
+        return None
+    downs = [int8_down(part) for part in parts]
+    used = [d for d in downs if d is not None]
+    if not used:
+        return None
+    out, h = fused.forward_proj(x, torch.cat([d.to(PROJ_DTYPE) for d in used]))
+    hs = iter(h.split([d.shape[0] for d in used], -1))
+    return out.chunk(len(parts), -1), [None if d is None else next(hs) for d in downs]
 
 
 class LoKrAdapter(nn.Module):
@@ -586,10 +635,13 @@ def _state_from_file(state: dict, algo: str) -> dict:
 def _patched_forward(module: nn.Linear, adapter: nn.Module):
     base = module.__class__.forward
 
-    def forward(x: torch.Tensor, *known) -> torch.Tensor:
-        """``known``: extra inputs of the base forward (MOSS's ``QKVPart``)."""
+    def forward(x: torch.Tensor, *known, lx=None) -> torch.Tensor:
+        """``known``: extra inputs of the base forward (MOSS's ``QKVPart``). ``lx``:
+        the adapter's ``down(x)``, computed with the base (:func:`int8_proj_qkv`)."""
+        kw = {} if lx is None else {"lx": lx}
         if not known:
-            return adapter.patched(module, base, x)
-        return adapter.patched(module, lambda m, t: base(m, t, *known), x)
+            return adapter.patched(module, base, x, **kw)
+        return adapter.patched(module, lambda m, t: base(m, t, *known), x, **kw)
 
+    forward.adapter = adapter
     return forward

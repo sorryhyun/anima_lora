@@ -51,10 +51,13 @@ class _RowBanks:
         self.main, self.ref = main, ref
         self.side = "main"
 
-    def patched(self, module, base, x):
-        out = base(module, x)
+    def fused_down(self):
+        return self.main.fused_down() if self.side == "main" else None
+
+    def patched(self, module, base, x, lx=None):
         if self.side == "main":
-            return self.main(x, out)
+            return self.main.patched(module, base, x, lx)
+        out = base(module, x)
         if self.side == "reference":
             return self.ref(x, out)
         return self.ref(x, self.main(x, out))

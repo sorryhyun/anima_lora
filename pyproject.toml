@@ -326,14 +326,16 @@ fa2-sm120 = [
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/v2.8.3-sm120-hdim64-128-fp16acc-fwdpv-f16in-dq16-qkh-cu132-torch2.12plus/flash_attn-2.8.3+sm120.hdim64128.fp16acc.fwdpv.f16in.dq16.qkh.cu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
 ]
-# fa2-sm120 plus our comfy-kitchen build with the int8 activation division in
-# fp32 (comfy-kitchen#289; library/int8/linear.py probes for it). The wheel needs
+# fa2-sm120 plus our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima):
+# the int8 activation division in fp32 (comfy-kitchen#289) and the fast ConvRot
+# quantizer on the standalone entry, which the int8 backward's dY takes
+# (library/int8/linear.py probes for both). The wheel needs
 # libstdc++ from GCC 13+ (GLIBCXX_3.4.31, Ubuntu 24.04+), which the FA wheel does
 # not, hence a stack of its own. A URL row has to sit in a conflicting group, or
 # the default resolution takes it too.
 fa2-sm120-fp32div = [
     { include-group = "fa2-sm120" },
-    "comfy-kitchen @ https://github.com/sorryhyun/anima_lora/releases/download/deps-comfy-kitchen-0.2.41-fp32div/comfy_kitchen-0.2.41%2Bfp32div-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.2/comfy_kitchen-0.2.43%2Banima.2-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 # Windows accelerator backends. `cuda-windows` is in default-groups (see
 # [tool.uv]) so it composes into every plain `uv sync`; every dep is

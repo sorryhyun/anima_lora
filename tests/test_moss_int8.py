@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 
+import comfy_kitchen
 import pytest
 import torch
 import torch.nn as nn
@@ -14,7 +15,9 @@ from library.lines.adapters import LoRAAdapter, _patched_forward
 from library.moss.dit_int8.base import QKVPart, check_plan, forward_file, fuse_qkv_
 from library.int8.linear import (
     Int8TrainLinear,
+    close_stream,
     convert_,
+    dy_fast_available,
     int8_mm,
     kernel_divides_fp32,
     quantize,
@@ -283,6 +286,132 @@ def test_swapped_dx_is_resident_dx(mode, h2d_only):
     if stream is not None:
         stream.close()
     attached.detach()
+
+
+needs_dy_fast = pytest.mark.skipif(
+    not (torch.cuda.is_available() and dy_fast_available()),
+    reason="comfy_kitchen's standalone quantizer has no fast bf16 path",
+)
+
+
+@pytest.mark.core
+@needs_dy_fast
+@pytest.mark.parametrize("mode", ["full", "stream"])
+def test_dx_from_the_fast_dy_quantizer_stays_by_int8_mm(mode, monkeypatch):
+    """The backward's ``dY`` through the standalone quantizer (``mm_dy``) against
+    ``int8_mm``: the forward does not move, ``dx`` by the fast kernel's bf16 rounding.
+    The fast kernel takes rows of 3072 columns and up, so ``dY`` is that wide."""
+    import library.int8.linear as int8_linear
+
+    wide = 3072
+    torch.manual_seed(0)
+    lin = nn.Linear(K, wide, bias=False, device=DEV, dtype=torch.bfloat16)
+    lin.requires_grad_(False)
+    convert_(lin, "full")
+    if mode == "stream":
+        stream_wqt_([[lin]])
+    torch.manual_seed(1)
+    x0 = torch.randn(2, M, K, device=DEV, dtype=torch.bfloat16)
+    g = torch.randn(2, M, wide, device=DEV, dtype=torch.bfloat16)
+
+    def run(fast):
+        monkeypatch.setattr(int8_linear, "_dy_fast", fast)
+        x = x0.clone().requires_grad_()
+        y = lin(x)
+        y.backward(g)
+        return y, x.grad
+
+    try:
+        (y_fast, dx_fast), (y, dx) = run(True), run(False)
+    finally:
+        close_stream()
+    assert torch.equal(y_fast, y)
+    assert 0 < rel(dx_fast, dx) < 2e-2, rel(dx_fast, dx)
+
+
+# the fused read is opt-in (ANIMA_INT8_PROJ=1): the tests switch it on themselves
+needs_proj = pytest.mark.skipif(
+    not (
+        torch.cuda.is_available()
+        and hasattr(comfy_kitchen, "quantize_int8_convrot_proj")
+    ),
+    reason="comfy_kitchen without quantize_int8_convrot_proj",
+)
+
+
+@pytest.mark.core
+@needs_proj
+@pytest.mark.parametrize(
+    ("mode", "dtype"),
+    [
+        ("fwd", torch.bfloat16),
+        ("full", torch.bfloat16),
+        ("stream", torch.bfloat16),
+        ("full", torch.float32),
+    ],
+)
+def test_lora_down_from_the_quantizer_read_matches_its_own(mode, dtype, monkeypatch):
+    """The adapter's ``down(x)`` from the int8 quantizer's read of ``x`` (``proj_op``)
+    against its own ``F.linear``: ``dx`` and the down gradient do not move; ``down(x)``,
+    so the output and the up gradient, by the two GEMMs' bf16 output rounding."""
+    import library.int8.linear as int8_linear
+
+    lin = linear()
+    convert_(lin, "full" if mode == "stream" else mode)
+    if mode == "stream":
+        stream_wqt_([[lin]])
+    adapter = LoRAAdapter(K, N, R, float(R), torch.float32).to(DEV)
+    nn.init.normal_(adapter.up.weight, std=0.02)
+    lin.forward = _patched_forward(lin, adapter)
+    torch.manual_seed(1)
+    x0 = torch.randn(2, M, K, device=DEV, dtype=dtype)
+    g = torch.randn(2, M, N, device=DEV, dtype=torch.bfloat16)
+
+    def run(fused):
+        monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+        adapter.zero_grad(set_to_none=True)
+        x = x0.clone().requires_grad_()
+        y = lin(x)
+        y.backward(g)
+        return y, x.grad, adapter.down.weight.grad, adapter.up.weight.grad
+
+    try:
+        fused, plain = run(True), run(False)
+    finally:
+        close_stream()
+    y, dx, d_down, d_up = (rel(a, b) for a, b in zip(fused, plain))
+    assert y < 3e-3 and dx < 1e-3 and d_down < 1e-3 and d_up < 1e-2, (
+        y,
+        dx,
+        d_down,
+        d_up,
+    )
+
+
+@needs_proj
+def test_compiled_block_with_adapters_has_no_graph_break(monkeypatch):
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(int8_linear, "_proj_ok", True)
+    torch.manual_seed(0)
+    block = MiniBlock().to(DEV, torch.bfloat16).requires_grad_(False)
+    for lin in (block.layer1, block.layer2):
+        convert_(lin, "full")
+        adapter = LoRAAdapter(
+            lin.in_features, lin.out_features, R, float(R), torch.float32
+        ).to(DEV)
+        nn.init.normal_(adapter.up.weight, std=0.02)
+        lin.forward = _patched_forward(lin, adapter)
+        lin.adapter = adapter
+    x = torch.randn(1, M, K, device=DEV, dtype=torch.bfloat16)
+    torch._dynamo.reset()
+    explained = torch._dynamo.explain(block)(x)
+    assert explained.graph_break_count == 0, explained.break_reasons
+    ref = block(x)
+    y = torch.compile(block, fullgraph=True)(x.clone().requires_grad_())
+    assert rel(y, ref) < 1e-2
+    y.square().mean().backward()
+    assert block.layer1.adapter.down.weight.grad is not None
 
 
 @needs_cuda
