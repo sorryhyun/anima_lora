@@ -58,7 +58,7 @@ its rounding, and the call reads whatever that row drew: its own dQ error is 0.0
 10, 0.0084 / 0.0028 / 0.0019 in block 13 at σ 0.75. O is at stock's level on these calls.
 
 A second call of that forward, block 15 at dK 1.5 – 1.6x under both modes, came from the
-backward's dO scale and is at 0.96 – 0.98x on the `261205` wheel the repo pins.
+backward's dO scale and is at 0.96 – 0.98x on the `261205` wheel.
 
 Open: nothing in `s_acc` addresses it; `s_acc=0` on the cross calls reads lower on one of the four
 calls above and higher on three. Whether that row belongs to the image or to the model is not
