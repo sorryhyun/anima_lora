@@ -351,7 +351,7 @@ class X2Trainer:
         if self.gan_live:
             self._set_gan_weight()
         log: dict[str, float] = {}
-        for _ in range(cfg.opt_steps):
+        for i in range(cfg.opt_steps):
             s = cosine_lr(self.step, self.total_steps, cfg.warmup)
             for g in self.opt.param_groups:
                 g["lr"] = cfg.lr * s
@@ -368,6 +368,10 @@ class X2Trainer:
             torch.nn.utils.clip_grad_norm_(self.params, 1.0)
             self.opt.step()
             self.step += 1
+            if self.gan_live:  # every step trains the discriminator; the last one is logged
+                d_log = self.disc.step()  # on this step's paired crop, detached
+            if i < cfg.opt_steps - 1:
+                continue  # the meters are the last step's: no device sync before it
             log = {k: v.item() for k, v in t.items()}
             if self.head.noise:  # 0 = the noise inputs are unused
                 log["noise_w"] = (
@@ -381,7 +385,7 @@ class X2Trainer:
             if self.gan_live:
                 log["lam_pegan"] = self.lam_pegan
                 log["lam_pegan_raw"] = self.lam_pegan_raw
-                log.update(self.disc.step())  # on this step's paired crop, detached
+                log.update(d_log)
         return log
 
 
