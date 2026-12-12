@@ -42,6 +42,9 @@ class X2TrainRequest(Request):
     output_name: str = "x2"
     output_dir: str = "output/pixel_head"
     x2flex: str = "post_image_dataset/x2flex/manifest.json"
+    # real: the real 2× image; vae: that image through the VAE (encode → decode,
+    # x2flex/x2vae/, built by scripts/pixel_head/x2_vae.py). The read reports both under vae
+    x2_target: str = "real"
     init: str = ""  # a ×1 head file for a new second stage; "" = the catalog's head
     resume: str = ""  # a ×2 head file to continue from (replaces init / depth2)
     depth2: int = 2  # ConvNeXt blocks of the second stage
@@ -68,6 +71,9 @@ class X2TrainRequest(Request):
     # read's dino column
     dino: str = DINO_REPO
     lambda_dino: float = 245.2  # DINO feature term's weight
+    # > 0: the DINO weight set each update to this ratio of rec2's mean |gradient| into
+    # the ×2 output (the ×1 trainer's rule); lambda_dino unused then
+    dino_ratio: float = 0.0
     dino_tiles: int = 4  # 224-px tiles per update
     lambda_dc: float = 1.0
     dc_block: int = 32
@@ -128,8 +134,11 @@ def run(req: X2TrainRequest) -> Path:
         load_x2flex,
         pick_window,
         save_x2_head,
+        x2vae_path,
     )
 
+    assert req.x2_target in ("real", "vae"), req.x2_target
+    vae_target = req.x2_target == "vae"
     cfg = X2TrainConfig(
         **{f.name: getattr(req, f.name) for f in dataclasses.fields(X2TrainConfig)}
     )
@@ -162,11 +171,13 @@ def run(req: X2TrainRequest) -> Path:
         f, lat, _ = rollout.forward(*rollout.load(item), idx, sigma)
         return f, lat
 
-    def decode_x2(item) -> np.ndarray:
-        """The real 2× image file as uint8 (H, W, 3); runs in the prefetch thread."""
+    def decode_x2(item, real: bool = False) -> np.ndarray:
+        """The 2× target file (``x2_target``; the real 2× image with ``real``) as uint8
+        (H, W, 3); runs in the prefetch thread."""
         from PIL import Image
 
-        return np.array(Image.open(item.x2).convert("RGB"))
+        path = item.x2 if real or not vae_target else x2vae_path(item.x2)
+        return np.array(Image.open(path).convert("RGB"))
 
     def real2(item, px: np.ndarray, f: torch.Tensor) -> torch.Tensor:
         """``decode_x2``'s pixels on the device in [-1, 1], checked against the grid."""
@@ -233,15 +244,28 @@ def run(req: X2TrainRequest) -> Path:
         )
     trainer = X2Trainer(head, cfg, dino=dn, disc=disc, compile=req.compile)
 
-    # --- held-out: whole-image features and the real 2× image, kept on the CPU ---
-    held = []  # (item, set, f, x_t patches, real 2×)
+    # --- held-out: whole-image features and the 2× target, kept on the CPU ---
+    held = []  # (item, set, f, x_t patches, the 2× target, the real 2× under vae | None)
     for j, (item, key) in enumerate(
         [(it, "test") for it in test] + [(it, "text") for it in text]
     ):
         f, lat = feats(item, 10_000 + j, sig_eval)
         ref = real2(item, decode_x2(item), f)
+        # under the vae target, the real 2× image as well: the columns *_real
+        ref_r = (
+            real2(item, decode_x2(item, real=True), f).to("cpu").half()
+            if vae_target
+            else None
+        )
         held.append(
-            (item, key, f.to("cpu", torch.bfloat16), lat.cpu(), ref.to("cpu").half())
+            (
+                item,
+                key,
+                f.to("cpu", torch.bfloat16),
+                lat.cpu(),
+                ref.to("cpu").half(),
+                ref_r,
+            )
         )
     sets = list(dict.fromkeys(h[1] for h in held))
 
@@ -260,11 +284,11 @@ def run(req: X2TrainRequest) -> Path:
         return (ref + res).clamp(-1, 1)
 
     def read(nulls: bool = False) -> list[dict]:
-        """Per held-out image: ×2 output against the real 2× image; ``nulls`` adds the
+        """Per held-out image: ×2 output against the 2× target (and the real 2× image under vae); ``nulls`` adds the
         permuted-residual null of each feature distance."""
         head.eval()
         rows = []
-        for j, (item, key, f, lat, ref) in enumerate(held):
+        for j, (item, key, f, lat, ref, ref_r) in enumerate(held):
             x2, ref = predict(f, lat), ref.to(device).float()
             luma, dark = tone_stats(x2, ref)
             row = {
@@ -276,6 +300,10 @@ def run(req: X2TrainRequest) -> Path:
                 "luma": luma,
                 "dark": dark,
             }
+            if ref_r is not None:
+                ref_r = ref_r.to(device).float()
+                row["psnr_real"] = psnr(x2, ref_r)
+                row["dino_real"] = dn.image(x2, ref_r)
             if head.noise:  # mean |difference| of two draws, 8-bit levels
                 row["draw_gap"] = 127.5 * (predict(f, lat) - x2).abs().mean().item()
             if nulls:
@@ -296,6 +324,12 @@ def run(req: X2TrainRequest) -> Path:
         return "  ".join(
             f"{st} {ev[f'{st}_psnr']:.2f} dB dino {1e3 * ev[f'{st}_dino']:.3f}e-3 "
             f"dark {ev[f'{st}_dark'] or 0:+.2f}"
+            + (
+                f" | real {ev[f'{st}_psnr_real']:.2f} dB dino "
+                f"{1e3 * ev[f'{st}_dino_real']:.3f}e-3"
+                if vae_target
+                else ""
+            )
             + (f" draw gap {ev[f'{st}_draw_gap']:.2f}" if head.noise else "")
             for st in sets
         )
@@ -306,7 +340,7 @@ def run(req: X2TrainRequest) -> Path:
         "sigma": req.sigma,
         "stream": req.stream,
         "source": Path(src).name,
-        "x2_target": "real",
+        "x2_target": req.x2_target,
         "pegan_ratio": req.pegan_ratio,
         "pegan_start": req.pegan_start,
         **({"pegan_unpaired": 1} if req.pegan_unpaired else {}),
@@ -320,10 +354,14 @@ def run(req: X2TrainRequest) -> Path:
             "lora_rank": req.lora_rank,
             "lora_alpha": req.lora_alpha or req.lora_rank,
         }
-    if cfg.lambda_dino > 0:
+    if cfg.lambda_dino > 0 or cfg.dino_ratio > 0:
         stamp |= {
             "dino": req.dino,
-            "lambda_dino": cfg.lambda_dino,
+            **(
+                {"dino_ratio": cfg.dino_ratio}
+                if cfg.dino_ratio > 0
+                else {"lambda_dino": cfg.lambda_dino}
+            ),
             "dino_tiles": cfg.dino_tiles,
         }
 
@@ -387,13 +425,13 @@ def run(req: X2TrainRequest) -> Path:
     head.eval()
     counters: dict[str, int] = {}
     sheets = []
-    for item, key, f, lat, ref in held:
+    for item, key, f, lat, ref, _ in held:
         n = counters.get(key, 0)
         counters[key] = n + 1
         if n >= req.n_sheets and key != "text":
             continue
         x2, ref = predict(f, lat), ref.to(device).float()
-        cols = [("original 2x", ref), ("x2 head", x2)]
+        cols = [("VAE 2x" if vae_target else "original 2x", ref), ("x2 head", x2)]
         stem = f"{key}_{n:02d}_{item.stem}"
         pair_sheet(cols, out_dir / f"{stem}_full.png")
         cx, cy = densest_window(ref, req.crop)

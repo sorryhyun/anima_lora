@@ -3,11 +3,13 @@
 The recipe: a frozen Anima DiT is run once per
 rollout on a noised cached latent at a decode point σ; the head reads the feature before
 ``final_layer.linear`` and x_t's latent patches and writes the 2× image, trained against
-the real 2× image the latent's own image was made from (the ``x2flex`` set). One random
+the real 2× image the latent's own image was made from (the ``x2flex`` set), or that image
+through the VAE (encode, decode: :func:`x2vae_path`, built by ``x2_vae.py``). One random
 window of ``window`` + 2 × ``margin`` tokens per rollout goes into a replay buffer, and the
 loss leaves ``margin`` tokens out on every window side that is not an image edge.
 
 - :func:`load_x2flex` / :class:`X2Item` — the manifest rows, by split.
+- :func:`x2vae_path` — where a row's VAE-reconstructed 2× image sits.
 - :func:`pick_window` / :class:`Window` — the loss window and its margins.
 - :class:`X2Trainer` — replay buffer, schedule, the PE-GAN weight rule.
 - :func:`save_x2_head` — the file :func:`library.anima.pixel_head.load_pixel_head` reads.
@@ -83,6 +85,14 @@ def load_x2flex(manifest: str | Path) -> dict[str, list[X2Item]]:
     return out
 
 
+def x2vae_path(x2: str | Path) -> Path:
+    """``…/x2flex/x2/<artist>/<stem>.png`` → ``…/x2flex/x2vae/<artist>/<stem>.png``: the 2×
+    image through the VAE (encode → decode), the ``x2_target = "vae"`` target."""
+    p = Path(x2)
+    assert p.parent.parent.name == "x2", p
+    return p.parent.parent.parent / "x2vae" / p.parent.name / p.name
+
+
 # --------------------------------------------------------------------------- window
 
 
@@ -150,6 +160,11 @@ class X2TrainConfig:
     # DINO feature term (DinoFeat) on the loss window. 245.2: its gradient norm over a
     # trained head equals that of the 0.1 × LPIPS it replaced (x2dv3sw_1123_0718)
     lambda_dino: float = 245.2
+    # > 0: the DINO term's weight set at each update so that the mean |gradient| it sends
+    # into the ×2 output is `dino_ratio` × rec2's, per window (the ×1 trainer's rule,
+    # _x1_trainer.X1TrainConfig.dino_ratio); lambda_dino is not used then, and the GAN
+    # weight rule reads the weight's running mean in its place
+    dino_ratio: float = 0.0
     dino_tiles: int = 4  # 224-px tiles per update
     lambda_dc: float = 1.0
     dc_block: int = 32  # ×2 px
@@ -188,6 +203,7 @@ class X2Trainer:
         compile: bool = False,
     ):
         assert cfg.lambda_dino == 0 or dino is not None, "lambda_dino needs a DinoFeat"
+        assert cfg.dino_ratio == 0 or dino is not None, "dino_ratio needs a DinoFeat"
         assert cfg.pegan_ratio == 0 or disc is not None, "pegan_ratio needs a disc"
         assert cfg.pegan_crops == 1 or not (
             cfg.pegan_unpaired or cfg.pegan_flat_level > 0
@@ -210,6 +226,11 @@ class X2Trainer:
         self.gan_live = False
         self._dino_rng = random.Random(cfg.seed + 11)  # the tiles of an update
         self._pair_rng = random.Random(cfg.seed + 13)  # the unpaired real crop
+        self._p2: torch.Tensor | None = (
+            None  # the last terms() call's output (dino_ratio)
+        )
+        self._lam_last: torch.Tensor | None = None
+        self._lam_dino_ema: torch.Tensor | None = None  # dino_ratio's λ, on the GPU
 
     def push(self, f, lat, target2, win: Window) -> None:
         """A rollout's features, x_t patches (whole grids) and the real 2× image."""
@@ -233,11 +254,12 @@ class X2Trainer:
         with torch.autocast(bf.device.type, dtype=torch.bfloat16):
             x2 = (self.head_c if compiled else self.head)(bf, blat, 2)
         p2, t2 = crop_margin(x2, mar, 2 * PATCH), b2.float()
+        self._p2 = p2
         rec, mse = rec_loss(p2, t2)
         out = {"rec2": rec, "mse2": mse.detach()}
         if cfg.lambda_dc > 0:
             out["dc"] = dc_loss(p2, t2, cfg.dc_block)
-        if cfg.lambda_dino > 0:
+        if cfg.lambda_dino > 0 or cfg.dino_ratio > 0:
             out["dino"] = self.dino.term(
                 p2, t2, self._dino_rng, cfg.dino_tiles, compiled
             )
@@ -277,14 +299,36 @@ class X2Trainer:
         y, x = self._pair_rng.randint(0, h - c), self._pair_rng.randint(0, w - c)
         return t2[None, :, y : y + c, x : x + c]
 
-    def regression(self, t: dict[str, torch.Tensor]) -> torch.Tensor:
+    @property
+    def lam_dino(self) -> torch.Tensor | float:
+        """The DINO term's weight: ``lambda_dino``, or under ``dino_ratio`` the running
+        mean of the per-update weight (0 before the first update)."""
+        if self.cfg.dino_ratio <= 0:
+            return self.cfg.lambda_dino
+        return 0.0 if self._lam_dino_ema is None else self._lam_dino_ema
+
+    def regression(self, t: dict[str, torch.Tensor], dino: bool = True) -> torch.Tensor:
+        """rec2 + λ_dc·dc (+ λ_dino·DINO with ``dino``)."""
         cfg = self.cfg
         loss = t["rec2"]
         if "dc" in t:
             loss = loss + cfg.lambda_dc * t["dc"]
-        if "dino" in t:
-            loss = loss + cfg.lambda_dino * t["dino"]
+        if dino and "dino" in t:
+            loss = loss + self.lam_dino * t["dino"]
         return loss
+
+    def _dino_ratio_term(self, rec, dn, pred) -> torch.Tensor:
+        """A surrogate whose gradient into ``pred`` is the DINO term's, scaled per window
+        to ``dino_ratio`` × rec2's mean |gradient| (``_x1_trainer``'s rule)."""
+        g_r = torch.autograd.grad(rec, pred, retain_graph=True)[0].float()
+        g_d = torch.autograd.grad(dn, pred, retain_graph=True)[0].float()
+        lam = self.cfg.dino_ratio * g_r.abs().mean() / g_d.abs().mean().clamp_min(1e-20)
+        self._lam_last = lam.detach()
+        ema = self._lam_dino_ema
+        self._lam_dino_ema = (
+            self._lam_last if ema is None else 0.98 * ema + 0.02 * lam.detach()
+        )
+        return (pred.float() * (lam * g_d).detach()).sum()
 
     def _set_gan_weight(self) -> None:
         """λ = ratio · ‖∇ regression‖ / ‖∇ pegan‖ over the head, eager, one window."""
@@ -313,7 +357,11 @@ class X2Trainer:
                 g["lr"] = cfg.lr * s
             self.opt.zero_grad(set_to_none=True)
             t = self.terms(self._replay_rng.choice(self.replay))
-            loss = self.regression(t)
+            ratio = cfg.dino_ratio > 0 and "dino" in t
+            loss = self.regression(t, dino=not ratio)
+            if ratio:  # the surrogate's value means nothing; λ is logged
+                loss = loss + self._dino_ratio_term(t["rec2"], t["dino"], self._p2)
+                t["lam_dino"] = self._lam_last
             if self.gan_live:
                 loss = loss + self.lam_pegan * t["pegan"]
             loss.backward()
