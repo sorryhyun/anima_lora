@@ -61,6 +61,7 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import nn
 from torch.nn import functional as F
 
+from library.int8 import QKV_TAG
 from library.lines.adapters import int8_proj_qkv
 from library.moss.requests import DEFAULT_SHIFT
 
@@ -104,9 +105,6 @@ def block_s_acc(num_layers, block):
 # global and not an argument: probes replace ``_attention`` with wrappers of its nine-argument
 # call. Under ``torch.compile`` it is a constant of the block's graph.
 _S_ACC = None
-
-# node.meta["custom"] key on the nodes ``_Block._qkv`` traces for the fused q|k|v base GEMM
-QKV_TAG = "moss_int8_qkv"
 
 
 class _RMSNorm(nn.Module):
@@ -363,7 +361,7 @@ class _Block(nn.Module):
     def _qkv(self, y):
         """``proj.q`` / ``k`` / ``v`` on ``y``, adapters included. The int8 base GEMM is
         traced under the ``QKV_TAG`` annotation, which the training's joint-graph pass
-        reads (``dit_int8.base.QKVSave``)."""
+        reads (``library.int8.qkv_save.QKVSave``)."""
         if self.qkv is None:
             return self.proj["q"](y), self.proj["k"](y), self.proj["v"](y)
         parts = [self.proj[name] for name in "qkv"]

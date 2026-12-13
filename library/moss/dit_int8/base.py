@@ -17,7 +17,6 @@ weight, and dY one per token, across the three. The three linears stay as
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,8 +24,6 @@ from dataclasses import dataclass
 import torch
 import torch.nn as nn
 from safetensors import safe_open
-from torch._inductor.custom_graph_pass import CustomGraphPass, get_hash_for_files
-from torch.utils.checkpoint import CheckpointPolicy
 
 from library.env import resolve_under_home
 from library.int8.linear import (
@@ -37,10 +34,16 @@ from library.int8.linear import (
     proj_available,
     stream_compacted_,
 )
+
+# QKVSave, install_qkv_save and qkv_save_on moved to library.int8.qkv_save; named here too
+from library.int8.qkv_save import (  # noqa: F401
+    QKVSave,
+    install_qkv_save,
+    prepare_training_compile,
+    qkv_save_on,
+)
 from library.int8.stream import WqtStream
-from library.moss.model import QKV_TAG
 from library.moss.requests import GenerateRequest, TrainRequest
-from library.runtime.dynamo import pin_inductor_flag
 
 ROUND_TO_NEAREST = "rtn"  # the requests' int8_file, and int8_base_id on a LoRA
 QKV = ("q", "k", "v")
@@ -161,51 +164,6 @@ def forward_file(req: TrainRequest | GenerateRequest) -> str:
     return str(target)
 
 
-class QKVSave(CustomGraphPass):
-    """Joint-graph pass (``torch._inductor.config.joint_custom_pre_pass``, run before the
-    partition): ``CheckpointPolicy.MUST_SAVE`` on ``block.qkv``'s int8 forward op, found by
-    ``model.QKV_TAG``, so the partitioner never recomputes the q|k|v GEMM in the backward.
-
-    At ``activation_memory_budget`` 0.4 the knapsack sits on an edge that the token count
-    of the sample a block graph is compiled on decides. With the LoRA down read by the
-    quantizer (:func:`proj_available`), ffn_down's op becomes an item and q|k|v is the one
-    left out, or o once q|k|v fits. A marked op leaves the knapsack and its bytes are not
-    charged to the budget: the fused backward then recomputes only ffn_up_gate, as the
-    unfused one does."""
-
-    def __init__(self):
-        self.marked = 0  # nodes marked, over every graph this pass ran on
-
-    def __call__(self, graph: torch.fx.Graph) -> None:
-        forward_ops = {
-            getattr(torch.ops.int8_train, name).default
-            for name in ("proj", "linear_stream", "linear_full", "linear_fwd")
-        }
-        for node in graph.nodes:
-            if node.target in forward_ops and node.meta.get("custom", {}).get(QKV_TAG):
-                node.meta["recompute"] = CheckpointPolicy.MUST_SAVE
-                self.marked += 1
-
-    def uuid(self) -> bytes:
-        return get_hash_for_files((__file__,))
-
-
-def qkv_save_on() -> bool:
-    """Whether training marks the q|k|v base op ``MUST_SAVE`` (:class:`QKVSave`):
-    ``ANIMA_INT8_QKV_SAVE`` ``1`` always, ``0`` never, unset when the LoRA down is read by
-    the quantizer (:func:`proj_available`)."""
-    env = os.environ.get("ANIMA_INT8_QKV_SAVE", "")
-    return env == "1" if env in ("0", "1") else proj_available()
-
-
-def install_qkv_save() -> QKVSave:
-    """:class:`QKVSave` as the inductor joint pre-pass, in every compile context; before
-    ``compile_blocks``."""
-    save = QKVSave()
-    pin_inductor_flag("joint_custom_pre_pass", save)
-    return save
-
-
 @dataclass
 class TrainBase:
     """A converted DiT: its LoRA stamps and, in mode ``stream``, the ``wq_t`` mover."""
@@ -238,12 +196,7 @@ def convert_for_training(transformer, req: TrainRequest) -> TrainBase:
     convert_blocks_(transformer, "full" if req.int8 == "stream" else req.int8, copies)
     stream = stream_targets(transformer) if req.int8 == "stream" else None
     torch.cuda.empty_cache()
-    # read here, outside the block trace: set inside it, the flag's first read is a guard
-    # that fails on the next call and recompiles the block
-    fused = proj_available()
-    save = qkv_save_on()
-    if save:
-        install_qkv_save()
+    fused, save = prepare_training_compile()
     print(
         f"int8 {req.int8}: converted {len(targets)} linears, forward copies "
         f"{base_id[:16] if copies else 'round to nearest'}; LoRA down read by the "

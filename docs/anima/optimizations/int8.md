@@ -91,6 +91,18 @@ the set's first 30, peak over those steps; two runs of one partition differed by
 
 Budgets from about 0.48 to 0.99 are one partition. No full LoRA has run below 0.99.
 
+**LoRA down from the quantizer's read.** On the fork's build a LoRA module on an int8 linear takes
+its down from the kernel that quantizes the linear's input, in training forwards (LoRA and the
+turbo student's step-expert modules; Hydra and eval forwards keep the separate down;
+`ANIMA_INT8_PROJ=0` turns it off). An op that carries a down is marked saved, as is q|k|v
+(`ANIMA_INT8_QKV_SAVE=0` drops the marks): unmarked, turbo at budget 0.4 recomputed two of a
+block's three square linears in every grad forward (1.5 GB less peak, the iteration level to 2%
+slower). Marked, a turbo iteration has no int8 forward in the backward and reads between two runs
+of the separate down (4.25 s against 4.17 and 4.34 s, peak 12.15 against 12.17 GB, one run). The
+table above was measured with the separate down: a marked op is not recomputed at any budget, so
+the int8 forwards a budget below 0.4 hands to the backward stay saved unless `ANIMA_INT8_PROJ=0`.
+Measured in our private experiments.
+
 ## Block swap
 
 `--blocks_to_swap` works in every mode. `wq` and `wq_t` sit in `HeldCopy` children, whose `.weight`

@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 from torch.utils.checkpoint import checkpoint as torch_checkpoint
 
+from library.int8 import QKV_TAG
 from library.runtime import offloading as custom_offloading_utils
 from library.runtime.device import weighs_to_device
 from library.inference.corrections.mod_guidance_core import project_pooled
@@ -377,7 +378,10 @@ class Attention(nn.Module):
         rope_cos_sin: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
     ) -> tuple:
         if self.is_selfattn:
-            qkv = self.qkv_proj(x)
+            # the int8 base op traced here is marked saved in training's joint graph
+            # (library.int8.qkv_save.QKVSave), its adapters' downs included
+            with torch.fx.traceback.annotate({QKV_TAG: True}):
+                qkv = self.qkv_proj(x)
             q, k, v = qkv.unflatten(-1, (3, self.n_heads, self.head_dim)).unbind(dim=-3)
         else:
             q = self.q_proj(x).unflatten(-1, (self.n_heads, self.head_dim))

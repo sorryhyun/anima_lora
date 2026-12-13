@@ -305,10 +305,12 @@ def proj_available() -> bool:
     ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (the ``fa2-sm120-fp32div``
     stack's wheel); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
     global, which a compiled forward guards on: call it before the blocks are compiled
-    (MOSS does, in ``dit_int8.base``), or the first traced call sets it and the next one
-    recompiles. At the default ``activation_memory_budget`` the partitioner would
-    recompute the q|k|v GEMM in the backward once that op carries the downs; MOSS
-    training marks it saved while this is on (``dit_int8.base.QKVSave``)."""
+    (both lines' training does, through ``qkv_save.prepare_training_compile``), or the
+    first traced call sets it and the next one recompiles. At ``activation_memory_budget``
+    0.4 the partitioner would recompute the q|k|v GEMM in the backward once that op
+    carries the downs; training marks it saved while this is on (``qkv_save.QKVSave``).
+    Users: MOSS's adapters (``library.lines.adapters``) and Anima's LoRA scaffold
+    (``networks.lora_modules.base``)."""
     global _proj_ok
     if _proj_ok is None:
         _proj_ok = (

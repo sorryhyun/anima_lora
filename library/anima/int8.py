@@ -6,7 +6,10 @@ Training (``--int8 fwd|full|stream``) converts after ``create_network``, so
 modules capture the int8 forward as ``org_forward``, and ``compile_blocks``. ``stream``
 is ``full`` with ``wq_t`` moved to pinned host memory (``library/int8/stream.py``). The
 bespoke turbo loop converts at the same point through ``TurboDMDNetwork``'s
-``before_apply``. Generation (``--int8``)
+``before_apply``. Both then read ``proj_available()`` and install the q|k|v pass
+(``library/int8/qkv_save.py``) ahead of the compile: a LoRA module on a converted linear
+takes its down from the int8 quantizer's read of ``x`` when that is on
+(``networks/lora_modules/base.py``). Generation (``--int8``)
 converts in mode ``infer`` with the model on the GPU, before the adapters attach. LoRAs
 then ride the P-GRAFT hook path, since a static merge would fold them into the bf16
 weight the conversion drops: the base runs ``int8(x, W_q) + B·A·x``, the function the
@@ -263,12 +266,27 @@ def convert_for_training(unet: nn.Module, network, args) -> None:
     args.int8_base_id = _convert(
         unet, args.int8, args.int8_file, args.pretrained_model_name_or_path
     )
+    _prepare_compile()
 
 
 def convert_for_turbo(model: nn.Module, mode: str, int8_file, dit_path: str) -> str:
     """Convert the placed DiT; returns the id the student LoRA is stamped with. Under
     block swap the tail converts on the host; the next ``prepare`` settles its devices."""
-    return _convert(model, mode, int8_file, dit_path)
+    base_id = _convert(model, mode, int8_file, dit_path)
+    _prepare_compile()
+    return base_id
+
+
+def _prepare_compile() -> None:
+    """Training's flag reads and q|k|v pass, before ``compile_blocks``
+    (``library.int8.qkv_save.prepare_training_compile``)."""
+    from library.int8.qkv_save import prepare_training_compile
+
+    fused, save = prepare_training_compile()
+    logger.info(
+        f"int8 base: LoRA down read by the quantizer {'on' if fused else 'off'}, "
+        f"q|k|v saved {'on' if save else 'off'}"
+    )
 
 
 def finish_training() -> None:

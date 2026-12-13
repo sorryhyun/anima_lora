@@ -1,5 +1,6 @@
 """The Anima int8 base's surface: which file supplies the forward copies, the plan it
-refuses, the LoRA stamps, and dX on block swap. The GEMMs: ``test_moss_int8.py``."""
+refuses, the LoRA stamps, dX on block swap, the LoRA down from the quantizer's read and
+the q|k|v mark. The GEMMs: ``test_moss_int8.py``."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import json
 from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
+import comfy_kitchen
 import pytest
 import torch
 import torch.nn as nn
@@ -28,12 +30,22 @@ from library.anima.models import Anima
 from library.anima.stream import stream_fp32_
 from library.anima.trainer.trainer import AnimaTrainer
 from library.anima.weights import is_int8_checkpoint
-from library.int8.linear import _int8_flops, close_stream, quantize
-from library.runtime.dynamo import _flash_flops
+from library.int8.linear import (
+    _int8_flops,
+    close_stream,
+    convert_,
+    quantize,
+    stream_wqt_,
+)
+from library.int8.qkv_save import QKVSave
+from library.runtime.dynamo import _flash_flops, set_activation_memory_budget
 from library.runtime.harness import (
     _apply_activation_memory_budget,
     place_dit_for_training,
 )
+from networks.lora_modules.base import BaseLoRAModule
+from networks.lora_modules.lora import LoRAModule
+from networks.lora_modules.step_expert import StepExpertLoRAModule
 
 
 @contextmanager
@@ -417,3 +429,303 @@ def test_dequantize_rebuilds_the_weight_and_drops_side_keys(tmp_path):
     assert list(sd) == [f"{key}.weight"]
     assert sd[f"{key}.weight"].dtype == torch.bfloat16
     assert (sd[f"{key}.weight"].float() - w).norm() / w.norm() < 0.03
+
+
+# The LoRA down from the int8 quantizer's read (networks/lora_modules/base.py). The tests
+# that compare it set _proj_ok themselves; it needs the wheel's kernel.
+needs_proj = pytest.mark.skipif(
+    not (
+        torch.cuda.is_available()
+        and hasattr(comfy_kitchen, "quantize_int8_convrot_proj")
+    ),
+    reason="comfy_kitchen without quantize_int8_convrot_proj",
+)
+needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a card")
+PK, PN, PM = 512, 768, 256
+
+
+def rel(a: torch.Tensor, b: torch.Tensor) -> float:
+    return ((a.float() - b.float()).norm() / b.float().norm()).item()
+
+
+def proj_linear() -> nn.Linear:
+    torch.manual_seed(0)
+    lin = nn.Linear(PK, PN, bias=False).to("cuda", torch.bfloat16)
+    nn.init.normal_(lin.weight, std=PK**-0.5)
+    return lin.requires_grad_(False)
+
+
+def lora_on(lin: nn.Module, kind: str, rank: int, channel_scale=None) -> BaseLoRAModule:
+    """A LoRA module built on the float linear (as create_network does), up drawn so its
+    delta and gradients are not zero; ``apply_to`` is the caller's."""
+    torch.manual_seed(rank)
+    if kind == "step_expert":
+        mod = StepExpertLoRAModule(
+            f"m{rank}", lin, lora_dim=rank, alpha=rank, channel_scale=channel_scale
+        )
+        mod.set_step(1)
+        ups = list(mod.lora_ups)
+    else:
+        mod = LoRAModule(
+            f"m{rank}", lin, lora_dim=rank, alpha=rank, channel_scale=channel_scale
+        )
+        ups = [mod.lora_up]
+    for up in ups:
+        nn.init.normal_(up.weight, std=0.02)
+    return mod.to("cuda")
+
+
+def spy_proj(lin: nn.Module) -> list[int]:
+    """The rank of each ``forward_proj`` call on ``lin``."""
+    calls, call = [], lin.forward_proj
+
+    def counted(x, p):
+        calls.append(p.shape[0])
+        return call(x, p)
+
+    lin.forward_proj = counted
+    return calls
+
+
+def grads(*mods: BaseLoRAModule) -> list[torch.Tensor]:
+    return [p.grad for m in mods for p in m.parameters() if p.grad is not None]
+
+
+@pytest.mark.core
+@needs_proj
+@pytest.mark.parametrize(
+    ("mode", "dtype", "kind", "scaled"),
+    [
+        ("fwd", torch.bfloat16, "lora", False),
+        ("full", torch.bfloat16, "lora", False),
+        ("stream", torch.bfloat16, "lora", False),
+        ("stream", torch.float32, "lora", False),
+        ("stream", torch.bfloat16, "lora", True),
+        ("full", torch.float32, "lora", True),
+        ("stream", torch.bfloat16, "step_expert", False),
+    ],
+)
+def test_lora_module_down_from_the_quantizer_read_matches_its_own(
+    mode, dtype, kind, scaled, monkeypatch
+):
+    """An Anima LoRA module on an int8 base linear, its down from ``forward_proj``
+    against its own ``_down``, on the same weights: the output, ``dx`` and both
+    gradients within the MOSS adapter's bounds (``test_moss_int8.py``). ``scaled``: the
+    channel scale folded into the projection instead of multiplying ``x``. The separate
+    down multiplies by a bf16 ``inv_scale`` and the fold keeps it fp32, so there the
+    down gradient is held against an fp32 reference: the fold is the closer of the two,
+    both within the bf16 rank GEMMs' rounding (about 3e-3 against fp32 on either
+    path)."""
+    import library.int8.linear as int8_linear
+
+    lin = proj_linear()
+    scale = torch.rand(PK, generator=torch.Generator().manual_seed(3)) + 0.5
+    mod = lora_on(lin, kind, 16, scale if scaled else None)
+    convert_(lin, "full" if mode == "stream" else mode)
+    if mode == "stream":
+        stream_wqt_([[lin]])
+    mod.apply_to()
+    calls = spy_proj(lin)
+    torch.manual_seed(1)
+    x0 = torch.randn(2, PM, PK, device="cuda", dtype=dtype)
+    g = torch.randn(2, PM, PN, device="cuda", dtype=torch.bfloat16)
+
+    def run(fused):
+        monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+        mod.zero_grad(set_to_none=True)
+        x = x0.clone().requires_grad_()
+        y = lin(x)
+        y.backward(g)
+        return [y, x.grad, *grads(mod)]
+
+    try:
+        fused, plain = run(True), run(False)
+    finally:
+        close_stream()
+    assert calls == [16]
+    assert len(fused) == len(plain) == 4
+    y, dx, d_down, d_up = (rel(a, b) for a, b in zip(fused, plain))
+    if scaled:
+        up = mod.lora_up.weight.detach().float()
+        xs = x0.to(torch.bfloat16).float().reshape(-1, PK) * mod.inv_scale.float()
+        ref = mod.scale * (g.float().reshape(-1, PN) @ up).T @ xs
+        d_down = rel(fused[2], ref)
+        assert d_down < rel(plain[2], ref), (d_down, rel(plain[2], ref))
+    assert y < 3e-3 and dx < 1e-3 and d_down < (5e-3 if scaled else 1e-3), (
+        y,
+        dx,
+        d_down,
+    )
+    assert d_up < 1e-2, d_up
+
+
+@pytest.mark.core
+@needs_proj
+@pytest.mark.parametrize(
+    ("student_on", "fake_on", "fused_ranks"),
+    [
+        (False, False, []),  # teacher
+        (True, False, [8]),  # student: its own base
+        (False, True, [16]),  # fake: through the student, off
+        (True, True, [8]),  # both (no turbo view): the fake keeps its own down
+    ],
+)
+def test_stacked_student_and_fake_take_the_read_over_the_plain_base_only(
+    student_on, fake_on, fused_ranks, monkeypatch
+):
+    """Turbo's chain, ``linear -> fake -> student -> int8 forward``: a module takes the
+    read only when every module under it is off, and the result and gradients match
+    the separate downs."""
+    import library.int8.linear as int8_linear
+
+    lin = proj_linear()
+    student, fake = lora_on(lin, "lora", 8), lora_on(lin, "lora", 16)
+    convert_(lin, "full")
+    student.apply_to()  # student first, as TurboDMDNetwork does
+    fake.apply_to()
+    assert student._proj_base_ref == [lin] and student._proj_inner == ()
+    assert fake._proj_base_ref == [lin] and fake._proj_inner == (student,)
+    student.enabled, fake.enabled = student_on, fake_on
+    calls = spy_proj(lin)
+    torch.manual_seed(1)
+    x0 = torch.randn(1, PM, PK, device="cuda", dtype=torch.bfloat16)
+    g = torch.randn(1, PM, PN, device="cuda", dtype=torch.bfloat16)
+
+    def run(fused):
+        monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+        for m in (student, fake):
+            m.zero_grad(set_to_none=True)
+        x = x0.clone().requires_grad_()
+        y = lin(x)
+        y.backward(g)
+        return [y, x.grad, *grads(student, fake)]
+
+    fused, plain = run(True), run(False)
+    assert calls == fused_ranks
+    assert len(fused) == len(plain) == 2 + 2 * (student_on + fake_on)
+    for a, b in zip(fused, plain):
+        assert rel(a, b) < 1e-2
+    if not fused_ranks:
+        assert torch.equal(fused[0], plain[0])
+
+    calls.clear()
+    for m in (student, fake):
+        m.eval()  # eval forwards keep the separate down
+    monkeypatch.setattr(int8_linear, "_proj_ok", True)
+    with torch.no_grad():
+        lin(x0.float())  # eval runs the rank GEMMs in the adapter's dtype, fp32 here
+    assert calls == []
+
+
+def test_a_module_off_an_int8_linear_never_takes_the_read():
+    lin, conv = nn.Linear(256, 256, bias=False), nn.Conv2d(4, 4, 1, bias=False)
+    mods = [LoRAModule("lin", lin, lora_dim=4), LoRAModule("conv", conv, lora_dim=4)]
+    for m in mods:
+        m.apply_to()
+    assert [m._proj_base_ref for m in mods] == [[], []]
+    assert mods[1]._proj_down() is None
+
+
+@pytest.mark.parametrize(
+    "fused",
+    [pytest.param(True, marks=needs_proj), pytest.param(False, marks=needs_cuda)],
+)
+def test_qkv_save_marks_the_anima_self_attn_op(fused, monkeypatch):
+    """``Attention.compute_qkv`` tags the ``qkv_proj`` call: ``QKVSave`` finds its int8
+    op in the joint graph, the fused ``proj`` and the plain ``linear_full``, and the
+    backward then runs no forward int8 op. This toy graph is not recomputed unmarked
+    either (as the MOSS one): the test checks that the tag reaches the joint graph."""
+    import torch._functorch.config as functorch_config
+    import torch._inductor.compile_fx as compile_fx
+    import torch._inductor.config as inductor_config
+
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+    monkeypatch.setattr(functorch_config, "activation_memory_budget", 1.0)
+    monkeypatch.setattr(functorch_config, "is_non_builtin_to_include", False)
+    set_activation_memory_budget(0.1)
+    attn = tiny_dit(1).blocks[0].self_attn.to("cuda")
+    lin = attn.qkv_proj
+    lora = lora_on(lin, "lora", 8)
+    convert_(lin, "full")
+    lora.apply_to()
+    forward_ops = {
+        torch.ops.int8_train.proj.default,
+        torch.ops.int8_train.linear_full.default,
+    }
+    backward = []
+    partition = compile_fx.min_cut_rematerialization_partition
+
+    def capture(*args, **kwargs):
+        fw, bw = partition(*args, **kwargs)
+        backward.append(bw)
+        return fw, bw
+
+    monkeypatch.setattr(compile_fx, "min_cut_rematerialization_partition", capture)
+    torch._dynamo.reset()
+    x = torch.randn(1, 1024, lin.in_features, device="cuda", dtype=torch.bfloat16)
+    save = QKVSave()
+    with (
+        inductor_config.patch(joint_custom_pre_pass=save, fx_graph_cache=False),
+        functorch_config.patch(enable_autograd_cache=False),
+    ):
+        qkv = torch.compile(attn.compute_qkv, fullgraph=True)(x.requires_grad_(), None)
+        sum(t.float().pow(2).sum() for t in qkv).backward()
+    (bw,) = backward
+    assert sum(node.target in forward_ops for node in bw.graph.nodes) == 0
+    assert save.marked == 1
+
+
+@pytest.mark.parametrize(
+    ("fused", "marked"),
+    [pytest.param(True, 1, marks=needs_proj), pytest.param(False, 0, marks=needs_cuda)],
+)
+def test_qkv_save_marks_every_op_that_carries_a_down(fused, marked, monkeypatch):
+    """A LoRA module's fused read is tagged whichever linear it sits on (here the
+    self-attention output projection): ``QKVSave`` marks that ``proj`` op, and leaves
+    the plain base op of the separate down alone."""
+    import torch._functorch.config as functorch_config
+    import torch._inductor.config as inductor_config
+
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+    lin = tiny_dit(1).blocks[0].self_attn.output_proj.to("cuda")
+    lora = lora_on(lin, "lora", 8)
+    convert_(lin, "full")
+    lora.apply_to()
+    torch._dynamo.reset()
+    x = torch.randn(1, 1024, lin.in_features, device="cuda", dtype=torch.bfloat16)
+    save = QKVSave()
+    with (
+        inductor_config.patch(joint_custom_pre_pass=save, fx_graph_cache=False),
+        functorch_config.patch(enable_autograd_cache=False),
+    ):
+        y = torch.compile(lambda t: lin(t), fullgraph=True)(x.requires_grad_())
+        y.float().pow(2).sum().backward()
+    assert save.marked == marked
+
+
+@pytest.mark.parametrize(("env", "installed"), [("1", True), ("0", False)])
+def test_turbo_conversion_reads_the_flag_and_installs_the_pass(
+    env, installed, monkeypatch
+):
+    """``convert_for_turbo`` (and the trainer's ``convert_for_training``) read
+    ``proj_available()`` before the compile and install ``QKVSave`` on
+    ``ANIMA_INT8_QKV_SAVE``."""
+    import torch._inductor.config as inductor_config
+
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(int8_linear, "_proj_ok", None)
+    monkeypatch.setenv("ANIMA_INT8_QKV_SAVE", env)
+    entry = inductor_config._config["joint_custom_pre_pass"]
+    before = (inductor_config.joint_custom_pre_pass, entry.default)
+    try:
+        inductor_config.joint_custom_pre_pass = None  # an earlier conversion's pass
+        convert_for_turbo(tiny_dit(1), "full", ROUND_TO_NEAREST, "/nowhere/dit.st")
+        assert int8_linear._proj_ok is not None
+        assert isinstance(inductor_config.joint_custom_pre_pass, QKVSave) is installed
+    finally:
+        inductor_config.joint_custom_pre_pass, entry.default = before

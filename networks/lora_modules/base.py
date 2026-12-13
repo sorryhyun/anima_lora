@@ -41,7 +41,13 @@ def _absorb_channel_scale(
 
 class BaseLoRAModule(torch.nn.Module):
     """Shared scaffolding: alpha→scale, multiplier, dropouts, channel_scale,
-    timestep masking, ``apply_to`` monkey-patching. Subclasses own ``forward``."""
+    timestep masking, ``apply_to`` monkey-patching. Subclasses own ``forward``
+    or supply ``_down`` / ``_gate`` / ``_up`` to the shared one.
+
+    On an int8 base linear (``--int8``, turbo's ``int8``) a training forward takes
+    the base output and the down from one ``forward_proj`` call when the wheel has
+    the kernel (``ANIMA_INT8_PROJ=0`` turns it off) and the variant gives
+    ``_proj_down``; eval forwards keep the separate down."""
 
     supports_conv2d: bool = False
 
@@ -86,6 +92,11 @@ class BaseLoRAModule(torch.nn.Module):
         )
         self.enabled = True
         self._eval_mask = False  # eval forward applies _timestep_mask
+        # Set by apply_to: the int8 base linear this module can take its down from (in a
+        # list, so it is not registered as a submodule), and the LoRA modules stacked
+        # between this one and it, which must all be off for the read (_proj_base).
+        self._proj_base_ref: list[torch.nn.Module] = []
+        self._proj_inner: tuple["BaseLoRAModule", ...] = ()
 
     def _register_channel_scale(
         self,
@@ -107,8 +118,26 @@ class BaseLoRAModule(torch.nn.Module):
 
     def apply_to(self):
         self.org_forward = self.org_module.forward
+        self._find_proj_base(self.org_module)
         self.org_module.forward = self.forward
         del self.org_module
+
+    def _find_proj_base(self, org_module: torch.nn.Module) -> None:
+        """What ``org_forward`` is: the class forward of an int8 base linear that has
+        ``forward_proj`` (the read is possible), another LoRA module's forward (stacked:
+        turbo's fake on the student; the read is possible while that one and everything
+        under it is off), or anything else (never)."""
+        inner = getattr(self.org_forward, "__self__", None)
+        if isinstance(inner, BaseLoRAModule):
+            self._proj_base_ref = list(inner._proj_base_ref)
+            self._proj_inner = (*inner._proj_inner, inner)
+        elif (
+            inner is org_module
+            and getattr(self.org_forward, "__func__", None)
+            is getattr(type(org_module), "forward", None)
+            and hasattr(org_module, "forward_proj")
+        ):
+            self._proj_base_ref = [org_module]
 
     def _skip_module(self) -> bool:
         return (
@@ -141,35 +170,83 @@ class BaseLoRAModule(torch.nn.Module):
     # Forward scaffold (template method): the invariant chain (enable/fuse
     # short-circuit, eval delegation, module dropout, dtype policy, T-LoRA
     # gate, dropout, residual add) lives here once; two-GEMM variants (LoRA,
-    # StepExpert) supply only _down/_gate/_up. The router-gated Hydra module
-    # (gate consumed inside the up-projection) keeps its own forward.
+    # StepExpert) supply only _down/_gate/_up (and _proj_down for the int8
+    # read). The router-gated Hydra module (gate consumed inside the
+    # up-projection) keeps its own forward.
 
     def forward(self, x):
         if not self.enabled or getattr(self, "_fused", False):
             return self.org_forward(x)
 
-        org_forwarded = self.org_forward(x)
+        base = self._proj_base() if self.training else None
+        if base is not None:
+            # The int8 base linear computes the down from its quantizer's read of x
+            # (Int8TrainLinear.forward_proj). Everything between it and this module
+            # is off (_proj_base), so org_forward would be that linear's forward.
+            if self._skip_module():
+                return self.org_forward(x)
+            org_forwarded, lx = self._proj_read(base, x)
+            work = org_forwarded.dtype
+        else:
+            org_forwarded = self.org_forward(x)
 
-        if not self.training:
-            # Full rank unless _eval_mask is set (inference --lora_timestep_mask).
-            return org_forwarded + self._eval_delta(x, org_forwarded)
+            if not self.training:
+                # Full rank unless _eval_mask is set (inference --lora_timestep_mask).
+                return org_forwarded + self._eval_delta(x, org_forwarded)
 
-        if self._skip_module():
-            return org_forwarded
+            if self._skip_module():
+                return org_forwarded
 
-        # Rank GEMMs run in the model compute dtype (org_forwarded.dtype), not
-        # x.dtype — AdaLN's LayerNorm hands fp32 under autocast(bf16), which
-        # would leave the rank path fp32 (OOMs in _rebalance). Pinned by
-        # tests/test_lora_dtype_policy.py.
-        work = org_forwarded.dtype
-        x_lora = self._rebalance(x.to(work))
-        lx = self._down(x_lora, work)
+            # Rank GEMMs run in the model compute dtype (org_forwarded.dtype), not
+            # x.dtype — AdaLN's LayerNorm hands fp32 under autocast(bf16), which
+            # would leave the rank path fp32 (OOMs in _rebalance). Pinned by
+            # tests/test_lora_dtype_policy.py.
+            work = org_forwarded.dtype
+            x_lora = self._rebalance(x.to(work))
+            lx = self._down(x_lora, work)
         lx = self._gate(lx, work)
         if self.dropout is not None:
             lx = torch.nn.functional.dropout(lx, p=self.dropout)
         lx, scale = self._apply_rank_dropout(lx)
         lx = self._up(lx.to(work), work)
         return org_forwarded + (lx * self.multiplier * scale).to(org_forwarded.dtype)
+
+    def _proj_base(self) -> torch.nn.Module | None:
+        """The int8 base linear to take the down from, or None: the module sits on one
+        (``apply_to``), has a Linear down (``_proj_down``), every LoRA module stacked
+        under it is off, and the wheel has the kernel (``proj_available``, read before
+        the blocks compile: ``library.int8.qkv_save.prepare_training_compile``)."""
+        if not self._proj_base_ref or self._proj_down() is None:
+            return None
+        for inner in self._proj_inner:
+            if inner.enabled and not getattr(inner, "_fused", False):
+                return None
+        from library.int8.linear import proj_available
+
+        return self._proj_base_ref[0] if proj_available() else None
+
+    def _proj_read(
+        self, base: torch.nn.Module, x: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(base(x), down(rebalanced x))`` from one read of ``x``. The channel scale
+        folds into the projection (``down · diag(inv_scale)``); the projection runs in
+        the base output's dtype, bf16, as ``_down`` does on that output. The op is
+        tagged for ``library.int8.qkv_save.QKVSave``: carrying a down, it would be an
+        item of the partitioner's knapsack, which at budget 0.4 leaves some of these
+        GEMMs to the backward where the separate down has none recomputed."""
+        from library.int8 import SAVE_TAG
+        from library.lines.adapters import PROJ_DTYPE
+
+        p = self._proj_down()
+        if self._has_channel_scale:
+            p = p.float() * self.inv_scale.to(p.device, torch.float32).unsqueeze(0)
+        with torch.fx.traceback.annotate({SAVE_TAG: True}):
+            return base.forward_proj(x, p.to(PROJ_DTYPE))
+
+    def _proj_down(self) -> torch.Tensor | None:
+        """The ``(rank, in)`` down weight an int8 base linear can apply on its own read
+        of ``x``, or None (the default: the variant runs its own down)."""
+        return None
 
     def _gate(self, lx: torch.Tensor, work: torch.dtype) -> torch.Tensor:
         """Default T-LoRA gate: ``lx * mask`` (fp32 mask promotes ``lx``; ``_up``
