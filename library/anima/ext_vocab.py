@@ -66,6 +66,14 @@ routed run that gives ``row ▁" .`` where stock T5 closes an English quote on
 with whitespace is tokenized as a continuation, without that ``▁``. A span whose
 first char T5 cannot spell either is left as it was.
 
+Spaces between routed chars (``mapping["space_t5"]``): whitespace before a
+routed run is folded into the run (:func:`segment_runs`), so ``"あ い"`` leaves
+no T5 id for its space where stock T5 writes a bare ``▁`` there. With the key,
+a run of whitespace between two routed chars is that ``▁`` (id 3) among the
+ids, and the text on either side is tokenized without it. A space beside a
+Hangul char stays as it was (Korean is spaced by word; its space-prefixed Qwen
+pieces are rows), and so does whitespace the pack routes (U+3000).
+
 Pure-CPU module: no model load; consumers pass embedding tensors in.
 
 Each of the keys above is optional; a pack without one skips that step.
@@ -84,6 +92,7 @@ import torch
 T5_PAD_ID = 0
 T5_EOS_ID = 1
 T5_UNK_ID = 2
+T5_SPACE_ID = 3  # ``▁``: the piece T5 writes for a bare space
 T5_TABLE_SIZE = 32128  # embedding rows in the checkpoint; ext ids start here
 
 # Character ranges routed to the Qwen fallback (and eligible for rows).
@@ -400,6 +409,7 @@ _DIGEST_KEYS = (
     "fold",
     "dots",
     "join_t5",
+    "space_t5",
 )
 
 
@@ -760,6 +770,9 @@ class HybridT5Encoder:
     # ``mapping["join_t5"]``: a T5 span right after a routed run is tokenized
     # without SentencePiece's leading ``▁`` (:meth:`_encode_t5_joined`).
     join_t5: bool = False
+    # ``mapping["space_t5"]``: whitespace between two routed chars is T5's
+    # ``▁`` among the ids (:meth:`_encode_cjk_spaced`).
+    space_t5: bool = False
 
     @classmethod
     def from_mapping(
@@ -829,6 +842,7 @@ class HybridT5Encoder:
             fold=fold,
             dots=Dots.from_mapping(mapping),
             join_t5=bool(mapping.get("join_t5")),
+            space_t5=bool(mapping.get("space_t5")),
         )
 
     def folded(self, text: str) -> str:
@@ -977,7 +991,9 @@ class HybridT5Encoder:
         quotes = self.quote_spans(text)
         after_routed = False
         for kind, span in segment_runs(text, self.route):
-            if kind == "cjk":
+            if kind == "cjk" and self.space_t5:
+                s_ids, s_offs = self._encode_cjk_spaced(span, base, quotes)
+            elif kind == "cjk":
                 s_ids, s_offs = self.encode_cjk_run(span, base, quotes)
             elif self.join_t5 and after_routed and not span[0].isspace():
                 s_ids, s_offs = self._encode_t5_joined(span)
@@ -1029,6 +1045,53 @@ class HybridT5Encoder:
             (i, (a - n, b - n)) for i, (a, b) in zip(enc["input_ids"], offs) if a >= n
         ]
         return [i for i, _ in keep], [o for _, o in keep]
+
+    def _encode_cjk_spaced(
+        self, span: str, start: int, quotes: list[tuple[int, int]]
+    ) -> tuple[list[int], list[tuple[int, int]]]:
+        """:meth:`encode_cjk_run` with T5's ``▁`` for each run of whitespace
+        between two routed chars of the run.
+
+        The run is cut at those spaces and each piece encoded alone, so a
+        piece opens on its glyph and not on a space-prefixed Qwen token. The
+        whitespace that opens the run (folded in by ``segment_runs``), a space
+        beside a Hangul char and whitespace the pack routes are left to
+        ``encode_cjk_run`` as before.
+        """
+        route = self.route or is_cjk_char
+
+        def blank(ch: str) -> bool:
+            return ch.isspace() and not route(ch)
+
+        n = len(span)
+        i = 0
+        while i < n and blank(span[i]):
+            i += 1
+        cuts: list[tuple[int, int]] = []
+        while i < n:
+            if not blank(span[i]):
+                i += 1
+                continue
+            j = i
+            while j < n and blank(span[j]):
+                j += 1
+            if j < n and not (is_hangul_char(span[i - 1]) or is_hangul_char(span[j])):
+                cuts.append((i, j))
+            i = j
+        if not cuts:
+            return self.encode_cjk_run(span, start, quotes)
+        ids: list[int] = []
+        offs: list[tuple[int, int]] = []
+        at = 0
+        for a, b in cuts + [(n, n)]:
+            p_ids, p_offs = self.encode_cjk_run(span[at:a], start + at, quotes)
+            ids.extend(p_ids)
+            offs.extend((at + x, at + y) for x, y in p_offs)
+            if a < n:
+                ids.append(T5_SPACE_ID)
+                offs.append((a, b))
+            at = b
+        return ids, offs
 
     def quote_spans(self, text: str) -> list[tuple[int, int]]:
         """Quote-content intervals of ``text`` under this pack (``[]`` unless

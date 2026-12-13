@@ -4,7 +4,7 @@ Problems found that are not fixed and that no plan covers yet. One entry each: w
 where it was counted, what it touches. An entry leaves this file when it is fixed or when a plan
 takes it up.
 
-The three entries below are about one setting: the accumulation of S = QKᵀ in the sm_120
+The first three entries below are about one setting: the accumulation of S = QKᵀ in the sm_120
 FlashAttention build ([docs/moss/optimization/fa2_sm120.md](docs/moss/optimization/fa2_sm120.md)).
 `s_acc=1` sums QKᵀ in two fp16 accumulators of 64 head dims, `s_acc=0` in fp32. The kernels do
 what they are built to do; the entries are about which calls of which model can take `s_acc=1`.
@@ -98,3 +98,28 @@ Open:
 - The LoRA gradient cannot rank S's modes on MOSS: on the bf16 base a rounding-only change of the
   keys moves the early blocks' gradient error as far as a change of mode does. The meter is the
   kernel error on captured calls, or a training A/B.
+
+## CJK vocab pack: no pack carries `join_t5` or `space_t5` yet (2026-12-13)
+
+`HybridT5Encoder` takes two pack json keys since 2026-12-13
+([docs/anima/methods/cjk_vocab_pack.md](docs/anima/methods/cjk_vocab_pack.md)):
+
+- `join_t5`: a T5 span right after a routed run is tokenized without SentencePiece's leading
+  `▁`, so a quote of rows closes on `".` as stock T5 closes an English quote.
+- `space_t5`: a run of whitespace between two routed characters is T5's `▁` among the ids,
+  where the pack's tokenizer otherwise leaves no id for it.
+
+No pack has been baked with either, so training and inference still write `▁"` `.` and drop
+the space.
+
+Open:
+
+- Bake a pack with `scripts/toolkits/bake_vocab_pack.py --join_t5 --space_t5` and re-encode
+  the TE caches (`make preprocess-te ARGS=--overwrite`; each key changes the pack digest).
+- Before such a pack ships: the ComfyUI node tokenizes with a run loop of its own and applies
+  neither key, and older code reads such a pack as if the keys were absent, with no warning
+  (the mapping has no field that refuses it).
+- `space_t5` covers every kind of whitespace between routed characters, a line feed
+  included, and leaves a space beside a Hangul character alone. Captions that spell a line
+  break as a literal backslash-n are not whitespace until `process_escape` runs (inference
+  prompts only).

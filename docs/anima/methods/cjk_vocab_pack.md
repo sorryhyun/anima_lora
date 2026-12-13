@@ -124,6 +124,12 @@ EN-only datasets are unaffected either way (identical ids, identical caches).
   quote, where a pack without the key writes `▁"` `.`. The key changes the pack
   digest. No published pack carries it, and the ComfyUI node does not apply it
   (it tokenizes such a pack as if the key were absent).
+- json `space_t5: true` writes a run of whitespace between two routed characters
+  as T5's own space piece `▁` among the ids: `"あ い"` is `あ` `▁` `い`, where a pack
+  without the key leaves no id for the space. A space beside a Hangul character
+  and the full-width space (routed, a row of its own) are unchanged. The key
+  changes the pack digest. No published pack carries it, and the ComfyUI node
+  does not apply it.
 - `ext_vocab.materialize` refuses a pack that carries a line block
   (`mapping["line"]`).
 

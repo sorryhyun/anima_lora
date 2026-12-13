@@ -309,6 +309,12 @@ def main() -> None:
         help="tokenize T5 text right after a routed run without SentencePiece's "
         "leading ``▁`` (json ``join_t5``)",
     )
+    p.add_argument(
+        "--space_t5",
+        action="store_true",
+        help="write whitespace between two routed chars as T5's ``▁`` among the ids "
+        "(json ``space_t5``)",
+    )
     p.add_argument("--overwrite", action="store_true")
     a = p.parse_args()
 
@@ -340,6 +346,8 @@ def main() -> None:
         m["glyph_route"] = True
     if a.join_t5:
         m["join_t5"] = True
+    if a.space_t5:
+        m["space_t5"] = True
 
     out = resolve_under_home(a.out)
     if out.suffix in (".safetensors", ".json"):
