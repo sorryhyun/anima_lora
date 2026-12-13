@@ -118,6 +118,12 @@ EN-only datasets are unaffected either way (identical ids, identical caches).
 - `HybridT5Encoder` also handles a quote-partitioned isotropic block (`iso`)
   when a local pack carries one; the published pack has none and routes every
   CJK span to the trained rows.
+- json `join_t5: true` tokenizes the T5 text right after a routed run as a
+  continuation, without SentencePiece's leading `▁` (when that text does not
+  start with whitespace): `"ぐ".` closes on `".` as stock T5 closes an English
+  quote, where a pack without the key writes `▁"` `.`. The key changes the pack
+  digest. No published pack carries it, and the ComfyUI node does not apply it
+  (it tokenizes such a pack as if the key were absent).
 - `ext_vocab.materialize` refuses a pack that carries a line block
   (`mapping["line"]`).
 

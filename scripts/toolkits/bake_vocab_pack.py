@@ -303,6 +303,12 @@ def main() -> None:
         action="store_true",
         help="ship per-glyph routing as the pack's default (json ``glyph_route``)",
     )
+    p.add_argument(
+        "--join_t5",
+        action="store_true",
+        help="tokenize T5 text right after a routed run without SentencePiece's "
+        "leading ``▁`` (json ``join_t5``)",
+    )
     p.add_argument("--overwrite", action="store_true")
     a = p.parse_args()
 
@@ -332,6 +338,8 @@ def main() -> None:
     )
     if a.glyph_route:
         m["glyph_route"] = True
+    if a.join_t5:
+        m["join_t5"] = True
 
     out = resolve_under_home(a.out)
     if out.suffix in (".safetensors", ".json"):

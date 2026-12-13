@@ -59,6 +59,13 @@ Dot runs (``mapping["dots"]``, :class:`Dots`): after the fold, a run of
 ``...`` (T5 reads both alike), so an EN prompt never routes for it. Not char
 for char: ``encode_aligned`` maps the offsets back onto the typed text.
 
+Joined T5 spans (``mapping["join_t5"]``): each T5 span is tokenized as a text
+of its own, so SentencePiece opens it with its dummy-prefix ``▁``; after a
+routed run that gives ``row ▁" .`` where stock T5 closes an English quote on
+``".``. With the key, a T5 span right after a routed run that does not start
+with whitespace is tokenized as a continuation, without that ``▁``. A span whose
+first char T5 cannot spell either is left as it was.
+
 Pure-CPU module: no model load; consumers pass embedding tensors in.
 
 Each of the keys above is optional; a pack without one skips that step.
@@ -392,6 +399,7 @@ _DIGEST_KEYS = (
     "glyph_route_ko",
     "fold",
     "dots",
+    "join_t5",
 )
 
 
@@ -709,6 +717,10 @@ def build_ext_table(
     return table, mapping
 
 
+# The char ``join_t5`` tokenizes a T5 span behind: T5 has no piece for it.
+_JOIN_LEAD = "あ"
+
+
 @dataclass
 class HybridT5Encoder:
     """T5-side encoder: old spiece for covered text, extended rows for CJK.
@@ -745,6 +757,9 @@ class HybridT5Encoder:
     # Dot runs (``mapping["dots"]``), applied after the fold; ``None`` when
     # the pack has none.
     dots: Dots | None = None
+    # ``mapping["join_t5"]``: a T5 span right after a routed run is tokenized
+    # without SentencePiece's leading ``▁`` (:meth:`_encode_t5_joined`).
+    join_t5: bool = False
 
     @classmethod
     def from_mapping(
@@ -813,6 +828,7 @@ class HybridT5Encoder:
             glyph_split=glyph_split,
             fold=fold,
             dots=Dots.from_mapping(mapping),
+            join_t5=bool(mapping.get("join_t5")),
         )
 
     def folded(self, text: str) -> str:
@@ -959,18 +975,18 @@ class HybridT5Encoder:
         offs: list[tuple[int, int]] = []
         base = 0
         quotes = self.quote_spans(text)
+        after_routed = False
         for kind, span in segment_runs(text, self.route):
             if kind == "cjk":
                 s_ids, s_offs = self.encode_cjk_run(span, base, quotes)
+            elif self.join_t5 and after_routed and not span[0].isspace():
+                s_ids, s_offs = self._encode_t5_joined(span)
             else:
-                enc = self.t5_tok(
-                    span, add_special_tokens=False, return_offsets_mapping=True
-                )
-                s_ids = list(enc["input_ids"])
-                s_offs = [(int(a), int(b)) for a, b in enc["offset_mapping"]]
+                s_ids, s_offs = self._encode_t5(span)
             ids.extend(s_ids)
             offs.extend((base + a, base + b) for a, b in s_offs)
             base += len(span)
+            after_routed = kind == "cjk"
 
         if src is not None:
             offs = [
@@ -986,6 +1002,33 @@ class HybridT5Encoder:
         mask = [1] * len(ids)
         pad = max_length - len(ids)
         return ids + [T5_PAD_ID] * pad, mask + [0] * pad, offs
+
+    def _encode_t5(self, span: str) -> tuple[list[int], list[tuple[int, int]]]:
+        """(ids, char offsets into ``span``) for one T5 span, tokenized alone."""
+        enc = self.t5_tok(span, add_special_tokens=False, return_offsets_mapping=True)
+        return list(enc["input_ids"]), [
+            (int(a), int(b)) for a, b in enc["offset_mapping"]
+        ]
+
+    def _encode_t5_joined(self, span: str) -> tuple[list[int], list[tuple[int, int]]]:
+        """:meth:`_encode_t5` as a continuation, without the leading ``▁``.
+
+        The span is tokenized behind a lead char T5 cannot spell (``<unk>``,
+        which merges with no known piece), and the tokens of the lead are
+        dropped. When the span's first char joins that ``<unk>`` (T5 cannot
+        spell it either), the span is tokenized alone.
+        """
+        enc = self.t5_tok(
+            _JOIN_LEAD + span, add_special_tokens=False, return_offsets_mapping=True
+        )
+        n = len(_JOIN_LEAD)
+        offs = [(int(a), int(b)) for a, b in enc["offset_mapping"]]
+        if any(a < n < b for a, b in offs):
+            return self._encode_t5(span)
+        keep = [
+            (i, (a - n, b - n)) for i, (a, b) in zip(enc["input_ids"], offs) if a >= n
+        ]
+        return [i for i, _ in keep], [o for _, o in keep]
 
     def quote_spans(self, text: str) -> list[tuple[int, int]]:
         """Quote-content intervals of ``text`` under this pack (``[]`` unless
