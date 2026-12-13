@@ -301,17 +301,20 @@ _proj_ok: bool | None = None
 
 
 def proj_available() -> bool:
-    """Whether a LoRA down is read by the int8 quantizer: ``ANIMA_INT8_PROJ=1``, on a
-    card, with a ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (the
-    ``fa2-sm120-fp32div`` stack's wheel). Off by default: at the default
-    ``activation_memory_budget`` the partitioner recomputes the q|k|v GEMM in the
-    backward once that op carries the downs, and the step comes out slower."""
+    """Whether a LoRA down is read by the int8 quantizer: on a card, with a
+    ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (the ``fa2-sm120-fp32div``
+    stack's wheel); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
+    global, which a compiled forward guards on: call it before the blocks are compiled
+    (MOSS does, in ``dit_int8.base``), or the first traced call sets it and the next one
+    recompiles. At the default ``activation_memory_budget`` the partitioner would
+    recompute the q|k|v GEMM in the backward once that op carries the downs; MOSS
+    training marks it saved while this is on (``dit_int8.base.QKVSave``)."""
     global _proj_ok
     if _proj_ok is None:
         _proj_ok = (
             torch.cuda.is_available()
             and hasattr(comfy_kitchen, "quantize_int8_convrot_proj")
-            and os.environ.get("ANIMA_INT8_PROJ", "0") == "1"
+            and os.environ.get("ANIMA_INT8_PROJ", "1") != "0"
         )
     return _proj_ok
 

@@ -12,7 +12,14 @@ from torch.utils.flop_counter import flop_registry
 
 from library import downloads
 from library.lines.adapters import LoRAAdapter, _patched_forward
-from library.moss.dit_int8.base import QKVPart, check_plan, forward_file, fuse_qkv_
+from library.moss.dit_int8.base import (
+    QKVPart,
+    QKVSave,
+    check_plan,
+    forward_file,
+    fuse_qkv_,
+    qkv_save_on,
+)
 from library.int8.linear import (
     Int8TrainLinear,
     close_stream,
@@ -329,7 +336,7 @@ def test_dx_from_the_fast_dy_quantizer_stays_by_int8_mm(mode, monkeypatch):
     assert 0 < rel(dx_fast, dx) < 2e-2, rel(dx_fast, dx)
 
 
-# the fused read is opt-in (ANIMA_INT8_PROJ=1): the tests switch it on themselves
+# the fused read needs the wheel's kernel; the tests that compare it set _proj_ok themselves
 needs_proj = pytest.mark.skipif(
     not (
         torch.cuda.is_available()
@@ -560,6 +567,79 @@ def test_fused_qkv_keeps_adapters_and_their_gradient(mode):
     assert rel(dx_b, dx_a) < 0.1
     for a, b in zip(up_a, up_b):
         assert a.abs().sum() > 0 and rel(b, a) < 1e-6
+
+
+@pytest.mark.parametrize(
+    ("env", "fused", "on"),
+    [(None, True, True), (None, False, False), ("1", False, True), ("0", True, False)],
+)
+def test_qkv_save_follows_the_fused_read_unless_set(env, fused, on, monkeypatch):
+    import library.int8.linear as int8_linear
+
+    if env is None:
+        monkeypatch.delenv("ANIMA_INT8_QKV_SAVE", raising=False)
+    else:
+        monkeypatch.setenv("ANIMA_INT8_QKV_SAVE", env)
+    monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+    assert qkv_save_on() is on
+
+
+@pytest.mark.parametrize(
+    "fused",
+    [pytest.param(True, marks=needs_proj), pytest.param(False, marks=needs_cuda)],
+)
+def test_qkv_save_keeps_the_qkv_gemm_out_of_the_backward(fused, monkeypatch):
+    """``QKVSave`` finds ``block.qkv``'s int8 op by ``model.QKV_TAG`` in the joint graph,
+    the fused ``proj`` and the plain ``linear_full``, and the backward then runs no
+    forward int8 op. This toy graph is not recomputed unmarked either: the recompute
+    the mark removes is the MOSS block's at budget 0.4, measured on the training step."""
+    import torch._functorch.config as functorch_config
+    import torch._inductor.compile_fx as compile_fx
+    import torch._inductor.config as inductor_config
+
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(int8_linear, "_proj_ok", fused)
+    monkeypatch.setattr(functorch_config, "activation_memory_budget", 1.0)
+    monkeypatch.setattr(functorch_config, "is_non_builtin_to_include", False)
+    set_activation_memory_budget(0.1)
+    block = fuse_block()
+    fuse_qkv_(block, "full", {}, "layers.0")
+    torch.manual_seed(1)
+    for p in "qkv":
+        adapter = LoRAAdapter(TOY_DIM, TOY_DIM, 4, 4.0, torch.float32).to(DEV)
+        nn.init.normal_(adapter.up.weight, std=1e-3)
+        block.proj[p].forward = _patched_forward(block.proj[p], adapter)
+    forward_ops = {
+        torch.ops.int8_train.proj.default,
+        torch.ops.int8_train.linear_full.default,
+    }
+    backward = []
+    partition = compile_fx.min_cut_rematerialization_partition
+
+    def capture(*args, **kwargs):
+        fw, bw = partition(*args, **kwargs)
+        backward.append(bw)
+        return fw, bw
+
+    monkeypatch.setattr(compile_fx, "min_cut_rematerialization_partition", capture)
+
+    def recomputed(save):
+        torch._dynamo.reset()
+        backward.clear()
+        y = torch.randn(1, 4096, TOY_DIM, device=DEV, dtype=torch.bfloat16)
+        with (
+            inductor_config.patch(joint_custom_pre_pass=save, fx_graph_cache=False),
+            functorch_config.patch(enable_autograd_cache=False),
+        ):
+            rows = torch.compile(block._qkv, fullgraph=True)(y.requires_grad_())
+            sum(row.float().pow(2).sum() for row in rows).backward()
+        (bw,) = backward
+        return sum(node.target in forward_ops for node in bw.graph.nodes)
+
+    save = QKVSave()
+    assert recomputed(save) == 0
+    assert save.marked == 1
 
 
 def test_generate_refuses_swap_and_stamps_the_fingerprint():

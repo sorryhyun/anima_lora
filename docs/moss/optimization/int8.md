@@ -221,6 +221,16 @@ bulk copy compiles to a device syscall and its first launch takes 1.39 GB for th
 the fork's sm_120 image loads rows with `cp.async.cg` at the same speed and output. Measured in
 our private experiments.
 
+**LoRA down from the quantizer's read.** On the fork's build one kernel quantizes a block
+linear's input and computes the LoRA down from the same read (`ANIMA_INT8_PROJ=0` turns it
+off). The q|k|v op then carries the downs, and at budget 0.4 whether the partitioner saves that
+GEMM or recomputes it in the backward turns on the token count of the sample a block is compiled
+on. Training marks the op saved (`ANIMA_INT8_QKV_SAVE=0` drops the mark: 1.1 GB less peak, the
+step level with the separate down). A MOSS step is 17 ms shorter (890 → 872 ms a step,
+`ama_mitsuki_layout`, budget 0.4, two runs an arm) at the same peak. Generation with a LoRA takes
+the same read: a seed keeps its composition and its details move against the separate down.
+Measured in our private experiments.
+
 ## Single-token gradient outliers
 
 A few (image, arm) pairs carry one token whose gradient dominates. `src/grad_spike.py`

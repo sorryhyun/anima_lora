@@ -105,6 +105,9 @@ def block_s_acc(num_layers, block):
 # call. Under ``torch.compile`` it is a constant of the block's graph.
 _S_ACC = None
 
+# node.meta["custom"] key on the nodes ``_Block._qkv`` traces for the fused q|k|v base GEMM
+QKV_TAG = "moss_int8_qkv"
+
 
 class _RMSNorm(nn.Module):
     def __init__(self, dim):
@@ -358,18 +361,22 @@ class _Block(nn.Module):
         return k, bank_v(y, raw_v)
 
     def _qkv(self, y):
-        """``proj.q`` / ``k`` / ``v`` on ``y``, adapters included."""
+        """``proj.q`` / ``k`` / ``v`` on ``y``, adapters included. The int8 base GEMM is
+        traced under the ``QKV_TAG`` annotation, which the training's joint-graph pass
+        reads (``dit_int8.base.QKVSave``)."""
         if self.qkv is None:
             return self.proj["q"](y), self.proj["k"](y), self.proj["v"](y)
         parts = [self.proj[name] for name in "qkv"]
-        fused = int8_proj_qkv(self.qkv, parts, y)
+        with torch.fx.traceback.annotate({QKV_TAG: True}):
+            fused = int8_proj_qkv(self.qkv, parts, y)
+            base = self.qkv(y) if fused is None else None
         if fused is not None:
             rows, lxs = fused
             return tuple(
                 part(y, row) if lx is None else part(y, row, lx=lx)
                 for part, row, lx in zip(parts, rows, lxs)
             )
-        rows = self.qkv(y).chunk(3, -1)
+        rows = base.chunk(3, -1)
         return tuple(self.proj[name](y, row) for name, row in zip("qkv", rows))
 
     def main_rows(
