@@ -101,6 +101,9 @@ slower). Marked, a turbo iteration has no int8 forward in the backward and reads
 of the separate down (4.25 s against 4.17 and 4.34 s, peak 12.15 against 12.17 GB, one run). The
 table above was measured with the separate down: a marked op is not recomputed at any budget, so
 the int8 forwards a budget below 0.4 hands to the backward stay saved unless `ANIMA_INT8_PROJ=0`.
+The fp32 inputs (q|k|v, cross-attention q, MLP layer 1) are read by the fused kernel; the bf16
+ones (the two output projections, MLP layer 2) go through the fast quantizer and one bf16 GEMM
+(the plain int8 forward's output and a separate down's), about 3 ms of a step shorter.
 Measured in our private experiments.
 
 ## Block swap

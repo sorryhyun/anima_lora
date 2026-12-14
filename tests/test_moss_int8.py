@@ -374,6 +374,38 @@ def test_lora_down_from_the_quantizer_read_matches_its_own(mode, dtype, monkeypa
 
 
 @needs_proj
+@pytest.mark.parametrize(("wide", "rank"), [(2048, 32), (3072, 96), (8192, 32)])
+def test_fast_rows_take_the_quantizer_and_one_gemm(wide, rank):
+    """``proj_op`` on bf16 rows the fast quantizer takes: the base output is the plain int8
+    forward's and the projection a separate ``F.linear``'s, bit for bit; both sit by the
+    fused kernel's (a code at a rounding tie, the scale's last bit, and at few rows the
+    GEMM's own reduction)."""
+    from library.int8.linear import _fast_rows, proj_op
+
+    if not kernel_divides_fp32():
+        pytest.skip("a stock kernel rounds a bf16 row around its division")
+    torch.manual_seed(0)
+    lin = nn.Linear(wide, 512, bias=False, device=DEV, dtype=torch.bfloat16)
+    lin.requires_grad_(False)
+    convert_(lin, "infer")
+    x = torch.randn(M, wide, device=DEV, dtype=torch.bfloat16)
+    x[:, ::97] *= 30
+    p = (torch.randn(rank, wide, device=DEV) * wide**-0.5).bfloat16()
+    assert _fast_rows(x) and not _fast_rows(x.float())
+    y, h = proj_op(x, lin.wq, lin.s, p, None, None, None, 0)
+    assert torch.equal(y, int8_mm(x, lin.wq, lin.s))
+    assert torch.equal(h, F.linear(x, p))
+    q, xs, h_fused = comfy_kitchen.quantize_int8_convrot_proj(x, p, out_dtype=p.dtype)
+    y_fused = comfy_kitchen.int8_mm_quantized(
+        q, xs, lin.wq, lin.s, out_dtype=torch.bfloat16
+    )
+    assert rel(y, y_fused) < 1e-3 and rel(h, h_fused) < 1e-2, (
+        rel(y, y_fused),
+        rel(h, h_fused),
+    )
+
+
+@needs_proj
 def test_compiled_block_with_adapters_has_no_graph_break(monkeypatch):
     import library.int8.linear as int8_linear
 

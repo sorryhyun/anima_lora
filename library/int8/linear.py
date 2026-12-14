@@ -27,6 +27,7 @@ import os
 import comfy_kitchen
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from safetensors import safe_open
 from torch.utils.flop_counter import register_flop_formula
 
@@ -279,6 +280,18 @@ def proj_available() -> bool:
     return _proj_ok
 
 
+def _fast_rows(rows: torch.Tensor) -> bool:
+    """Whether ``comfy_kitchen``'s fast ConvRot quantizer takes ``rows`` (M, K) on an
+    RTX 50 (0.2.43+anima.3): 16-bit, more than 8 of them, 2048 or 3072 to 16384 columns.
+    Elsewhere the same call runs the older kernel, with the same codes."""
+    k = rows.shape[-1]
+    return (
+        rows.dtype in (torch.bfloat16, torch.float16)
+        and rows.shape[0] > 8
+        and (k == 2048 or 3072 <= k <= 16384)
+    )
+
+
 # backward GEMM of the base, by Int8TrainLinear mode
 _PROJ_MODES = {"infer": 0, "full": 1, "stream": 2, "fwd": 3}
 
@@ -295,12 +308,22 @@ def proj_op(
     mode: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """``(x @ dequant(wq)ᵀ, x @ pᵀ)``: the base linear and a rank projection ``p``
-    (R, K) (the LoRA downs on this input, stacked), with ``x`` read once for the
-    quantizer and the projection. The second output is in ``p``'s dtype."""
+    (R, K) (the LoRA downs on this input, stacked). The second output is in ``p``'s
+    dtype. An fp32 row is read once by one kernel for the quantizer and the projection;
+    a 16-bit row the fast quantizer takes (:func:`_fast_rows`) goes through that kernel
+    and one GEMM in less time (about 3 ms of an Anima step and 5 of a MOSS one): the
+    plain int8 forward's output and a separate ``F.linear``'s projection, which sit by
+    the fused kernel's to a code at a rounding tie and the scale's last bit."""
     k = x.shape[-1]
-    q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(
-        x.reshape(-1, k), p, out_dtype=p.dtype
-    )
+    rows = x.reshape(-1, k)
+    if _fast_rows(rows) and kernel_divides_fp32():
+        from comfy_kitchen.backends import cuda as ckc
+
+        rows = rows.contiguous()
+        q, xs = ckc.quantize_int8_rowwise_convrot64(rows, GROUP)
+        h = F.linear(rows.to(p.dtype), p)
+    else:
+        q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(rows, p, out_dtype=p.dtype)
     y = comfy_kitchen.int8_mm_quantized(q, xs, wq, s, out_dtype=torch.bfloat16)
     lead = x.shape[:-1]
     return y.reshape(*lead, wq.shape[0]), h.reshape(*lead, p.shape[0])

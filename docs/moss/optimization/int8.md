@@ -245,6 +245,11 @@ on. Training marks the op saved (`ANIMA_INT8_QKV_SAVE=0` drops the mark: 1.1 GB 
 step level with the separate down). A MOSS step is 17 ms shorter (890 → 872 ms a step,
 `ama_mitsuki_layout`, budget 0.4, two runs an arm) at the same peak. Generation with a LoRA takes
 the same read: a seed keeps its composition and its details move against the separate down.
+Since the fast quantizer gives fp32 division's codes, a 16-bit row it takes goes through that
+kernel and one bf16 GEMM instead of the fused kernel (the plain int8 forward's output and a
+separate down's, equal to the fused kernel's to a rounding tie): a MOSS step's
+forward is about 5 ms shorter and an Anima step's about 3 ms (200 steps alternating in one
+process). An fp32 row stays on the fused kernel, where one read serves both.
 Measured in our private experiments.
 
 ## Single-token gradient outliers
