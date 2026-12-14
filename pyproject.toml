@@ -110,6 +110,11 @@ dependencies = [
     "pykakasi>=2.3.0",
     # pykakasi -> deprecated -> wrapt; prerelease = "allow" would take a dev build.
     "wrapt>=2.0,<2.6.0.dev0",
+    # The research SR line (ResShift ×2): its config loader, LPIPS term and the
+    # vendored VQ autoencoder's import; the rest of the `sr` group stays opt-in.
+    "omegaconf>=2.4.0.dev12",
+    "lpips>=0.1.4",
+    "loralib>=0.1.2",
 ]
 
 [project.optional-dependencies]
