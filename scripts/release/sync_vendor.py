@@ -1,9 +1,12 @@
 """Sync inference subsets of anima_lora into custom-node ``_vendor/`` trees.
 
-Each ComfyUI node imports the live ``library.*`` first and falls back to its bundled
-vendor copy when the host install is not inside the anima_lora repo. The vendor tree
+The Adapter node imports the live ``library.*`` first and falls back to its bundled
+vendor copy when the host install is not inside the anima_lora repo; its vendor tree
 mirrors the live namespace (``library.*`` / ``networks.*``), so the copied files'
-internal imports work unchanged.
+internal imports work unchanged. The Spectrum and pixel-decoder nodes import their
+vendor copy relatively (``._vendor.…``) and never the live tree: a top-level
+``library`` resolves to whichever node loaded first, so the Spectrum files must not
+import ``library`` / ``networks`` themselves (checked at sync).
 
 Four targets:
 
@@ -39,6 +42,7 @@ Run before bumping a node version / publishing:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -236,6 +240,24 @@ SPECTRUM_PACKAGE_DIRS: list[str] = [
 ]
 
 
+def _refuse_top_level_imports(vendor_root: Path, files: list[tuple[str, str]]) -> None:
+    """Fail when a copied file imports ``library`` / ``networks`` by its top-level
+    name: in a node that imports its vendor relatively, that import would reach
+    another node's tree (or none)."""
+    pattern = re.compile(r"^\s*(from|import)\s+(library|networks)\b", re.M)
+    bad = [
+        f"{dst}:{s[: m.start()].count(chr(10)) + 1}"
+        for _, dst in files
+        for s in [(vendor_root / dst).read_text()]
+        for m in pattern.finditer(s)
+    ]
+    if bad:
+        raise SystemExit(
+            "top-level library / networks imports in a relatively imported vendor "
+            "tree (make them relative or vendor the module flat): " + ", ".join(bad)
+        )
+
+
 def build_spectrum_vendor() -> None:
     if not SPECTRUM_NODE_REPO.is_dir():
         print(
@@ -256,6 +278,7 @@ def build_spectrum_vendor() -> None:
     )
     _write_pkg_markers(SPECTRUM_VENDOR, SPECTRUM_PACKAGE_DIRS)
     _copy_verbatim(SPECTRUM_VENDOR, SPECTRUM_VERBATIM)
+    _refuse_top_level_imports(SPECTRUM_VENDOR, SPECTRUM_VERBATIM)
 
 
 def build_pixel_vendor() -> None:
