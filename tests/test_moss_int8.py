@@ -24,7 +24,6 @@ from library.int8.linear import (
     Int8TrainLinear,
     close_stream,
     convert_,
-    dy_fast_available,
     int8_mm,
     kernel_divides_fp32,
     quantize,
@@ -82,6 +81,26 @@ def test_forward_gives_the_fp32_input(mode):
     assert y.dtype == torch.bfloat16
     assert torch.equal(y, int8_mm(x.float(), lin.wq, lin.s))
     assert torch.equal(y, int8_mm(x, lin.wq, lin.s)) == kernel_divides_fp32()
+
+
+@needs_cuda
+@pytest.mark.parametrize("wide", [2048, 3072, 8192])
+def test_wide_bf16_rows_divide_in_fp32_on_the_fixed_kernel(wide):
+    """The fixed build quantizes bf16 rows of 2048 and of 3072 to 16384 columns with a
+    faster kernel that packs from fp32 (comfy-kitchen 0.2.43+anima.3): the forward and the
+    backward's ``dY`` at those widths give the output of the same rows cast to fp32."""
+    if not kernel_divides_fp32():
+        pytest.skip("a stock kernel rounds a bf16 row around its division")
+    torch.manual_seed(0)
+    lin = nn.Linear(wide, wide, bias=False, device=DEV, dtype=torch.bfloat16)
+    lin.requires_grad_(False)
+    convert_(lin, "full")
+    x = torch.randn(M, wide, device=DEV, dtype=torch.bfloat16)
+    dy = torch.randn(M, wide, device=DEV, dtype=torch.bfloat16) * 1e-3
+    assert torch.equal(int8_mm(x, lin.wq, lin.s), int8_mm(x.float(), lin.wq, lin.s))
+    assert torch.equal(
+        int8_mm(dy, lin.wq_t, lin.s_t), int8_mm(dy.float(), lin.wq_t, lin.s_t)
+    )
 
 
 @pytest.mark.core
@@ -293,47 +312,6 @@ def test_swapped_dx_is_resident_dx(mode, h2d_only):
     if stream is not None:
         stream.close()
     attached.detach()
-
-
-needs_dy_fast = pytest.mark.skipif(
-    not (torch.cuda.is_available() and dy_fast_available()),
-    reason="comfy_kitchen's standalone quantizer has no fast bf16 path",
-)
-
-
-@pytest.mark.core
-@needs_dy_fast
-@pytest.mark.parametrize("mode", ["full", "stream"])
-def test_dx_from_the_fast_dy_quantizer_stays_by_int8_mm(mode, monkeypatch):
-    """The backward's ``dY`` through the standalone quantizer (``mm_dy``) against
-    ``int8_mm``: the forward does not move, ``dx`` by the fast kernel's bf16 rounding.
-    The fast kernel takes rows of 3072 columns and up, so ``dY`` is that wide."""
-    import library.int8.linear as int8_linear
-
-    wide = 3072
-    torch.manual_seed(0)
-    lin = nn.Linear(K, wide, bias=False, device=DEV, dtype=torch.bfloat16)
-    lin.requires_grad_(False)
-    convert_(lin, "full")
-    if mode == "stream":
-        stream_wqt_([[lin]])
-    torch.manual_seed(1)
-    x0 = torch.randn(2, M, K, device=DEV, dtype=torch.bfloat16)
-    g = torch.randn(2, M, wide, device=DEV, dtype=torch.bfloat16)
-
-    def run(fast):
-        monkeypatch.setattr(int8_linear, "_dy_fast", fast)
-        x = x0.clone().requires_grad_()
-        y = lin(x)
-        y.backward(g)
-        return y, x.grad
-
-    try:
-        (y_fast, dx_fast), (y, dx) = run(True), run(False)
-    finally:
-        close_stream()
-    assert torch.equal(y_fast, y)
-    assert 0 < rel(dx_fast, dx) < 2e-2, rel(dx_fast, dx)
 
 
 # the fused read needs the wheel's kernel; the tests that compare it set _proj_ok themselves

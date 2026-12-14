@@ -192,7 +192,7 @@ i2i was not scored. Measured in our private experiments.
 reports this upstream. [`sorryhyun/comfy-kitchen`](https://github.com/sorryhyun/comfy-kitchen/tree/anima)
 divides in fp32, so a bf16 input gives the fp32 input's output. A Linux x86_64 build of v0.2.43
 with it is on the fork's
-[`v0.2.43-anima.2`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.2)
+[`v0.2.43-anima.3`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.3)
 release, installed by the `fa2-sm120-fp32div` stack ([installation guide](../../installation/README.md#5-rtx-50-series-patched-flashattention-optional)).
 `library.int8.linear.kernel_divides_fp32()` probes the kernel once on the card. On a fixed one
 `Int8TrainLinear.forward` passes its input through (an fp32 input stays fp32, so the forward
@@ -203,20 +203,36 @@ peak 12.96 GB on both.
 
 On stock `comfy_kitchen`, ComfyUI, the MOSS Toolkit and the int8 TE feed the kernel bf16.
 
-**Fast quantizer on `dY`.** comfy-kitchen's newer ConvRot quantizer
-([#333](https://github.com/Comfy-Org/comfy-kitchen/pull/333)) is 1.7–2.6x faster on bf16 rows of
-3072 to 16384 columns. It rounds the rotated row, the scale and the quotient in bf16 again:
+**Fast quantizer.** comfy-kitchen's newer ConvRot quantizer
+([#333](https://github.com/Comfy-Org/comfy-kitchen/pull/333)) is 1.6–2.7x faster on bf16 rows of
+3072 to 16384 columns. As upstream ships it, it rounds the rotated row, the scale and the
+quotient in bf16 again:
 
 | | forward on it | backward's `dY` on it |
 |---|---|---|
 | prediction error, σ 0.1 / 0.5 / 0.9 | +6.0 / +5.7 / +13.1% | unchanged |
 | LoRA gradient's distance from fp32 | not ranked by the probe | 1.008 / 0.996 / 1.001x |
 
-So the fork's build keeps fp32 division in `int8_linear` and runs the fast kernel in the
-standalone quantizer, and `library.int8.linear.mm_dy` sends the backward's `dY` through that
-quantizer when `dy_fast_available()` reads the build (`ANIMA_INT8_DY_FAST=0` turns it off). A
-MOSS step's backward is 15.5 ms shorter (940 → 926 ms a step, `ama_mitsuki_layout`, budget 0.4,
-200 steps alternating in one process), at the same peak. On an RTX 50 the upstream kernel's
+On an RTX 50 the fork's kernel holds the rotated row in fp32 and converts fp32 pairs straight
+to int8 bytes, in the same number of registers. `int8_linear` then gives the output of fp32
+division on bf16 and fp16 rows of 2048 to 16384 columns (activation-like and gradient-like
+rows, and rows with a NaN or an infinity), so the forward and the backward's `dY` both run it.
+Rows of 2048 columns, Anima's width, run a one-warp variant. Quantizer time for 4105 bf16 rows,
+µs a call:
+
+| columns | fp32 division, old kernel | fast kernel, fp32 pack |
+|---|---|---|
+| 2048 | 30 – 35 | 11 – 22 |
+| 3072 | 58 – 61 | 34 – 36 |
+| 6144 | 121 | 77 |
+| 8192 | 172 | 102 |
+| 9216 | 303 | 114 |
+| 16384 | 398 | 215 |
+
+A MOSS step's backward is 15.5 ms shorter with `dY` on the fast kernel (940 → 926 ms a step,
+`ama_mitsuki_layout`, budget 0.4, 200 steps alternating in one process, measured on the build
+before the fp32 pack). In an Anima step the 112 `dY` quantizer calls at 2048 columns take
+1.8 ms against 7.9 ms on that build. On an RTX 50 the upstream kernel's
 bulk copy compiles to a device syscall and its first launch takes 1.39 GB for thread stacks;
 the fork's sm_120 image loads rows with `cp.async.cg` at the same speed and output. Measured in
 our private experiments.

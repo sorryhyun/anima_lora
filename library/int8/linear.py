@@ -52,29 +52,35 @@ def kernel_divides_fp32() -> bool:
     """Whether ``comfy_kitchen.int8_linear`` divides a bf16 activation in fp32, so that a
     bf16 input gives the bits of the same input cast to fp32 (comfy-kitchen#289: stock
     0.2.41 rounds the value, scale and quotient to bf16; the ``fa2-sm120-fp32div`` stack's
-    wheel does not). Probed once on the card; False without one."""
+    wheel does not). Probed once on the card, at a width for each quantizer kernel a bf16
+    row can take (1024 columns the old one, 2048 and 3072 the fast ones, which round to
+    bf16 in upstream's build and pack from fp32 in the stack's); False without a card."""
     global _fp32_division
     if _fp32_division is None:
         _fp32_division = False
         if torch.cuda.is_available():
             g = torch.Generator(device="cuda").manual_seed(0)
-            x = torch.randn(64, 1024, device="cuda", generator=g).bfloat16()
-            wq = torch.randint(
-                -127, 128, (256, 1024), device="cuda", generator=g, dtype=torch.int8
-            )
-            s = torch.ones(256, 1, device="cuda")
 
-            def run(a):
-                return comfy_kitchen.int8_linear(
-                    a,
-                    wq,
-                    s,
-                    out_dtype=torch.bfloat16,
-                    convrot=True,
-                    convrot_groupsize=GROUP,
+            def same(k):
+                x = torch.randn(64, k, device="cuda", generator=g).bfloat16()
+                wq = torch.randint(
+                    -127, 128, (256, k), device="cuda", generator=g, dtype=torch.int8
                 )
+                s = torch.ones(256, 1, device="cuda")
 
-            _fp32_division = torch.equal(run(x), run(x.float()))
+                def run(a):
+                    return comfy_kitchen.int8_linear(
+                        a,
+                        wq,
+                        s,
+                        out_dtype=torch.bfloat16,
+                        convrot=True,
+                        convrot_groupsize=GROUP,
+                    )
+
+                return torch.equal(run(x), run(x.float()))
+
+            _fp32_division = all(same(k) for k in (1024, 2048, 3072))
     return _fp32_division
 
 
@@ -105,54 +111,6 @@ def _(x, wq, s):
     return x.new_empty((*x.shape[:-1], wq.shape[0]), dtype=torch.bfloat16)
 
 
-_dy_fast: bool | None = None
-
-
-def dy_fast_available() -> bool:
-    """Whether ``comfy_kitchen``'s standalone ConvRot quantizer takes the fast bf16 path
-    (comfy-kitchen #333, which the fork's build turns on for that quantizer alone), on a
-    card. The backward's ``dY`` then goes through it (:func:`mm_dy`) and the forward keeps
-    ``int8_linear``'s fp32 division: the fast path costs the forward 5% of prediction
-    error and leaves the LoRA gradient level on ``dY``. Probed once: on that path a bf16
-    row and the same row cast to fp32 quantize differently. ``ANIMA_INT8_DY_FAST=0`` turns
-    it off."""
-    global _dy_fast
-    if _dy_fast is None:
-        _dy_fast = False
-        if (
-            torch.cuda.is_available()
-            and hasattr(comfy_kitchen, "int8_mm_quantized")
-            and os.environ.get("ANIMA_INT8_DY_FAST", "1") != "0"
-        ):
-            from comfy_kitchen.backends import cuda as ckc
-
-            g = torch.Generator(device="cuda").manual_seed(0)
-            x = torch.randn(64, 3072, device="cuda", generator=g).bfloat16()
-            q16, _ = ckc.quantize_int8_rowwise_convrot(x, GROUP)
-            q32, _ = ckc.quantize_int8_rowwise_convrot(x.float(), GROUP)
-            _dy_fast = not torch.equal(q16, q32)
-    return _dy_fast
-
-
-@torch.library.custom_op("int8_train::mm_dy", mutates_args=())
-def mm_dy(dy: torch.Tensor, wq_t: torch.Tensor, s_t: torch.Tensor) -> torch.Tensor:
-    """:func:`int8_mm` for the backward's ``dY``: with :func:`dy_fast_available` its rows
-    are quantized by the standalone quantizer ahead of the GEMM."""
-    if not dy_fast_available():
-        return int8_mm(dy, wq_t, s_t)
-    from comfy_kitchen.backends import cuda as ckc
-
-    rows = dy.reshape(-1, dy.shape[-1]).contiguous()
-    q, xs = ckc.quantize_int8_rowwise_convrot(rows, GROUP)
-    y = comfy_kitchen.int8_mm_quantized(q, xs, wq_t, s_t, out_dtype=torch.bfloat16)
-    return y.reshape(*dy.shape[:-1], wq_t.shape[0])
-
-
-@mm_dy.register_fake
-def _(dy, wq_t, s_t):
-    return dy.new_empty((*dy.shape[:-1], wq_t.shape[0]), dtype=torch.bfloat16)
-
-
 @torch.library.custom_op("int8_train::linear_full", mutates_args=())
 def linear_full(
     x: torch.Tensor,
@@ -179,7 +137,7 @@ def _full_backward(ctx, dy):
     wq_t, s_t = ctx.saved_tensors
     dx = None
     if ctx.needs_input_grad[0]:
-        dx = mm_dy(dy, wq_t, s_t).to(ctx.x_dtype)
+        dx = int8_mm(dy, wq_t, s_t).to(ctx.x_dtype)
     return dx, None, None, None, None
 
 
@@ -255,7 +213,7 @@ def close_stream() -> None:
 
 @torch.library.custom_op("int8_train::dx_stream", mutates_args=())
 def dx_stream(dy: torch.Tensor, s_t: torch.Tensor, sid: torch.Tensor) -> torch.Tensor:
-    return mm_dy(dy, _stream.get(int(sid)), s_t)
+    return int8_mm(dy, _stream.get(int(sid)), s_t)
 
 
 @dx_stream.register_fake
@@ -368,7 +326,7 @@ def _proj_backward(ctx, dy, dh):
     dx = dp = None
     if ctx.needs_input_grad[0]:
         if ctx.mode == 1:
-            dx = mm_dy(dy, bwd, bwd_s)
+            dx = int8_mm(dy, bwd, bwd_s)
         elif ctx.mode == 2:
             dx = dx_stream(dy, bwd_s, sid)
         elif ctx.mode == 3:
@@ -398,7 +356,6 @@ def _proj_flops(x_shape, wq_shape, s_shape, p_shape, *args, **kwargs) -> int:
 @register_flop_formula(
     [torch.ops.int8_train.linear_full, torch.ops.int8_train.linear_stream]
     + [torch.ops.int8_train.linear_fwd, torch.ops.int8_train.mm]
-    + [torch.ops.int8_train.mm_dy]
 )
 def _int8_flops(x_shape, wq_shape, *args, **kwargs) -> int:
     return int(0.5 * math.prod(x_shape[:-1]) * wq_shape[0] * wq_shape[1])
