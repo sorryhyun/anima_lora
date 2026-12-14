@@ -21,11 +21,14 @@ def make_ema(model):
 
 @torch.no_grad()
 def ema_update(ema, model, decay):
-    """One EMA step: params lerp toward ``model`` at rate ``1 - decay``, buffers copy."""
-    for pe, pm in zip(ema.parameters(), model.parameters()):
-        pe.lerp_(pm.detach(), 1 - decay)
-    for be, bm in zip(ema.buffers(), model.buffers()):
-        be.copy_(bm)
+    """One EMA step: params lerp toward ``model`` at rate ``1 - decay``, buffers copy
+    (one foreach launch per dtype group, not one per tensor)."""
+    torch._foreach_lerp_(
+        list(ema.parameters()), [p.detach() for p in model.parameters()], 1 - decay
+    )
+    be, bm = list(ema.buffers()), list(model.buffers())
+    if be:
+        torch._foreach_copy_(be, bm)
 
 
 def ema_decay(span: float, updates: int) -> float:
