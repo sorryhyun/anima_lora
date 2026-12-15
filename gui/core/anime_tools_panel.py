@@ -12,6 +12,7 @@ Qt-free; ``anime_tools`` imports are lazy to keep them off the launch path.
 from __future__ import annotations
 
 import json
+import os
 import re
 import urllib.error
 import urllib.request
@@ -36,6 +37,11 @@ _IMAGE_SHAPING = ("resize_cap", "webp")
 PANEL_PORT = 8790
 _PORT_TRIES = 50  # the panel's own ``pick_port`` range
 LOG_NAME = "anime_tools_gui.log"
+# ``anime_tools.update.BUNDLED_ENV``: the panel runs the release this checkout pins,
+# so its Update pane points at this app's update instead of offering a newer tag
+# that ``make sync`` would not install.
+BUNDLED_ENV = "ANIME_TOOLS_BUNDLED"
+BUNDLED_BY = "anima LoRA"
 # The launcher's start line: ``anime_tools GUI → http://127.0.0.1:8790   (home: …)``.
 # The arrow is not matched: a detached child writes it in the console code page.
 _URL_LINE = re.compile(r"anime_tools GUI \S* *(http://\S+)")
@@ -240,7 +246,8 @@ def launch(home: Path | None = None) -> Path:
 
     home = (home or anima_home()).resolve()
     log = log_path(home)
-    spawn_detached(launch_argv(home), cwd=home, stdout_path=log)
+    env = {**os.environ, BUNDLED_ENV: BUNDLED_BY}
+    spawn_detached(launch_argv(home), cwd=home, stdout_path=log, env=env)
     return log
 
 
