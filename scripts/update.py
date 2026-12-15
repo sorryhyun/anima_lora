@@ -127,13 +127,16 @@ def _selected_windows_backend() -> str:
 
 
 # Opt-in CUDA torch stacks (pyproject `torch-213` / `torch-212` / `fa2-sm120` /
-# `fa2-sm120-fp32div` groups); the default 2.14 stack needs no flags.
+# `fa2-sm120-fp32div` groups, and their torch 2.15 `-215` twins, never detected);
+# the default 2.14 stack needs no flags.
 TORCH_STACKS = {
     "2.12": "torch-212",
     "2.13": "torch-213",
     "2.14": None,
     "2.14-sm120": "fa2-sm120",
     "2.14-sm120-fp32div": "fa2-sm120-fp32div",
+    "2.15-sm120": "fa2-sm120-215",
+    "2.15-sm120-fp32div": "fa2-sm120-fp32div-215",
 }
 
 
@@ -240,6 +243,12 @@ def _uv_sync_command(detect: bool = False) -> tuple[list[str], str | None]:
     )
     if sys.platform != "win32":
         return cuda_command, None
+    if torch_group and torch_group.endswith("-215"):
+        # The torch 2.15 stacks carry Linux wheels only (pyproject: anime_tools
+        # pins triton-windows <3.9).
+        print(f"  {torch_group} is Linux only; syncing the default stack")
+        torch_group = None
+        cuda_command = command
     backend = _selected_windows_backend()
     # cuda-windows is a DEFAULT dependency group (GH #92), so the CUDA stack
     # needs no flags; ROCm swaps the default group out explicitly.

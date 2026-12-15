@@ -10,7 +10,7 @@ dependencies = [
     # opt-in (`uv sync --no-default-groups --group torch-213`). Windows torch
     # lives only in the groups; keeping the backend groups mutually exclusive
     # prevents a uv resolution from crossing CUDA and ROCm package indexes.
-    "torch>=2.12.0,<2.15 ; sys_platform != 'win32'",
+    "torch>=2.12.0,<2.16 ; sys_platform != 'win32'",
     "torchvision>=0.27.0,<0.30 ; sys_platform != 'win32'",
     # Version comes from each torch's own pin; listed only so the PyPI source
     # in [tool.uv.sources] binds (sources apply to direct deps only).
@@ -153,6 +153,8 @@ conflicts = [
         { group = "torch-212" },
         { group = "fa2-sm120" },
         { group = "fa2-sm120-fp32div" },
+        { group = "fa2-sm120-215" },
+        { group = "fa2-sm120-fp32div-215" },
     ],
     [
         { group = "torch-214" },
@@ -160,6 +162,8 @@ conflicts = [
         { group = "torch-212" },
         { group = "fa2-sm120" },
         { group = "fa2-sm120-fp32div" },
+        { group = "fa2-sm120-215" },
+        { group = "fa2-sm120-fp32div-215" },
     ],
 ]
 prerelease = "allow"
@@ -200,7 +204,8 @@ provides-extras = ["device-gfx1200", "device-gfx1201"]
 # PYTHONPATH=../anime_tools instead.
 anime-tools = { git = "https://github.com/sorryhyun/anime_tools", tag = "v0.21.1" }
 torch = [
-    { index = "pytorch-cu132", marker = "sys_platform != 'darwin' and sys_platform != 'win32'" },
+    { index = "pytorch-cu134", group = "fa2-sm120-215" },
+    { index = "pytorch-cu134", group = "fa2-sm120-fp32div-215" },
     { index = "pytorch-cu132", group = "cuda-windows" },
     { index = "pytorch-cu132", group = "fa2-sm120" },
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
@@ -209,7 +214,8 @@ torch = [
     { index = "amd-rocm-101", group = "rocm-windows" },
 ]
 torchvision = [
-    { index = "pytorch-cu132", marker = "sys_platform != 'darwin' and sys_platform != 'win32'" },
+    { index = "pytorch-cu134", group = "fa2-sm120-215" },
+    { index = "pytorch-cu134", group = "fa2-sm120-fp32div-215" },
     { index = "pytorch-cu132", group = "cuda-windows" },
     { index = "pytorch-cu132", group = "fa2-sm120" },
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
@@ -230,6 +236,12 @@ explicit = true
 [[tool.uv.index]]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+# Only the opt-in torch 2.15 stacks (fa2-sm120-215, fa2-sm120-fp32div-215).
+[[tool.uv.index]]
+name = "pytorch-cu134"
+url = "https://download.pytorch.org/whl/cu134"
 explicit = true
 
 # This index also hosts the ROCm runtime/device packages pulled by the device
@@ -285,8 +297,13 @@ dev = []
 # Every flash-attn row is a cu132 mjun0812 prebuild matched to its torch minor,
 # except fa2-sm120's.
 torch-214 = [
-    "torch>=2.14.0,<2.15 ; sys_platform != 'win32'",
-    "torchvision>=0.29.0,<0.30 ; sys_platform != 'win32'",
+    # Linux torch as cu132 wheel URLs: torch-214 shares the default sync with
+    # rocm-windows, so it cannot take a group-bound index (uv binds a group's index
+    # on every platform); the opt-in stacks below take theirs.
+    "torch @ https://download-r2.pytorch.org/whl/cu132/torch-2.14.1%2Bcu132-cp313-cp313-manylinux_2_28_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torch @ https://download-r2.pytorch.org/whl/cu132/torch-2.14.1%2Bcu132-cp313-cp313-manylinux_2_28_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "torchvision @ https://download-r2.pytorch.org/whl/cu132/torchvision-0.29.1%2Bcu132-cp313-cp313-manylinux_2_28_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torchvision @ https://download-r2.pytorch.org/whl/cu132/torchvision-0.29.1%2Bcu132-cp313-cp313-manylinux_2_28_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.0/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.1/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
     # Qwen3.5 GDN short conv (MOSS TE, OvisOCR3); transformers falls back to
@@ -343,6 +360,21 @@ fa2-sm120-fp32div = [
     { include-group = "fa2-sm120" },
     "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-win_amd64.whl ; sys_platform == 'win32'",
+]
+# The same two stacks on torch 2.15 + CUDA 13.4 (driver 13.4+), from the cu134
+# index; opt-in only, the detected default stays 2.14. torchvision 0.29.2 is the
+# pair of torch 2.15. Our FA and comfy-kitchen wheels are built on torch's stable
+# ABI and carry over; causal-conv1d has no 2.15 build yet, so these stacks leave it
+# out (transformers falls back to F.conv1d). Linux only: anime_tools pins
+# triton-windows <3.9, and torch 2.15 needs triton 3.9.
+fa2-sm120-215 = [
+    "torch>=2.15.0,<2.16 ; sys_platform == 'linux'",
+    "torchvision>=0.29.2,<0.30 ; sys_platform == 'linux'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+fa2-sm120-fp32div-215 = [
+    { include-group = "fa2-sm120-215" },
+    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 # Windows accelerator backends. `cuda-windows` is in default-groups (see
 # [tool.uv]) so it composes into every plain `uv sync`; every dep is

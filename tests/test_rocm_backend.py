@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 import pytest
 
@@ -114,6 +115,27 @@ def test_update_torch_choice_ignored_on_rocm(monkeypatch, tmp_path):
     ]
 
 
+# The rows `uv export` writes for platforms outside required-environments
+# (macOS, Linux on other machines), which take PyPI's torch.
+_OFF_LOCK = ("== 'darwin'", "platform_machine != 'aarch64' and platform_machine != 'x86_64'")
+
+
+def _pins(lines, package):
+    """Versions of ``package`` on the locked platforms, from ``pkg==X`` rows and
+    ``pkg @ <wheel URL>`` rows alike."""
+    pins = []
+    for line in lines:
+        head, _, marker = line.partition(" ; ")
+        if any(m in marker for m in _OFF_LOCK):
+            continue
+        if head.startswith(f"{package}=="):
+            pins.append(head.split("==", 1)[1].strip())
+        elif head.startswith(f"{package} @ "):
+            wheel = unquote(head.rsplit("/", 1)[1])
+            pins.append(wheel.split("-", 2)[1])
+    return pins
+
+
 @pytest.mark.core
 def test_flagless_sync_resolves_cuda_torch_on_windows():
     """GH #92 lock-level guard: the default (no-flag) resolution must give every
@@ -126,23 +148,11 @@ def test_flagless_sync_resolves_cuda_torch_on_windows():
         capture_output=True,
         text=True,
     )
-    torch_lines = [
-        line for line in result.stdout.splitlines() if line.startswith("torch==")
-    ]
-    assert torch_lines, "no torch pin in the default export"
-    non_darwin = [line for line in torch_lines if "== 'darwin'" not in line]
-    assert non_darwin and all("torch==2.14.1+cu132" in line for line in non_darwin), (
-        torch_lines
-    )
-    torchvision_lines = [
-        line for line in result.stdout.splitlines() if line.startswith("torchvision==")
-    ]
-    non_darwin_vision = [
-        line for line in torchvision_lines if "== 'darwin'" not in line
-    ]
-    assert non_darwin_vision and all(
-        "torchvision==0.29.1+cu132" in line for line in non_darwin_vision
-    ), torchvision_lines
+    lines = result.stdout.splitlines()
+    torch_pins = _pins(lines, "torch")
+    assert torch_pins and set(torch_pins) == {"2.14.1+cu132"}, torch_pins
+    vision_pins = _pins(lines, "torchvision")
+    assert vision_pins and set(vision_pins) == {"0.29.1+cu132"}, vision_pins
     assert "+rocm" not in result.stdout
     assert "rocm-sdk" not in result.stdout
     flash_win = [
@@ -182,15 +192,16 @@ ALL_PLATFORMS = {"linux_x86_64", "linux_aarch64", "win_amd64"}
 
 
 @pytest.mark.parametrize(
-    "args, torch_pin, vision_pin, minor, triton",
+    "args, torch_pin, vision_pin, minor, triton, platforms",
     [
-        ((), "2.14.1+cu132", "0.29.1+cu132", "2.14", "3.8."),
+        ((), "2.14.1+cu132", "0.29.1+cu132", "2.14", "3.8.", ALL_PLATFORMS),
         (
             ("--no-default-groups", "--group", "torch-213"),
             "2.13.0+cu132",
             "0.28.0+cu132",
             "2.13",
             "3.7.",
+            ALL_PLATFORMS,
         ),
         (
             ("--no-default-groups", "--group", "torch-212"),
@@ -198,6 +209,7 @@ ALL_PLATFORMS = {"linux_x86_64", "linux_aarch64", "win_amd64"}
             "0.27.0+cu132",
             "2.12",
             "3.7.",
+            ALL_PLATFORMS,
         ),
         (
             ("--no-default-groups", "--group", "fa2-sm120"),
@@ -205,32 +217,34 @@ ALL_PLATFORMS = {"linux_x86_64", "linux_aarch64", "win_amd64"}
             "0.29.1+cu132",
             "2.14",
             "3.8.",
+            ALL_PLATFORMS,
+        ),
+        (
+            ("--no-default-groups", "--group", "fa2-sm120-215"),
+            "2.15.0+cu134",
+            "0.29.2+cu134",
+            "2.15",
+            "3.9.",
+            {"linux_x86_64"},
         ),
     ],
 )
 def test_torch_stacks_pair_flash_attn_and_triton(
-    args, torch_pin, vision_pin, minor, triton
+    args, torch_pin, vision_pin, minor, triton, platforms
 ):
     """Every selectable stack ships torch, flash-attn and triton of one minor on
     all three locked platforms; triton comes from PyPI (the AMD index carries
     local `+rocm` builds that also match torch's `triton==X` pin)."""
     lines = _export(*args)
-    torch_lines = [
-        line
-        for line in lines
-        if line.startswith("torch==") and "== 'darwin'" not in line
-    ]
-    assert torch_lines and all(f"torch=={torch_pin}" in line for line in torch_lines)
-    vision_lines = [
-        line
-        for line in lines
-        if line.startswith("torchvision==") and "== 'darwin'" not in line
-    ]
-    assert vision_lines and all(
-        f"torchvision=={vision_pin}" in line for line in vision_lines
-    )
+    if "win_amd64" not in platforms:
+        # A Linux-only stack (torch 2.15): update.py never syncs it on Windows.
+        lines = [line for line in lines if "== 'win32'" not in line]
+    torch_pins = _pins(lines, "torch")
+    assert torch_pins and set(torch_pins) == {torch_pin}, torch_pins
+    vision_pins = _pins(lines, "torchvision")
+    assert vision_pins and set(vision_pins) == {vision_pin}, vision_pins
     wheels = _flash_wheels(lines)
-    assert set(wheels) == ALL_PLATFORMS, wheels
+    assert set(wheels) == platforms, wheels
     # A stable-ABI wheel ("2.12plus") loads on every torch from that minor up.
     assert all(
         v == minor
@@ -245,7 +259,8 @@ def test_torch_stacks_pair_flash_attn_and_triton(
         line.startswith(f"triton=={triton}") and "+" not in line.split(" ; ")[0]
         for line in tritons
     ), tritons
-    assert any(line.startswith(f"triton-windows=={triton}") for line in lines)
+    if "win_amd64" in platforms:
+        assert any(line.startswith(f"triton-windows=={triton}") for line in lines)
 
 
 def test_fa2_sm120_group_installs_the_release_build():
