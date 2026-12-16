@@ -2,7 +2,8 @@
 
 The custom kernels are our FlashAttention build (``flash-attn`` with an ``sm120``
 local version) and our comfy-kitchen build (``+anima`` local version), installed
-by the ``fa2-sm120`` / ``fa2-sm120-fp32div`` torch stacks (``scripts/update.py``).
+by the ``fa2-sm120`` / ``fa2-sm120-fp32div`` torch stacks and their Linux-only
+torch 2.15 twins (``scripts/update.py``).
 The expected versions come from the wheel URLs in ``pyproject.toml``'s
 ``fa2-sm120-fp32div`` group for this platform.
 """
@@ -21,7 +22,6 @@ from gui.core.paths import ROOT
 
 STACK_GROUP = "fa2-sm120-fp32div"
 STOCK_STACK = "2.14"
-FA2_STACK = "2.14-sm120"
 FP32DIV_STACK = "2.14-sm120-fp32div"
 
 
@@ -99,14 +99,24 @@ def _saved_stack() -> str | None:
         return None
 
 
-def recommended_stack(tag: str | None) -> str | None:
+def has_kitchen(stack: str | None) -> bool:
+    """The stack installs our comfy-kitchen build."""
+    return bool(stack and stack.endswith("-fp32div"))
+
+
+def recommended_stack(tag: str | None, saved: str | None = None) -> str | None:
     if tag is None:
         return None
     if tag == "linux_x86_64":
         from scripts.update import _libstdcxx_has
 
+        # A box on an opt-in torch 2.15 stack keeps torch 2.15; both minors pin
+        # the same Linux FA and comfy-kitchen wheels.
+        torch = "2.15" if saved and saved.startswith("2.15") else "2.14"
         # The Linux comfy-kitchen wheel needs libstdc++ from GCC 13+.
-        return FP32DIV_STACK if _libstdcxx_has(b"GLIBCXX_3.4.31") else FA2_STACK
+        if _libstdcxx_has(b"GLIBCXX_3.4.31"):
+            return f"{torch}-sm120-fp32div"
+        return f"{torch}-sm120"
     return FP32DIV_STACK
 
 
@@ -115,14 +125,15 @@ def probe() -> KernelStatus:
     from scripts.update import _gpu_compute_major
 
     tag = platform_tag()
+    saved = _saved_stack()
     expected = expected_versions(tag)
     fa_v = _installed("flash-attn")
     ck_v = _installed("comfy-kitchen")
     return KernelStatus(
         platform_tag=tag,
         gpu_major=_gpu_compute_major(),
-        saved_stack=_saved_stack(),
-        recommended_stack=recommended_stack(tag),
+        saved_stack=saved,
+        recommended_stack=recommended_stack(tag, saved),
         fa2=Kernel(
             "flash-attn",
             fa_v,

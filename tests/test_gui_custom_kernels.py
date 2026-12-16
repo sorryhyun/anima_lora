@@ -16,3 +16,15 @@ def test_kernel_current_needs_the_pinned_build():
     assert CK.Kernel("comfy-kitchen", pinned, pinned, True).current
     assert not CK.Kernel("comfy-kitchen", "0.2.43+anima.2", pinned, True).current
     assert not CK.Kernel("comfy-kitchen", "0.2.40", pinned, False).current
+
+
+def test_recommended_stack_keeps_the_torch_minor(monkeypatch):
+    import scripts.update as U
+
+    monkeypatch.setattr(U, "_libstdcxx_has", lambda _: True)
+    assert CK.recommended_stack("linux_x86_64") == "2.14-sm120-fp32div"
+    assert CK.recommended_stack("linux_x86_64", "2.15-sm120") == "2.15-sm120-fp32div"
+    monkeypatch.setattr(U, "_libstdcxx_has", lambda _: False)
+    assert CK.recommended_stack("linux_x86_64", "2.15-sm120-fp32div") == "2.15-sm120"
+    assert CK.recommended_stack("win_amd64", "2.15-sm120") == "2.14-sm120-fp32div"
+    assert CK.has_kitchen("2.15-sm120-fp32div") and not CK.has_kitchen("2.14-sm120")

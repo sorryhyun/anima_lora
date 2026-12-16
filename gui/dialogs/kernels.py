@@ -90,7 +90,7 @@ class CustomKernelsDialog(_StreamingDialog):
 
     def _refresh(self) -> None:
         s = self._status = CK.probe()
-        kitchen_available = s.recommended_stack == CK.FP32DIV_STACK
+        kitchen_available = CK.has_kitchen(s.recommended_stack)
         for key, kernel, available in (
             ("fa2", s.fa2, s.recommended_stack is not None),
             ("kitchen", s.kitchen, kitchen_available),
@@ -113,7 +113,7 @@ class CustomKernelsDialog(_StreamingDialog):
             notes.append(t("kernels_note_platform"))
         elif not s.gpu_ok:
             notes.append(t("kernels_note_gpu"))
-        if s.recommended_stack == CK.FA2_STACK:
+        if s.recommended_stack and not kitchen_available:
             notes.append(t("kernels_note_glibcxx"))
         self.note_lbl.setText("\n".join(notes))
         self.note_lbl.setVisible(bool(notes))
@@ -125,7 +125,7 @@ class CustomKernelsDialog(_StreamingDialog):
         all_current = bool(
             s
             and s.fa2.current
-            and (s.kitchen.current or s.recommended_stack != CK.FP32DIV_STACK)
+            and (s.kitchen.current or not CK.has_kitchen(s.recommended_stack))
         )
         can_install = bool(s and s.recommended_stack and s.gpu_ok)
         self.install_btn.setEnabled(not busy and can_install and not all_current)
