@@ -190,8 +190,8 @@ i2i was not scored. Measured in our private experiments.
 
 **Fixed kernel.** [comfy-kitchen#289](https://github.com/Comfy-Org/comfy-kitchen/issues/289)
 reports this upstream. [`sorryhyun/comfy-kitchen`](https://github.com/sorryhyun/comfy-kitchen/tree/anima)
-divides in fp32, so a bf16 input gives the fp32 input's output. A Linux x86_64 build of v0.2.43
-with it is on the fork's
+divides in fp32, so a bf16 input gives the fp32 input's output. Linux x86_64 and Windows builds of
+v0.2.43 with it are on the fork's
 [`v0.2.43-anima.3`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.3)
 release, installed by the `fa2-sm120-fp32div` stack ([installation guide](../../installation/README.md#5-rtx-50-series-patched-flashattention-optional)).
 `library.int8.linear.kernel_divides_fp32()` probes the kernel once on the card. On a fixed one

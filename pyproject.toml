@@ -142,7 +142,7 @@ index-strategy = "unsafe-best-match"
 # The opt-in stacks carry every platform: `uv sync --no-default-groups --group
 # torch-213` (or torch-212). `fa2-sm120` is the 2.14 stack with the sm_120
 # FlashAttention wheel in the venv: `uv sync --no-default-groups --group fa2-sm120`;
-# `fa2-sm120-fp32div` adds the comfy-kitchen fp32-division wheel on Linux x86_64.
+# `fa2-sm120-fp32div` adds the comfy-kitchen fp32-division wheel (Linux x86_64, Windows).
 # `make sync` picks the stack from the hardware (scripts/update.py).
 default-groups = ["dev", "torch-214", "cuda-windows"]
 conflicts = [
@@ -335,12 +335,14 @@ fa2-sm120 = [
 # fa2-sm120 plus our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima):
 # the int8 activation division in fp32 (comfy-kitchen#289), with the fast ConvRot
 # quantizer giving the same codes on sm_120 (library/int8/linear.py probes the
-# division). The wheel needs libstdc++ from GCC 13+ (GLIBCXX_3.4.31, Ubuntu
-# 24.04+), which the FA wheel does not, hence a stack of its own. A URL row has to
+# division). Wheels for Linux x86_64 and Windows; the Linux one needs libstdc++
+# from GCC 13+ (GLIBCXX_3.4.31, Ubuntu 24.04+), which the FA wheel does not,
+# hence a stack of its own. A URL row has to
 # sit in a conflicting group, or the default resolution takes it too.
 fa2-sm120-fp32div = [
     { include-group = "fa2-sm120" },
     "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-win_amd64.whl ; sys_platform == 'win32'",
 ]
 # Windows accelerator backends. `cuda-windows` is in default-groups (see
 # [tool.uv]) so it composes into every plain `uv sync`; every dep is
