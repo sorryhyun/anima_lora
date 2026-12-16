@@ -32,6 +32,7 @@ from networks.spectrum_sea import (
 # The Chebyshev forecasters live in the pure-compute core shared with the
 # ComfyUI node.
 from networks.spectrum_forecast import SpectrumPredictor
+from networks.spd_core import replace_low_band
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,7 @@ def spectrum_denoise(
     lam: float = 0.1,
     stop_caching_step: int = -1,
     calibration_strength: float = 0.0,
+    low_hold: float = 0.5,
     schedule: str = "window",
     delta: Optional[float] = None,
     refresh_ratio: float = -1.0,
@@ -170,6 +172,10 @@ def spectrum_denoise(
         calibration_strength: residual calibration (0 = disabled) — on actual
             forwards computes residual = actual - predicted; cached steps add
             residual * strength.
+        low_hold: on a cached step the low DCT block of the guided x0 (this
+            fraction of the coefficients along each side) is taken from the last
+            actual forward's guided x0; the forecast supplies the rest. 0 = the
+            forecast supplies all of it.
         schedule: "window" (default, content-blind growing window) or "sea"
             (refresh when the accumulated SEA-filtered relative-L1 distance of
             the input latent crosses delta; window_size/flex_window unused).
@@ -291,6 +297,9 @@ def spectrum_denoise(
 
     cond_residual: Optional[torch.Tensor] = None
     uncond_residual: Optional[torch.Tensor] = None
+
+    # Guided x0 of the last actual forward, fp32 (low_hold).
+    held_x0: Optional[torch.Tensor] = None
 
     # Register hook on final_layer to capture block output (its input)
     captured = {}
@@ -432,6 +441,8 @@ def spectrum_denoise(
                     # Only post-warmup, window-driven refreshes grow the window.
                     if i >= warmup_steps and not (fsg_forced or fov_forced):
                         curr_ws = round(curr_ws + flex_window, 3)
+                    if low_hold > 0:
+                        held_x0 = latents.float() - sigmas[i] * noise_pred.float()
                     consec_cached = 0
                     sea_accum = 0.0  # refresh resets the SEA accumulator (Eq. 8)
                     fwd_count += 1
@@ -455,6 +466,13 @@ def spectrum_denoise(
                                 anima, t_exp, upred_feat
                             )
                             noise_pred = _combine_cfg(noise_pred, uncond_noise_pred, i)
+
+                        if held_x0 is not None:
+                            z = latents.float()
+                            x0 = replace_low_band(
+                                z - sigmas[i] * noise_pred.float(), held_x0, low_hold
+                            )
+                            noise_pred = ((z - x0) / sigmas[i]).to(noise_pred.dtype)
 
                     consec_cached += 1
                     pbar.set_postfix(mode="cached", n=fwd_count)

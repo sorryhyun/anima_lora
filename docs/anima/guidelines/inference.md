@@ -193,6 +193,7 @@ Or by σ, so both ends can be cut (implies `--pgraft`; standard loop, not int8):
 | `--spectrum_w` / `--spectrum_m` / `--spectrum_lam` | Forecasting hyperparameters |
 | `--spectrum_stop_caching_step` | Last cached step |
 | `--spectrum_calibration` | Bias adjustment |
+| `--spectrum_low_hold` | Share of the low band a cached step holds from the last actual forward (0 = off) |
 
 ### SMC-CFG / CNS
 | Flag | Description |

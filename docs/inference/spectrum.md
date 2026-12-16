@@ -96,6 +96,7 @@ All 28 transformer blocks (self-attn, cross-attn, MLP × 28) are skipped.
 | `--spectrum_lam` | 0.1 | Ridge regression regularization λ |
 | `--spectrum_stop_caching_step` | -1 | Force actual forwards from this step onward (-1 = auto: total_steps - 3) |
 | `--spectrum_calibration` | 0.0 | Residual calibration strength (0.0 = disabled) |
+| `--spectrum_low_hold` | 0.5 | On a cached step, the low band of the guided x̂0 comes from the last actual forward (0 = forecast only) |
 | `--spectrum_schedule` | window | When-to-skip rule: `window` (growing window) or `sea` (SEA-filtered input-distance trigger) |
 | `--spectrum_delta` | auto | SEA threshold for `--spectrum_schedule sea`. `auto` self-calibrates to the refresh ratio; a float pins it |
 | `--spectrum_refresh_ratio` | -1.0 | Target post-warmup refresh fraction for SEA auto-δ (≤0 = match the window's own fraction) |
@@ -105,6 +106,18 @@ All 28 transformer blocks (self-attn, cross-attn, MLP × 28) are skipped.
 On each actual forward, the forecaster's prediction error is measured: `residual = actual_output - predicted_output`. On subsequent cached steps, this residual is added back as a bias correction: `prediction + residual * calibration_strength`.
 
 This captures systematic prediction error that the polynomial fit misses. Inspired by ComfyUI-Spectrum-sdxl's calibrated node. Try `--spectrum_calibration 0.5` as a starting point.
+
+### Low-band hold
+
+A cached step hands the sampler the guided `x̂0 = z − σ·v̂` of the forecast. With `--spectrum_low_hold f` (default 0.5) the low DCT block of that x̂0, the first `f` of the coefficients along each side, is replaced by the same block of the last actual forward's guided x̂0; the forecast supplies the rest. `--spectrum_low_hold 0` gives the forecast alone.
+
+Between two neighbouring steps the low band of x̂0 moves by less than the forecast's error in it. RMS error of a cached step's low band (5 prompts, 28 steps, CFG 4), forecast / held: 0.113 / 0.082 on Euler at σ 0.75, 0.193 / 0.081 on ER-SDE + CNS at σ 0.75, 0.096 / 0.050 at σ 0.33.
+
+The user's read (2026-12-16; 8 captions on Euler, ER-SDE and ER-SDE + CNS, one seed): nearest to the forecast-only render, with body structure kept best (finger counts, a chessboard). Image detail (Laplacian RMS) with the hold is 0.98 / 0.96 / 0.95 of the forecast-only render's (Euler / ER-SDE / ER-SDE + CNS).
+
+On one seed the hold moves the render by image RMS 0.084 to 0.092 (mean over the 8 captions), and a rounding-size change of the latent moves it by 0.072 to 0.081: one pair of renders does not show what the hold did.
+
+The ComfyUI node does the same on each conditioning branch's x̂0, always on (`KSampler (Spectrum)`, `DiT Spectrum Patch`, SPEED).
 
 ### Tuning for more aggressive speedup
 

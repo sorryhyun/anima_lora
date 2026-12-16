@@ -56,6 +56,22 @@ def idct2(x: torch.Tensor) -> torch.Tensor:
     return y.reshape(B, C, H, W)
 
 
+def replace_low_band(x: torch.Tensor, low: torch.Tensor, frac: float) -> torch.Tensor:
+    """``x`` with its low DCT block taken from ``low`` (same shape, last two dims H, W).
+
+    The block is the first ``frac`` of the coefficients along each side; the other
+    coefficients of ``x`` are kept. Spectrum's cached step uses it to hold the low band
+    of the last actual x0 under the forecast's high band.
+    """
+    H, W = x.shape[-2:]
+    h = min(H, max(1, round(H * frac)))
+    w = min(W, max(1, round(W * frac)))
+    Dh = _dct_matrix(H, x.device, x.dtype)[:h]
+    Dw = _dct_matrix(W, x.device, x.dtype)[:w]
+    d = low.to(x.dtype) - x
+    return x + Dh.T @ (Dh @ d @ Dw.T) @ Dw
+
+
 def _snap(v: float, mult: int) -> int:
     """Round to nearest positive multiple of ``mult`` (DiT patch_spatial)."""
     return max(mult, int(round(v / mult)) * mult)

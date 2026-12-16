@@ -116,6 +116,10 @@ Because Spectrum sits after the CFG batching decision, both passes cache togethe
 
 The polynomial fit minimizes error on past observations, but each fresh actual forward typically reveals a small systematic residual $r_i = h_i^\text{actual} - h_i^\text{predicted}$ (e.g. a consistently under-predicted DC component). With `spectrum_calibration` $= c > 0$ (default 0 = off), that residual is cached and re-added to subsequent cached predictions as $h^\star + c\,r_i$. $c = 0.5$ is a reasonable start when prediction quality is borderline; $c = 1$ tends to overcorrect once the trajectory moves past the measurement point.
 
+### 6.1 Low-band hold
+
+The forecast lives in feature space; one more correction lives in x̂0. On a cached step the guided $\hat{x}_0 = z - \sigma\,\hat{v}$ keeps the forecast only outside its low DCT block: that block (the first `spectrum_low_hold` of the coefficients along each side, default 0.5) is copied from the last actual forward's guided $\hat{x}_0$. Numbers and the read behind the default: `docs/inference/spectrum.md` §"Low-band hold".
+
 ---
 
 ## 7. Composition with the rest of the stack

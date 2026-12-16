@@ -476,6 +476,14 @@ def build_parser() -> argparse.ArgumentParser:
         "Adds residual bias correction from last actual forward to cached predictions.",
     )
     parser.add_argument(
+        "--spectrum_low_hold",
+        type=float,
+        default=0.5,
+        help="On a cached step, the low DCT block of the guided x0 (this fraction of "
+        "the coefficients along each side) is held from the last actual forward and "
+        "the forecast supplies the rest (0 = forecast only, default 0.5).",
+    )
+    parser.add_argument(
         "--spectrum_schedule",
         choices=["window", "sea"],
         default="window",
