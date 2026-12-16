@@ -16,7 +16,7 @@ Edits TOML configs and submits jobs to the daemon; no training/torch logic. Layo
 |---|---|
 | `core/` | **Qt-free** (no PySide6 import, headless-unit-testable): `paths.py` (ROOT, `gui_settings.json`), `config_io.py`, `variant_form.py` (ConfigTab's field grouping + Save writeback), `submit.py`, `validation.py`, `discovery.py`, `anime_tools_panel.py`, `debug_report.py` |
 | `jobs/` | `daemon.py` (client), `mixin.py` (`DaemonJobMixin`), `progress.py`, `process.py` (`StreamingProcess`, tree kill) |
-| `dialogs/` | `confirm.py` (pre-launch confirmations + cache/checkpoint probes), `guidebook.py`, `settings.py`, `system.py` (Models + Update) |
+| `dialogs/` | `confirm.py` (pre-launch confirmations + cache/checkpoint probes), `guidebook.py`, `settings.py`, `system.py` (Models + Update), `kernels.py` (Custom kernels: probe in `core/custom_kernels.py`, install / revert = `ANIMA_TORCH=<stack> tasks.py sync`) |
 | `tabs/` | one module per tab, the `preprocess/` package, `tensorboard.py` (overlay panel) |
 | `widgets/` | reusable widgets (incl. `gpu_status.py`) |
 
@@ -60,7 +60,7 @@ must not appear.
 ## Architecture
 
 - **`app.py::MainWindow`** — top bar (Guidebook / Models / Update / Queue + TensorBoard
-  overlay toggles / ⚙ Settings → `dialogs/settings.py::SettingsDialog`: language, theme,
+  overlay toggles / Custom kernels / ⚙ Settings → `dialogs/settings.py::SettingsDialog`: language, theme,
   MCP registration; a language change offers an in-place rebuild via `_reload_ui`) over
   one tab set in a `QStackedWidget` shared with the Queue and TensorBoard overlays.
   **Model mode**: the top bar's Model dropdown (Anima / MOSS-Image, `theme.MODES`,

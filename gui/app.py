@@ -145,6 +145,11 @@ class MainWindow(QMainWindow):
         self.tensorboard_btn.toggled.connect(self._toggle_tensorboard)
         lang_bar.addWidget(self.tensorboard_btn)
 
+        self.kernels_btn = QPushButton(t("kernels_btn"))
+        self.kernels_btn.setToolTip(t("kernels_btn_tooltip"))
+        self.kernels_btn.clicked.connect(self._open_kernels)
+        lang_bar.addWidget(self.kernels_btn)
+
         lang_bar.addStretch()
         self.settings_btn = QPushButton(t("settings_btn"))
         self.settings_btn.setToolTip(t("settings_btn_tooltip"))
@@ -154,6 +159,7 @@ class MainWindow(QMainWindow):
             self.models_btn,
             self.update_btn,
             self.issues_btn,
+            self.kernels_btn,
             self.settings_btn,
         ):
             btn.setProperty("barButton", True)
@@ -277,6 +283,11 @@ class MainWindow(QMainWindow):
             self._moss_panel.cleanup_subprocess()
         self._gpu_bar.cleanup()
         super().closeEvent(event)
+
+    def _open_kernels(self) -> None:
+        from gui.dialogs.kernels import open_kernels_dialog
+
+        open_kernels_dialog(self)
 
     def _show_update_available(self, latest_tag: str) -> None:
         self.update_btn.setText(t("update_btn_available"))

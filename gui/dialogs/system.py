@@ -147,13 +147,14 @@ class _StreamingDialog(QDialog):
     def _set_busy(self, busy: bool) -> None:  # override to disable subclass buttons
         self.stop_btn.setEnabled(busy)
 
-    def _run(self, args: list[str]) -> None:
+    def _run(self, args: list[str], env: dict[str, str] | None = None) -> None:
         if self._proc.is_running():
             return
         cmd = [sys.executable, "tasks.py", *args]
-        self._log(f"> {' '.join(cmd)}\n")
+        prefix = "".join(f"{k}={v} " for k, v in (env or {}).items())
+        self._log(f"> {prefix}{' '.join(cmd)}\n")
         self._set_busy(True)
-        self._proc.start(cmd[1:])
+        self._proc.start(cmd[1:], env=env)
 
     def _stop(self) -> None:
         self._proc.kill()
