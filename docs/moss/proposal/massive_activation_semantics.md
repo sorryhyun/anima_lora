@@ -156,8 +156,8 @@ smallest of all channels, median 2.28), against −0.17 … −0.30 at t 100–9
 - It is the place the adapters act, not always the same move. The copy block
   `c_fill_bw10_mod16_s800` takes the entry to −0.048, swap_text from C
   (`swap_dense2516_en400_c_e2`) to −0.026, the int8 uncensor rerun to −0.019,
-  `moss_i2i_character_ref_offkv_cinit` to +0.127 (the other sign); `1111_1546` and
-  `1112_0047` leave it at −0.014 and −0.006. Ch 42 is rank 1–3 of the `scale_a` delta in
+  `moss_i2i_character_ref_offkv_cinit` to +0.127 (the other sign); `copykv_1111_1546` and
+  `sanitizekv_1112_0047` leave it at −0.014 and −0.006. Ch 42 is rank 1–3 of the `scale_a` delta in
   all of them but the uncensor rerun (rank 7).
 - The adapter's large part is elsewhere: the FFN-shift delta (74–75 % of `‖Δmod‖²`,
   private experiment) has 1–3 % of its energy on the 18 channels, and changes the
