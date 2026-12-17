@@ -1,14 +1,13 @@
-# MOSS i2i cache for swap_text v6: the relaxed root's dense Korean pages (pairs_dense2516.jsonl,
-# 2,508 after the 2026-11-09 audit and restage, captions from the v5 reader with line breaks)
-# plus v3's en400 (the en half of pairs_en400_ko1709.jsonl, recaptioned from a v5 re-read,
-# swap_text_v3/recaption_en400.py). pairs_v6.jsonl lists both; the en rows point into
-# ../../swap_text_v3/staging/. A fresh folder: 1,140 of the dense pages pasted differently
-# after the restage, so every latent encodes again.
+# MOSS i2i cache for swap_text v7: the relax root restaged (i2i_tasks/swap_text/prep.py, every
+# stage, ko, --max_resid 12 --max_uncovered 0.05 --partial_ratio 0, reader 1.8-v1.1) into
+# swap_text_relax_v7; a page whose label crops match its new target is captioned from the
+# reviewed labels, any other from the new read (the pair builder is private). en400: 400 pairs
+# of a fresh English root (swap_text_en_v7), eval works out. pairs_v7.jsonl lists both.
 #
 #   make daemon-run ARGS="--queue --stall-timeout 1800 scripts/moss/cache.py --config configs/moss/i2i/swap_text/cache.toml"
 
-pairs = "post_image_dataset/i2i/swap_text_relax/staging/pairs_v6.jsonl"
-out = "post_image_dataset/moss/i2i_swap_text_v6"
+pairs = "post_image_dataset/i2i/swap_text_relax_v7/staging/pairs_v7.jsonl"
+out = "post_image_dataset/moss/i2i_swap_text_v7"
 resolution = 1024
 ref_scale = 1
 caption_format = "layout_json"
