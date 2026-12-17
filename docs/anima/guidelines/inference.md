@@ -194,6 +194,7 @@ Or by σ, so both ends can be cut (implies `--pgraft`; standard loop, not int8):
 | `--spectrum_stop_caching_step` | Last cached step |
 | `--spectrum_calibration` | Bias adjustment |
 | `--spectrum_low_hold` | Share of the low band a cached step holds from the last actual forward (0 = off) |
+| `--no-spectrum_remove_noise` | Leave ER-SDE's injected noise in a cached step's x̂0 (removed by default) |
 
 ### SMC-CFG / CNS
 | Flag | Description |

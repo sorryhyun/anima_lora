@@ -120,6 +120,10 @@ The polynomial fit minimizes error on past observations, but each fresh actual f
 
 The forecast lives in feature space; one more correction lives in x̂0. On a cached step the guided $\hat{x}_0 = z - \sigma\,\hat{v}$ keeps the forecast only outside its low DCT block: that block (the first `spectrum_low_hold` of the coefficients along each side, default 0.5) is copied from the last actual forward's guided $\hat{x}_0$. Numbers and the read behind the default: `docs/inference/spectrum.md` §"Low-band hold".
 
+### 6.2 Injected noise
+
+Under ER-SDE the latent holds noise the stored features never saw, or saw at another size. With $E$ the part of $z$ that came from injected noise, $E_j$ its value at stored forward $j$ and $c_j$ the forecast's weights normalised to sum to one, a cached step's $\hat{x}_0$ keeps $E - \sigma \sum_j c_j E_j / \sigma_j$ of it. `spectrum_remove_noise` (default on) subtracts that before the hold. Details: `docs/inference/spectrum.md` §"Injected noise under ER-SDE".
+
 ---
 
 ## 7. Composition with the rest of the stack

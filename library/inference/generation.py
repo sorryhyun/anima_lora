@@ -747,6 +747,7 @@ def generate_body(
             stop_caching_step=getattr(args, "spectrum_stop_caching_step", -1),
             calibration_strength=getattr(args, "spectrum_calibration", 0.0),
             low_hold=getattr(args, "spectrum_low_hold", 0.5),
+            remove_noise=getattr(args, "spectrum_remove_noise", True),
             schedule=getattr(args, "spectrum_schedule", "window"),
             delta=_parse_spectrum_delta(getattr(args, "spectrum_delta", "auto")),
             refresh_ratio=getattr(args, "spectrum_refresh_ratio", -1.0),

@@ -149,6 +149,7 @@ def spectrum_denoise(
     stop_caching_step: int = -1,
     calibration_strength: float = 0.0,
     low_hold: float = 0.5,
+    remove_noise: bool = True,
     schedule: str = "window",
     delta: Optional[float] = None,
     refresh_ratio: float = -1.0,
@@ -176,6 +177,9 @@ def spectrum_denoise(
             fraction of the coefficients along each side) is taken from the last
             actual forward's guided x0; the forecast supplies the rest. 0 = the
             forecast supplies all of it.
+        remove_noise: on a cached step take the sampler's injected noise out of the
+            forecast's x0 (``SpectrumPredictor.noise_error``). Acts with a sampler that
+            records ``injected_noise`` (ER-SDE), and not with residual calibration.
         schedule: "window" (default, content-blind growing window) or "sea"
             (refresh when the accumulated SEA-filtered relative-L1 distance of
             the input latent crosses delta; window_size/flex_window unused).
@@ -300,6 +304,7 @@ def spectrum_denoise(
 
     # Guided x0 of the last actual forward, fp32 (low_hold).
     held_x0: Optional[torch.Tensor] = None
+    remove_noise = remove_noise and calibration_strength <= 0
 
     # Register hook on final_layer to capture block output (its input)
     captured = {}
@@ -371,6 +376,9 @@ def spectrum_denoise(
 
                 t_exp = t.expand(latents.shape[0])
                 set_hydra_sigma(anima, t_exp)
+                injected = (
+                    getattr(sampler, "injected_noise", None) if remove_noise else None
+                )
 
                 if actual:
                     # Below σ_c the DiT sees the merged-token composite; the
@@ -409,7 +417,11 @@ def spectrum_denoise(
                     # Residual calibration: measure prediction error before updating
                     if calibration_strength > 0 and cond_fc.cheb.t_buf.numel() >= 2:
                         cond_residual = feat - cond_fc.predict(float(i))
-                    cond_fc.update(float(i), feat)
+                    cond_fc.update(
+                        float(i),
+                        feat,
+                        noise=None if injected is None else injected / sigmas[i],
+                    )
 
                     if do_cfg:
                         with torch.no_grad():
@@ -467,11 +479,15 @@ def spectrum_denoise(
                             )
                             noise_pred = _combine_cfg(noise_pred, uncond_noise_pred, i)
 
-                        if held_x0 is not None:
+                        if held_x0 is not None or injected is not None:
                             z = latents.float()
-                            x0 = replace_low_band(
-                                z - sigmas[i] * noise_pred.float(), held_x0, low_hold
-                            )
+                            x0 = z - sigmas[i] * noise_pred.float()
+                            if injected is not None:
+                                x0 = x0 - cond_fc.noise_error(
+                                    float(i), float(sigmas[i]), injected
+                                )
+                            if held_x0 is not None:
+                                x0 = replace_low_band(x0, held_x0, low_hold)
                             noise_pred = ((z - x0) / sigmas[i]).to(noise_pred.dtype)
 
                     consec_cached += 1

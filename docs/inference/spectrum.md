@@ -97,6 +97,7 @@ All 28 transformer blocks (self-attn, cross-attn, MLP × 28) are skipped.
 | `--spectrum_stop_caching_step` | -1 | Force actual forwards from this step onward (-1 = auto: total_steps - 3) |
 | `--spectrum_calibration` | 0.0 | Residual calibration strength (0.0 = disabled) |
 | `--spectrum_low_hold` | 0.5 | On a cached step, the low band of the guided x̂0 comes from the last actual forward (0 = forecast only) |
+| `--spectrum_remove_noise` / `--no-spectrum_remove_noise` | on | On a cached step, the noise ER-SDE injected is taken out of the forecast's x̂0 |
 | `--spectrum_schedule` | window | When-to-skip rule: `window` (growing window) or `sea` (SEA-filtered input-distance trigger) |
 | `--spectrum_delta` | auto | SEA threshold for `--spectrum_schedule sea`. `auto` self-calibrates to the refresh ratio; a float pins it |
 | `--spectrum_refresh_ratio` | -1.0 | Target post-warmup refresh fraction for SEA auto-δ (≤0 = match the window's own fraction) |
@@ -118,6 +119,16 @@ The user's read (2026-12-16; 8 captions on Euler, ER-SDE and ER-SDE + CNS, one s
 On one seed the hold moves the render by image RMS 0.084 to 0.092 (mean over the 8 captions), and a rounding-size change of the latent moves it by 0.072 to 0.081: one pair of renders does not show what the hold did.
 
 The ComfyUI node does the same on each conditioning branch's x̂0, always on (`KSampler (Spectrum)`, `DiT Spectrum Patch`, SPEED).
+
+### Injected noise under ER-SDE
+
+ER-SDE adds noise to the latent at every step. An actual forward sees that noise and its x̂0 leaves it out. A cached step's `x̂0 = z − σ·v̂` takes `v̂` from features stored before the noise was drawn, so the noise stays in x̂0; and because the stored features differ by the noise swapped in between their own forwards, the forecast extrapolates that too.
+
+Both parts are known. The sampler keeps `E`, the part of the latent that came from injected noise, carried through its own step; every actual forward j stores `E_j/σ_j`, its share of the velocity. With the forecast's weights `c_j` over the stored features, normalised to sum to one, a cached step subtracts `E − σ·Σ c_j·E_j/σ_j` from the forecast's x̂0 (`SpectrumPredictor.noise_error`), and the low-band hold is applied after it. No forward is added and nothing is fitted or calibrated per schedule.
+
+It acts under `--sampler er_sde`, with or without `--cns`, and is skipped with `--spectrum_calibration`. Euler renders are unchanged. Image detail is level with the removal off; the default rests on the user's read of paired renders (2026-12-17; 8 captions, 3 seeds, ER-SDE + CNS).
+
+The ComfyUI node does the same, always on, when the sampler is its own `er_sde_cns`. ComfyUI's stock `er_sde` does not report its noise, and is unchanged.
 
 ### Tuning for more aggressive speedup
 

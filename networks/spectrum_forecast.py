@@ -154,12 +154,18 @@ class SpectrumPredictor:
             M=m, K=K, lam=lam, device=device, total_steps=total_steps
         )
         self.w = w
+        # Per observation: the injected noise its latent held, over its sigma.
+        self._noise: list[Optional[torch.Tensor]] = []
 
-    def update(self, t: float, h: torch.Tensor):
+    def update(self, t: float, h: torch.Tensor, noise: Optional[torch.Tensor] = None):
+        """Append observation (t, h). ``noise``: the part of that forward's latent a
+        stochastic sampler injected, over sigma (its share of the velocity)."""
         self.cheb.update(t, h)
+        self._noise.append(noise)
+        del self._noise[: -len(self.cheb._t)]
 
-    @torch.no_grad()
-    def predict(self, t_star: float) -> torch.Tensor:
+    def weights(self, t_star: float) -> torch.Tensor:
+        """``c`` with blended prediction ``Σ c_k h_k`` at ``t_star``."""
         t = self.cheb._t
         c = self.cheb.weights(float(t_star))
         if self.w < 1.0 and len(t) >= 2:
@@ -168,4 +174,27 @@ class SpectrumPredictor:
             taylor = torch.zeros_like(c)
             taylor[-1], taylor[-2] = 1 + k, -k
             c = (1 - self.w) * taylor + self.w * c
-        return self.cheb.combine(c)
+        return c
+
+    @torch.no_grad()
+    def predict(self, t_star: float) -> torch.Tensor:
+        return self.cheb.combine(self.weights(t_star))
+
+    @torch.no_grad()
+    def noise_error(
+        self, t_star: float, sigma: float, injected: torch.Tensor
+    ) -> torch.Tensor:
+        """What the forecast's ``x0 = z − σ·v`` at ``t_star`` holds of the injected noise.
+
+        ``injected`` is the part of ``z`` that a stochastic sampler's injections left
+        there. An actual forward's velocity holds it over sigma, so its x0 holds none.
+        The forecast's velocity holds the blend of the stored forwards' shares, and
+        the rest stays in x0. The weights are normalised to sum to one, as the final
+        layer's LayerNorm does to the forecast feature.
+        """
+        c = self.weights(t_star)
+        out = injected.float().clone()
+        for ck, n in zip((c / c.sum()).tolist(), self._noise):
+            if n is not None:
+                out.sub_(n, alpha=float(sigma) * ck)
+        return out

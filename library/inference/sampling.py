@@ -95,6 +95,9 @@ class ERSDESampler:
 
         self.old_denoised = None
         self.old_denoised_d = None
+        # The part of the latent that came from injected noise (Spectrum's cached
+        # step takes it out of the forecast's x0). None until the first injection.
+        self.injected_noise: Optional[torch.Tensor] = None
 
     @staticmethod
     def _noise_scaler(x: torch.Tensor) -> torch.Tensor:
@@ -177,13 +180,16 @@ class ERSDESampler:
             noise_coeff = (
                 (er_lambda_t**2 - er_lambda_s**2 * r**2).sqrt().nan_to_num(nan=0.0)
             )
-            x = (
-                x
-                + alpha_t
+            noise = (
+                alpha_t
                 * self._sample_noise(x.shape, x.dtype, sigma_s=float(sigmas[step_i]))
                 * self.s_noise
                 * noise_coeff
             )
+            x = x + noise
+            if self.injected_noise is not None:
+                noise = noise + r_alpha * r * self.injected_noise
+            self.injected_noise = noise
 
         self.old_denoised = denoised
         return x

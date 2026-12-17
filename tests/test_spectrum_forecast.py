@@ -61,3 +61,45 @@ def test_history_is_bf16_and_windowed():
         half.update(float(step), torch.full((1, 2, 4), float(step)).half())
     assert all(h.dtype == torch.float16 for h in half.cheb._H)
     assert half.predict(3.0).dtype == torch.float16
+
+
+def test_noise_error_is_what_the_injected_noise_does_to_a_forecast():
+    """ER-SDE with and without its noise, on an x0 that never reads the latent: the two
+    runs' forecast x0 differ by ``noise_error`` once the weights sum to one."""
+    from library.inference.sampling import ERSDESampler
+
+    n, cached = 12, {6, 8, 9}
+    t = torch.linspace(1, 0, n + 1)
+    sigmas = 3 * t / (1 + 2 * t)
+    torch.manual_seed(0)
+    z0 = torch.randn(1, 4, 1, 8, 8)
+    x0 = [torch.randn_like(z0) * 0.1 + 1 for _ in range(n)]
+    noisy, clean = (
+        ERSDESampler(sigmas, seed=1, s_noise=1.0),
+        ERSDESampler(sigmas, seed=1, s_noise=0.0),
+    )
+    fc = SpectrumPredictor(3, 0.1, 0.3, torch.device("cpu"), z0.shape[1:], n)
+    vs, checked = [], 0
+    a = b = z0
+    for i in range(n - 1):
+        s = sigmas[i]
+        e = noisy.injected_noise
+        if i:
+            torch.testing.assert_close(a - b, e, rtol=0, atol=2e-5)
+        va, vb = (a - x0[i]) / s, (b - x0[i]) / s
+        if i in cached:
+            c = fc.weights(float(i))
+            c = (c / c.sum()).float()
+            fa, fb = (
+                z - s * sum(ck * v[j] for ck, v in zip(c, vs))
+                for j, z in enumerate((a, b))
+            )
+            torch.testing.assert_close(
+                fa - fb, fc.noise_error(float(i), float(s), e), rtol=0, atol=5e-5
+            )
+            checked += 1
+        else:
+            fc.update(float(i), va, noise=None if e is None else e / s)
+            vs.append((va, vb))
+        a, b = noisy.step(a, x0[i], i), clean.step(b, x0[i], i)
+    assert checked == 3 and clean.injected_noise is None

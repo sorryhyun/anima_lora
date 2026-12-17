@@ -484,6 +484,14 @@ def build_parser() -> argparse.ArgumentParser:
         "the forecast supplies the rest (0 = forecast only, default 0.5).",
     )
     parser.add_argument(
+        "--spectrum_remove_noise",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="On a cached step, take the noise ER-SDE injected out of the forecast's x0 "
+        "(default on; no effect on a sampler that injects none, or with "
+        "--spectrum_calibration).",
+    )
+    parser.add_argument(
         "--spectrum_schedule",
         choices=["window", "sea"],
         default="window",
