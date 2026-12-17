@@ -133,9 +133,11 @@ def denoise(
 
     ``cond`` / ``uncond`` are ``(B,S,4096)`` embeds with bool masks; ``uncond`` is
     unused when ``cfg == 1``. ``spectrum`` (optional) is called as ``begin(sigmas)``,
-    then per step ``is_full_step(i)`` → ``observe(i, features)`` after a real
-    forward or ``forecast(i)`` instead of one; ``features`` are the image tokens
-    after the last block, ``(R, H·W, D)``, cond rows then uncond rows.
+    then per step ``is_full_step(i)`` → ``observe(i, features, noise)`` and
+    ``keep_x0(x̂₀)`` on a real forward, or ``forecast(i)`` and ``correct(i, x̂₀, σ,
+    noise)`` instead of one; ``features`` are the image tokens after the last block,
+    ``(R, H·W, D)``, cond rows then uncond rows, ``x̂₀`` is the guided one, and
+    ``noise`` is ER-SDE's injected noise in the latent (over σ in ``observe``).
 
     ``sampler="er_sde"`` swaps the Euler update for Anima's ER-SDE-Solver-3
     (``library.inference.sampling.ERSDESampler``) on the same σ grid, fed
@@ -188,12 +190,15 @@ def denoise(
         for i, t in enumerate(timesteps):
             if dave is not None:
                 transformer.layer_hook = dave if dave.is_active(i) else None
-            if spectrum is None or spectrum.is_full_step(i):
+            full = spectrum is None or spectrum.is_full_step(i)
+            noise = None if er_sde is None else er_sde.injected_noise
+            if full:
                 branches = _features(
                     transformer, latents, t, embeds, masks, skips, batched, ref, cond_hw
                 )
                 if spectrum is not None:
-                    spectrum.observe(i, torch.cat(branches))
+                    share = None if noise is None else noise / sigma_t[i]
+                    spectrum.observe(i, torch.cat(branches), share)
             else:
                 branches = list(spectrum.forecast(i).chunk(len(embeds)))
             # The head per branch, as each reference forward applies it.
@@ -204,6 +209,13 @@ def denoise(
             prediction = velocity[0]
             if do_cfg:
                 prediction = velocity[1] + cfg * (velocity[0] - velocity[1])
+            if spectrum is not None:
+                x0 = latents - sigma_t[i] * prediction
+                if full:
+                    spectrum.keep_x0(x0)
+                else:
+                    x0 = spectrum.correct(i, x0, sigma_t[i], noise)
+                    prediction = (latents - x0) / sigma_t[i]
             if on_step is not None:
                 on_step(i, latents - sigma_t[i] * prediction)
             if er_sde is None:
@@ -245,6 +257,8 @@ def build_spectrum(req: GenerateRequest):
         w=req.spectrum_w,
         m=req.spectrum_m,
         lam=req.spectrum_lam,
+        low_hold=req.spectrum_low_hold,
+        remove_noise=req.spectrum_remove_noise,
     )
 
 

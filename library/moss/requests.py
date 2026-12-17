@@ -515,6 +515,18 @@ class GenerateRequest(Request):
     )
     spectrum_m: int = _f(3, "Chebyshev degree", advanced=True)
     spectrum_lam: float = _f(0.1, "ridge regularisation", advanced=True)
+    spectrum_low_hold: float = _f(
+        0.5,
+        "on a forecast step, the low band of the guided x0 (this share of the DCT "
+        "coefficients along each side of the /8 grid) comes from the last full step; "
+        "0 = forecast only",
+        advanced=True,
+    )
+    spectrum_remove_noise: bool = _f(
+        True,
+        "on a forecast step, take the noise er_sde injected out of the forecast's x0",
+        advanced=True,
+    )
     dave: str = _f(
         "",
         "DAVE same-prompt diversity: attenuate the image tokens' per-channel mean on "

@@ -118,7 +118,9 @@ The user's read (2026-12-16; 8 captions on Euler, ER-SDE and ER-SDE + CNS, one s
 
 On one seed the hold moves the render by image RMS 0.084 to 0.092 (mean over the 8 captions), and a rounding-size change of the latent moves it by 0.072 to 0.081: one pair of renders does not show what the hold did.
 
-The ComfyUI node does the same on each conditioning branch's x̂0, always on (`KSampler (Spectrum)`, `DiT Spectrum Patch`, SPEED).
+The ComfyUI node does the same on each conditioning branch's x̂0, always on (`KSampler (Spectrum)`, `DiT Spectrum Patch`, SPEED; on MOSS-Image `KSampler (Spectrum for MOSS)` and `Spectrum Model Patch (MOSS)`, from 2.15.0).
+
+MOSS-Image (`scripts/moss/generate.py`) has the same flag and default. The band is taken on the un-patchified `(B, 32, 2h, 2w)` grid. RMS error of a cached step's x̂0 against the step's own forward (5 prompts, one seed, 50 steps, CFG 3), hold 0 / 0.5 / 1: 0.168 / 0.148 / 0.145 on Euler, 0.191 / 0.168 / 0.162 on ER-SDE with the injected noise removed.
 
 ### Injected noise under ER-SDE
 
@@ -128,7 +130,7 @@ Both parts are known. The sampler keeps `E`, the part of the latent that came fr
 
 It acts under `--sampler er_sde`, with or without `--cns`, and is skipped with `--spectrum_calibration`. Euler renders are unchanged. Image detail is level with the removal off; the default rests on the user's read of paired renders (2026-12-17; 8 captions, 3 seeds, ER-SDE + CNS).
 
-The ComfyUI node does the same, always on, under its own `er_sde_cns` and ComfyUI's `er_sde` (from 2.14.1; it records the sampler's noise draws and leaves the sampler as it is).
+The ComfyUI node does the same, always on, under its own `er_sde_cns` and ComfyUI's `er_sde` (from 2.14.1; it records the sampler's noise draws and leaves the sampler as it is), and on MOSS-Image from 2.15.0. MOSS's `generate.py` has `--spectrum_remove_noise` too, on by default.
 
 ### Tuning for more aggressive speedup
 

@@ -85,3 +85,75 @@ def test_matches_core_predictor():
                 atol=1e-6,
                 rtol=0,
             )
+
+
+def test_corrections_match_core():
+    """``noise_error`` as the core's; the hold as the core's on the un-patchified grid."""
+    from library.moss.model import patchify
+    from library.moss.spectrum import _Forecaster, hold_low_band
+    from networks.spd_core import replace_low_band
+    from networks.spectrum_forecast import SpectrumPredictor
+
+    torch.manual_seed(3)
+    n, ts = 50, [0, 1, 2, 3, 4, 5, 7, 10]
+    core = SpectrumPredictor(3, 0.1, 0.3, torch.device("cpu"), (4, 4), total_steps=n)
+    ours = _Forecaster(3, 0.1, 0.3, n, 100)
+    for t in ts:
+        share = None if t == 0 else torch.randn(1, 128, 6, 4)
+        core.update(float(t), torch.zeros(4, 4), noise=share)
+        ours.update(float(t), torch.zeros(4, 4), share)
+    noise = torch.randn(1, 128, 6, 4)
+    torch.testing.assert_close(
+        ours.noise_error(12.0, 0.7, noise),
+        core.noise_error(12.0, 0.7, noise),
+        rtol=0,
+        atol=1e-5,
+    )
+    x, low = torch.randn(1, 32, 12, 8), torch.randn(1, 32, 12, 8)
+    torch.testing.assert_close(
+        hold_low_band(patchify(x), patchify(low), 0.5),
+        patchify(replace_low_band(x, low, 0.5)),
+        rtol=0,
+        atol=1e-5,
+    )
+
+
+def test_corrected_forecast_holds_no_injected_noise():
+    """Constant x0: after ``correct`` a forecast step's x0 is the same with and without
+    the sampler's noise."""
+    from library.moss.generate import denoise
+    from library.moss.model import snapped_sigmas
+    from library.moss.requests import GenerateRequest
+    from library.moss.generate import build_spectrum
+
+    assert build_spectrum(GenerateRequest()).low_hold == 0.5
+
+    class Stub:
+        def __call__(self, latents, t, e, m, skip_layers=(), return_features=True):
+            return latents.clone()
+
+        def time_conditioning(self, t, batch):
+            return None, t / 1000
+
+        def head(self, features, sigma, h, w):
+            return features
+
+    x0 = torch.randn(1, 128, 6, 4)
+
+    class Velocity(Stub):
+        def __call__(self, latents, t, *a, **k):
+            return (latents - x0) / (t / 1000)
+
+    sig = snapped_sigmas(20)
+    errs = {}
+    for on in (False, True):
+        seen = []
+        sp = MossSpectrum(low_hold=0.0, remove_noise=on)
+        denoise(
+            Velocity(), torch.randn(1, 128, 6, 4, generator=torch.manual_seed(0)),
+            torch.zeros(1, 1, 4), torch.ones(1, 1, dtype=torch.bool), None, None, sig,
+            cfg=1.0, sampler="er_sde", seed=1, spectrum=sp,
+            on_step=lambda i, x: seen.append((x - x0).abs().max().item()),
+        )  # fmt: skip
+        errs[on] = [e for i, e in enumerate(seen) if not sp.schedule[i]]
+    assert max(errs[True]) < 0.35 * max(errs[False])

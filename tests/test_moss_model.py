@@ -259,9 +259,16 @@ def test_denoise_spectrum_protocol(tiny):
         def is_full_step(self, i):
             return i % 2 == 0
 
-        def observe(self, i, features):
+        def observe(self, i, features, noise):
             calls.append(("observe", i, tuple(features.shape)))
             self.last = features
+
+        def keep_x0(self, x0):
+            self.x0 = x0
+
+        def correct(self, i, x0, sigma, noise):
+            assert x0.shape == self.x0.shape
+            return x0
 
         def forecast(self, i):
             calls.append(("forecast", i))

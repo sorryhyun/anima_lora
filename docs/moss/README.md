@@ -219,7 +219,10 @@ Trade-offs and the timing table: guidebook §5.
   on the same σ grid, same speed, composes with Spectrum; a different sample at the same
   seed.
 - **`--spectrum`** (on; `--no-spectrum` runs every step in full): 2.6× at 50 steps with
-  the default `flex_window 0.5`.
+  the default `flex_window 0.5`. On a forecast step the low band of x̂0 comes from the last
+  full forward (`--spectrum_low_hold`, 0.5; on the un-patchified /8 grid) and the noise
+  ER-SDE injected is taken out of x̂0 (`--no-spectrum_remove_noise` leaves it in):
+  `docs/inference/spectrum.md`.
 - **`--compile`** (on; `--no-compile` for eager): about 1.37× on top, with or without
   Spectrum, for a few seconds of compile per job. Fine detail drifts from the eager image;
   composition does not.
