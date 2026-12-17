@@ -102,7 +102,7 @@ dependencies = [
     "anime-tools[all]",
     # LyCORIS LoKr / LoHa weight math for the MOSS adapters (library/moss/lora.py).
     "lycoris-lora==4.0.0",
-    "flash-linear-attention>=0.5.2 ; sys_platform == 'linux'",
+    "flash-linear-attention>=0.6.1 ; sys_platform == 'linux'",
     # OCR reader train / eval / gate scripts (private OCR reader line).
     "pandas>=3.0.3",
     "datasets>=4.8.5",
@@ -133,6 +133,8 @@ required-environments = [
     "sys_platform == 'win32'",
 ]
 index-strategy = "unsafe-best-match"
+# causal-conv1d's wheel lists ninja (a build tool of its sdist); nothing here builds it.
+exclude-dependencies = ["ninja"]
 # `cuda-windows` is default-on so the no-flag `uv sync` run by old updaters
 # lands the CUDA stack on Windows (GH #92). ROCm opts in with
 # `uv sync --no-group cuda-windows --group rocm-windows`.
@@ -308,9 +310,10 @@ torch-214 = [
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.1/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
     # Qwen3.5 GDN short conv (MOSS TE, OvisOCR3); transformers falls back to
     # F.conv1d without it. Upstream ships no torch-2.14 wheel and PyPI only the
-    # sdist (~8 min nvcc build), so this is our own build of 1.7.0 — the
-    # pre-release `deps-causal-conv1d-1.7.0`. Rebuild on a torch minor bump.
-    "causal-conv1d @ https://github.com/sorryhyun/anima_lora/releases/download/deps-causal-conv1d-1.7.0/causal_conv1d-1.7.0+cu132torch2.14-cp313-cp313-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    # sdist (~8 min nvcc build), so this is our own build of 1.7.0 on torch's
+    # stable ABI (sorryhyun/causal-conv1d-stable): one cp310-abi3 wheel for
+    # torch 2.12 and later, CUDA 13.
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 torch-213 = [
     "torch>=2.13.0,<2.14 ; sys_platform != 'win32'",
@@ -343,7 +346,7 @@ fa2-sm120 = [
     "torchvision>=0.29.0,<0.30 ; sys_platform != 'win32'",
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.1/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-    "causal-conv1d @ https://github.com/sorryhyun/anima_lora/releases/download/deps-causal-conv1d-1.7.0/causal_conv1d-1.7.0+cu132torch2.14-cp313-cp313-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "torch==2.14.1+cu132 ; sys_platform == 'win32'",
     "torchvision==0.29.1+cu132 ; sys_platform == 'win32'",
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/v2.8.3-sm120-hdim64-128-fp16acc-fwdpv-f16in-dq16-qkh-cu132-torch2.12plus/flash_attn-2.8.3+sm120.hdim64128.fp16acc.fwdpv.f16in.dq16.qkh.cu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
@@ -371,6 +374,9 @@ fa2-sm120-215 = [
     "torch>=2.15.0,<2.16 ; sys_platform == 'linux'",
     "torchvision>=0.29.2,<0.30 ; sys_platform == 'linux'",
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    # causal-conv1d 1.7.0 on torch's stable ABI (sorryhyun/causal-conv1d-stable): one cp310-abi3
+    # wheel for torch 2.12 and later, CUDA 13.
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 fa2-sm120-fp32div-215 = [
     { include-group = "fa2-sm120-215" },
