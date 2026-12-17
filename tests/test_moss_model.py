@@ -396,12 +396,12 @@ def _f16in_without_s_acc(q, k, v, softmax_scale=None):
     return q
 
 
-def test_blocks_ask_for_two_fp16_accumulators_but_the_last_two(monkeypatch):
+def test_blocks_ask_for_two_fp16_accumulators_up_to_block_24(monkeypatch):
     monkeypatch.delenv("FLASH_ATTN_FP16ACC_FWD", raising=False)
     monkeypatch.setattr(moss_model, "flash_attn_f16in_func", _f16in_with_s_acc)
     modes = [moss_model.block_s_acc(42, i) for i in range(42)]
-    assert modes[40:] == [0, 0]
-    assert modes[:40] == [1] * 40
+    assert modes[25:] == [0] * 17
+    assert modes[:25] == [1] * 25
     # a depth that was not measured
     assert moss_model.block_s_acc(4, 0) is None
 

@@ -41,8 +41,8 @@ Changes from the reference, all additive:
   ``(B, L, H, D)``; masked (``forward_batched``), CPU and fp32 calls keep the
   reference's SDPA. Same math, a different kernel: FA2 issues no ``% 8``
   query-length guard under compile. On the sm_120 build each block's calls carry
-  its ``s_acc`` (``block_s_acc``): QKᵀ in two fp16 accumulators but in the last
-  two blocks.
+  its ``s_acc`` (``block_s_acc``): QKᵀ in two fp16 accumulators in blocks 0–24,
+  fp32 accumulation from block 25 on.
 - ``pack_latents`` / ``unpack_latents``: the FLUX.2 VAE ↔ DiT latent boundary
   (2×2 ``patchify`` + the VAE's BatchNorm statistics).
 """
@@ -75,11 +75,12 @@ try:
 except ImportError:
     flash_attn_f16in_func = flash_attn_f16in_takes = None
 
-# Blocks whose S = QKᵀ stays on fp32 accumulation, by depth. The raw logits grow with depth and
-# reach 3,500 and 6,700 in blocks 40 and 41, where two fp16 accumulators read 4 to 7x stock
-# FlashAttention's error on dK. A depth that is not a key has not been measured: every block of
-# that model keeps the wheel's default.
-S_ACC_FP32_BLOCKS = {42: (40, 41)}
+# Blocks whose S = QKᵀ stays on fp32 accumulation, by depth. The raw logits grow with depth:
+# two fp16 accumulators read 1.2x stock FlashAttention's error on the output and 1.3 to 1.5x on
+# dK in blocks 25–39, and 4 to 7x on dK in blocks 40 and 41 (logits to 4,000 and 6,800), on t2i
+# and i2i calls alike; blocks 0–24 read 1.1x. A depth that is not a key has not been measured:
+# every block of that model keeps the wheel's default.
+S_ACC_FP32_BLOCKS = {42: tuple(range(25, 42))}
 
 
 def block_s_acc(num_layers, block):
