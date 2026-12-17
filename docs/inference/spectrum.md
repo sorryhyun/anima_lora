@@ -128,7 +128,7 @@ Both parts are known. The sampler keeps `E`, the part of the latent that came fr
 
 It acts under `--sampler er_sde`, with or without `--cns`, and is skipped with `--spectrum_calibration`. Euler renders are unchanged. Image detail is level with the removal off; the default rests on the user's read of paired renders (2026-12-17; 8 captions, 3 seeds, ER-SDE + CNS).
 
-The ComfyUI node does the same, always on, when the sampler is its own `er_sde_cns`. ComfyUI's stock `er_sde` does not report its noise, and is unchanged.
+The ComfyUI node does the same, always on, under its own `er_sde_cns` and ComfyUI's `er_sde` (from 2.14.1; it records the sampler's noise draws and leaves the sampler as it is).
 
 ### Tuning for more aggressive speedup
 
