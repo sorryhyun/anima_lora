@@ -62,7 +62,7 @@ def moss_keys(name: str) -> list[str]:
 
 
 def load_copies(int8_file: str) -> tuple[dict, dict]:
-    """``({module name: (wq, s)}, metadata)`` from a ``dit_gptq_moss.py`` file."""
+    """``({module name: (wq, s)}, metadata)`` from a ``scripts/moss/dit_gptq.py`` file."""
     return load_int8_file(str(resolve_under_home(int8_file)), moss_keys)
 
 

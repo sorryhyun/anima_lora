@@ -44,10 +44,14 @@ the true weight, which moves `wq_t` 1.6%. Generation needs neither. A static LoR
 base (`lora_weights_list` in `load_anima_model`) is refused; `merge_to_dit.py --dit <GPTQ file>` is not: it
 warns and bakes onto the weights restored from int8.
 
-The GPTQ file is made by a private script and published as
-[sorryhyun/anima-base-v1.0-int8](https://huggingface.co/sorryhyun/anima-base-v1.0-int8). A
-fingerprint (the first and last block linears only) refuses a file made from a checkpoint that differs in those, so the 40-block Anima-2.9B needs its own
-file or round to nearest.
+The GPTQ file is made by `scripts/toolkits/dit_gptq.py` (calibration on the cached
+`post_image_dataset/lora` images, a few per artist, one σ each; about 18 min) and published as
+[sorryhyun/anima-base-v1.0-int8](https://huggingface.co/sorryhyun/anima-base-v1.0-int8):
+
+    make daemon-run ARGS="--stall-timeout 1800 scripts/toolkits/dit_gptq.py --dit <checkpoint>"
+
+A fingerprint (the first and last block linears only) refuses a file made from a checkpoint
+that differs in those, so the 40-block Anima-2.9B needs its own file or round to nearest.
 
 ## Limits
 

@@ -9,6 +9,8 @@ import torch
 
 GROUP = 256
 INT8_MAX = 127.0
+# ComfyUI's ``comfy_quant`` entry of a converted weight
+QUANT_CONF = {"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": GROUP}
 
 
 def rotate(x: torch.Tensor, group: int = GROUP) -> torch.Tensor:
@@ -21,3 +23,9 @@ def rotate(x: torch.Tensor, group: int = GROUP) -> torch.Tensor:
 
 def row_scale(w_rot: torch.Tensor) -> torch.Tensor:
     return w_rot.abs().amax(1).clamp(min=1e-12) / INT8_MAX
+
+
+def qdq(w: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
+    """``w`` (out, …) on the int8 grid at per-row ``scale`` (out,), dequantised."""
+    s = scale.reshape(-1, *[1] * (w.dim() - 1))
+    return (w / s).round().clamp(-INT8_MAX - 1, INT8_MAX) * s

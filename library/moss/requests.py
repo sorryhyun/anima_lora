@@ -471,7 +471,8 @@ class GenerateRequest(Request):
     )
     int8_file: str = _f(
         "",
-        "dit_gptq_moss.py file with the calibrated forward copies. Empty: on Base the "
+        "scripts/moss/dit_gptq.py file with the calibrated forward copies. Empty: on "
+        "Base the "
         "catalog's moss_dit_int8, fetched on first use; on SFT round to nearest. "
         "rtn = round to nearest",
         advanced=True,
@@ -1080,7 +1081,8 @@ class TrainRequest(Request):
     )
     int8_file: str = _f(
         "",
-        "dit_gptq_moss.py file with the calibrated forward copies. Empty: on Base the "
+        "scripts/moss/dit_gptq.py file with the calibrated forward copies. Empty: on "
+        "Base the "
         "catalog's moss_dit_int8, fetched on first use; on SFT round to nearest. "
         "rtn = round to nearest. Stamped as int8_base_id",
         advanced=True,

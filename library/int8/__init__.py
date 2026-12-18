@@ -4,6 +4,8 @@ Shared by the MOSS and Anima lines, which each hold their own targets and file k
 - ``convrot.py``: the Hadamard rotation and row scales, also used by MOSS's int8 TE.
 - ``linear.py``: the custom ops, ``Int8TrainLinear``, ``convert_``, the int8 file reader.
 - ``stream.py``: ``WqtStream``, the backward copy on the host, two blocks on the card.
+- ``gptq.py``: offline GPTQ of the forward copies and the int8 file writer
+  (``scripts/toolkits/dit_gptq.py``, ``scripts/moss/dit_gptq.py``).
 - ``qkv_save.py``: the joint-graph pass that keeps a block's q|k|v GEMM out of the
   backward, and the flag reads a line's training runs before its blocks compile.
 

@@ -167,8 +167,8 @@ def _dit_concat_hook(
 
 
 def is_int8_checkpoint(dit_path: str) -> bool:
-    """A ``dit_gptq.py`` file: a full DiT, its block linears int8, the rest bf16. The
-    catalog's is fetched on first use."""
+    """A ``scripts/toolkits/dit_gptq.py`` file: a full DiT, its block linears int8, the
+    rest bf16. The catalog's is fetched on first use."""
     resolved = str(resolve_under_home(dit_path))
     if not os.path.isfile(resolved):
         from library import downloads

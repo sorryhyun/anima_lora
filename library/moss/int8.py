@@ -19,15 +19,14 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
-from library.int8.convrot import GROUP, INT8_MAX, rotate, row_scale
-
-QUANT_CONF = {"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": GROUP}
-
-
-def qdq(w: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
-    """``w`` (out, …) on the int8 grid at per-row ``scale`` (out,), dequantised."""
-    s = scale.reshape(-1, *[1] * (w.dim() - 1))
-    return (w / s).round().clamp(-INT8_MAX - 1, INT8_MAX) * s
+from library.int8.convrot import (  # noqa: F401  (QUANT_CONF, qdq: read as int8.*)
+    GROUP,
+    INT8_MAX,
+    QUANT_CONF,
+    qdq,
+    rotate,
+    row_scale,
+)
 
 
 def quantize_weight(w: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

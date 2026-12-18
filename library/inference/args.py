@@ -397,7 +397,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--int8_file",
         type=str,
         default=None,
-        help="Forward copies from dit_gptq.py. Default: <dit>_int8_gptq.safetensors "
+        help="Forward copies from scripts/toolkits/dit_gptq.py. Default: "
+        "<dit>_int8_gptq.safetensors "
         "beside the DiT if present, else round to nearest; 'rtn' forces round to "
         "nearest.",
     )

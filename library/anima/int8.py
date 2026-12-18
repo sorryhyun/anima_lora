@@ -68,8 +68,8 @@ def ckpt_keys(name: str) -> list[str]:
 
 
 def load_int8_file(path: str, name_keys=ckpt_keys) -> tuple[dict, dict]:
-    """``({module name: (wq, s)}, metadata)`` from a ``dit_gptq.py`` file (q / k / v
-    rows concatenated into ``qkv_proj``)."""
+    """``({module name: (wq, s)}, metadata)`` from a ``scripts/toolkits/dit_gptq.py``
+    file (q / k / v rows concatenated into ``qkv_proj``)."""
     return _linear.load_int8_file(path, name_keys)
 
 
