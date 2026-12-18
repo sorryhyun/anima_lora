@@ -258,8 +258,17 @@ def sample_sigma(
     cutoff: float = 0.95,
     uniform: float = 0.01,
     total: int = NUM_TRAIN_TIMESTEPS,
+    sigma_min: float = 0.0,
 ) -> float:
-    """One σ on the ``{1/T … 1}`` grid, from report eq. (4)."""
+    """One σ on the ``{1/T … 1}`` grid, from report eq. (4). ``sigma_min`` redraws
+    until σ ≥ it; at 0 the draws are the ones a run without it takes."""
+    while True:
+        sigma = _draw_sigma(gen, mu, s, cutoff, uniform, total)
+        if sigma >= sigma_min:
+            return sigma
+
+
+def _draw_sigma(gen, mu, s, cutoff, uniform, total) -> float:
     if torch.rand((), generator=gen).item() < uniform:
         j = int(torch.randint(1, total + 1, (), generator=gen))
         return j / total

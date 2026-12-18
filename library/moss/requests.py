@@ -351,6 +351,17 @@ class GenerateRequest(Request):
         "LoRA from scripts/moss/train.py (empty = none); a Base LoRA also loads on SFT",
     )
     lora_multiplier: float = _f(1.0, "LoRA strength; 0.0 is the base model exactly")
+    lora_sigma_min: float = _f(
+        0.0,
+        "the LoRA is on only at steps with sigma >= this, the base model below "
+        "(0 = every step)",
+        advanced=True,
+    )
+    lora_sigma_max: float = _f(
+        1.0,
+        "the LoRA is on only at steps with sigma <= this (1 = every step)",
+        advanced=True,
+    )
     width: int = _f(1024, "multiple of 16")
     height: int = _f(1024, "multiple of 16")
     steps: int = _f(
@@ -1117,6 +1128,12 @@ class TrainRequest(Request):
     )
     sigma_uniform: float = _f(
         0.01, "mixture weight of discrete-uniform sigma", advanced=True
+    )
+    sigma_min: float = _f(
+        0.0,
+        "noise sampling: redraw until sigma >= this, so the LoRA trains on the "
+        "high-noise steps alone (render it with lora_sigma_min); 0 = off",
+        advanced=True,
     )
     max_grad_norm: float = _f(1.0, "gradient clip", advanced=True)
     ema_window: float = _f(

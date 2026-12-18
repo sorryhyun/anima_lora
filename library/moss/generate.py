@@ -126,6 +126,7 @@ def denoise(
     progress=None,
     ref=None,
     cond_hw=None,
+    before_step=None,
 ):
     """Integrate ``latents (B,128,h,w)`` over ``sigmas`` (``snapped_sigmas``:
     descending, no terminal 0) with Euler or ER-SDE (``sampler``). Returns fp32
@@ -157,6 +158,8 @@ def denoise(
 
     ``cond_hw (S, 2)``: the cond prompt's RoPE ``(h, w)`` (``grounding.text_hw``),
     on the cond branch only.
+
+    ``before_step(i, σ)`` runs ahead of each step (the LoRA's σ gate).
     """
     device = latents.device
     batch, _, height, width = latents.shape
@@ -188,6 +191,8 @@ def denoise(
     transformer.text_cache = TextCache()
     try:
         for i, t in enumerate(timesteps):
+            if before_step is not None:
+                before_step(i, float(sigma_t[i]))
             if dave is not None:
                 transformer.layer_hook = dave if dave.is_active(i) else None
             full = spectrum is None or spectrum.is_full_step(i)
@@ -339,6 +344,7 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
         f"{torch.cuda.memory_allocated() / 2**30:.1f} GiB",
         flush=True,
     )
+    lora_gate = None
     if req.lora:
         from library.moss.lora import load_for_inference
 
@@ -351,6 +357,13 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
         # Held outside the blocks: the swapper never moves it.
         network.to(device)
         print(f"[lora] {req.lora} x{req.lora_multiplier}", flush=True)
+        if req.lora_sigma_min > 0.0 or req.lora_sigma_max < 1.0:
+            lo, hi, on = req.lora_sigma_min, req.lora_sigma_max, req.lora_multiplier
+
+            def lora_gate(_i, sigma):
+                network.set_multiplier(on if lo <= sigma <= hi else 0.0)
+
+            print(f"[lora] on at sigma in [{lo}, {hi}]", flush=True)
     elif convert_int8 is not None:
         convert_int8(transformer)
     if req.stream == "fp32":
@@ -406,6 +419,7 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
             dave=dave,
             ref=refs[j["key"]].to(device) if j["key"] in refs else None,
             cond_hw=cond_hw,
+            before_step=lora_gate,
         ).cpu()
         torch.cuda.synchronize()
         seconds = time.time() - t0

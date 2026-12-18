@@ -517,7 +517,8 @@ def run_metadata(
         "steps": total,
         "image_tokens": image_tokens,
         "sigma": f"mu={req.sigma_mu} s={req.sigma_s} cutoff={req.sigma_cutoff} "
-        f"uniform={req.sigma_uniform}",
+        f"uniform={req.sigma_uniform}"
+        + (f" min={req.sigma_min}" if req.sigma_min else ""),
         "caption_dropout": req.caption_dropout,
         "plain_caption_rate": req.plain_caption_rate if n_plain else 0.0,
         "caption_variant_rate": req.caption_variant_rate if n_variant_samples else 0.0,

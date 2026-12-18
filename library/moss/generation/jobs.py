@@ -189,6 +189,12 @@ def fingerprint(req: GenerateRequest, job: dict) -> dict:
         model=req.model,
         lora=str(resolve_under_home(req.lora)) if req.lora else None,
         lora_multiplier=req.lora_multiplier if req.lora else None,
+        # Stamped only when set, so latents made without the gate still match.
+        **(
+            {"lora_sigma": [req.lora_sigma_min, req.lora_sigma_max]}
+            if req.lora and (req.lora_sigma_min > 0.0 or req.lora_sigma_max < 1.0)
+            else {}
+        ),
         batched=req.batched,
         sampler=req.sampler,
         spectrum=spectrum if req.spectrum else None,

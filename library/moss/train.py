@@ -656,7 +656,12 @@ def train(
                 elif ref_rows:
                     set_rows(embeds.shape[1], None, s)
                 sigma = sample_sigma(
-                    gen, req.sigma_mu, req.sigma_s, req.sigma_cutoff, req.sigma_uniform
+                    gen,
+                    req.sigma_mu,
+                    req.sigma_s,
+                    req.sigma_cutoff,
+                    req.sigma_uniform,
+                    sigma_min=req.sigma_min,
                 )
                 teach, teach_add = None, 0.0
                 ramp_lo = req.distill_sigma_min - req.distill_sigma_ramp

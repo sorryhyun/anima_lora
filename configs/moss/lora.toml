@@ -62,6 +62,7 @@ repa_weight = 0.0              # 0 = off
 # sigma_s = 0.95
 # sigma_cutoff = 0.95
 # sigma_uniform = 0.01
+# sigma_min = 0.0              # > 0: train on sigma >= this alone; render with lora_sigma_min
 
 # max_grad_norm = 1.0
 # seed = 0
