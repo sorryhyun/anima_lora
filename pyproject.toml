@@ -350,6 +350,7 @@ fa2-sm120 = [
     "torch==2.14.1+cu132 ; sys_platform == 'win32'",
     "torchvision==0.29.1+cu132 ; sys_platform == 'win32'",
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/v2.8.3-sm120-hdim64-128-fp16acc-fwdpv-f16in-dq16-qkh-cu132-torch2.12plus/flash_attn-2.8.3+sm120.hdim64128.fp16acc.fwdpv.f16in.dq16.qkh.cu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu132-win/causal_conv1d-1.7.0%2Bcu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
 ]
 # fa2-sm120 plus our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima):
@@ -367,8 +368,7 @@ fa2-sm120-fp32div = [
 # The same two stacks on torch 2.15 + CUDA 13.4 (driver 13.4+), from the cu134
 # index; opt-in only, the detected default stays 2.14. torchvision 0.29.2 is the
 # pair of torch 2.15. Our FA and comfy-kitchen wheels are built on torch's stable
-# ABI and carry over; causal-conv1d has no 2.15 build yet, so these stacks leave it
-# out (transformers falls back to F.conv1d). Linux only: anime_tools pins
+# ABI and carry over, as does causal-conv1d's. Linux only: anime_tools pins
 # triton-windows <3.9, and torch 2.15 needs triton 3.9.
 fa2-sm120-215 = [
     "torch>=2.15.0,<2.16 ; sys_platform == 'linux'",
@@ -390,6 +390,8 @@ cuda-windows = [
     "torchvision==0.29.1+cu132 ; sys_platform == 'win32'",
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.2/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-win_amd64.whl ; sys_platform == 'win32'",
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
+    # The Windows build of the same causal-conv1d (CUDA 13.2, MSVC).
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu132-win/causal_conv1d-1.7.0%2Bcu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
 ]
 rocm-windows = [
     # Initial RDNA 4 path. AMD's device-all extra currently includes Linux-only
