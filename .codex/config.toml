@@ -1,0 +1,6 @@
+# Codex project settings for this checkout (read when the project is trusted in ~/.codex/config.toml).
+
+# A directory with no AGENTS.md gives its CLAUDE.md instead (library/moss/, library/qwen21/, configs/, networks/, gui/).
+# The root AGENTS.md is a link to CLAUDE.md: Codex does not expand an `@CLAUDE.md` line.
+project_doc_fallback_filenames = ["CLAUDE.md"]
+project_doc_max_bytes = 65536
