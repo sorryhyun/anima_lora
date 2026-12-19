@@ -141,6 +141,37 @@ class PixelHead(nn.Module):
         return from_patches(tok.reshape(gh * gw, -1), gh, gw, channels=self.channels)
 
 
+class PixelTail(nn.Module):
+    """A convolution tail on the ×2 output image: ``depth`` 3×3 convolutions at ``width``
+    channels (GELU between, replicate padding), added to the image it reads. The last
+    convolution starts at zero, so a new tail leaves the output as it was.
+
+    It reads the RGB image only and its weights are shared over every pixel: what it
+    writes cannot depend on a pixel's place inside a patch or a token."""
+
+    def __init__(self, width: int = 32, depth: int = 3):
+        super().__init__()
+        assert depth >= 2, "PixelTail: at least two convolutions"
+        chans = [3] + [width] * (depth - 1) + [3]
+        self.convs = nn.ModuleList(
+            nn.Conv2d(a, b, 3, padding=1, padding_mode="replicate")
+            for a, b in zip(chans, chans[1:])
+        )
+        nn.init.zeros_(self.convs[-1].weight)
+        nn.init.zeros_(self.convs[-1].bias)
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """(width, depth)."""
+        return self.convs[0].out_channels, len(self.convs)
+
+    def forward(self, img: torch.Tensor) -> torch.Tensor:  # (3, H, W) fp32
+        h = img[None]
+        for i, conv in enumerate(self.convs):
+            h = conv(h if i == 0 else F.gelu(h))
+        return img + h[0].float()
+
+
 class PixelHeadX2(nn.Module):
     """A ``PixelHead`` (``up`` = 1) plus a second 2× stage → (×1 image, ×2 image).
 
@@ -159,7 +190,10 @@ class PixelHeadX2(nn.Module):
     ``overlap`` (files whose ``out2`` writes 16×16 patches, stamped ``x2_overlap``): each
     position writes a patch twice its 8-px cell, centred on it; the patches are summed
     under a sin² window whose shifts by one cell add to 1, so every output pixel blends
-    its four nearest positions and no patch or token border carries a step."""
+    its four nearest positions and no patch or token border carries a step.
+
+    ``tail`` = (width, depth) (files stamped ``x2_tail``): a :class:`PixelTail` on the ×2
+    image, after the patches are put together."""
 
     def __init__(
         self,
@@ -170,10 +204,12 @@ class PixelHeadX2(nn.Module):
         scales: tuple[int, ...] = (1, 2),
         noise: int = 0,
         overlap: bool = False,
+        tail: tuple[int, int] | None = None,
     ):
         super().__init__()
         assert base.up, "base head: one upsample stage"
         self.noise = 0
+        self.tail = None
         self.overlap = overlap
         self.base = base
         w = base.up_proj.out_features // 4
@@ -197,6 +233,15 @@ class PixelHeadX2(nn.Module):
             raise ValueError(f"PixelHeadX2: scales {scales}; (1, 2) or (2,)")
         if noise:
             self.add_noise(noise)
+        if tail:
+            self.add_tail(*tail)
+
+    def add_tail(self, width: int = 32, depth: int = 3) -> "PixelHeadX2":
+        """Give the ×2 output a :class:`PixelTail` (zero-init: the output is unchanged
+        until it is trained), on the head's device."""
+        assert self.tail is None, "PixelHeadX2: a tail is already present"
+        self.tail = PixelTail(width, depth).to(self.out2.weight.device)
+        return self
 
     def add_noise(self, channels: int = 64) -> "PixelHeadX2":
         """Give the second stage its noise inputs (zero-init: the output is unchanged
@@ -279,6 +324,8 @@ class PixelHeadX2(nn.Module):
                 x2 = self._overlap_add(tok)
             else:
                 x2 = self._unpatch(tok, self.patch2)
+        if self.tail is not None:  # its convolutions under the caller's autocast
+            x2 = self.tail(x2)
         return x2 if scale == 2 else (x1, x2)
 
 
@@ -338,7 +385,8 @@ def load_pixel_head(
     A file stamped ``x2_depth`` (keys ``base.*``, ``up2_*``, ``out2.*``) loads as a
     :class:`PixelHeadX2`: at ×2 only when also stamped ``scales = "2"`` (no ×1 output
     layer in the file), else at ×1 and ×2, with noise inputs when stamped ``x2_noise``
-    and the overlapping output when ``out2`` holds 16×16 patches; any other file as a
+    and the overlapping output when ``out2`` holds 16×16 patches, a convolution tail
+    when stamped ``x2_tail`` (``"width,depth"``); any other file as a
     :class:`PixelHead`.
     ``d_feat`` defaults to the stored ``proj.weight``'s input width (2048 on Anima). The
     output channels come from the ``channels`` stamp (3 when unstamped; 4 = RGBA). The
@@ -376,6 +424,9 @@ def load_pixel_head(
             scales=scales,
             noise=int(meta.get("x2_noise", "0")),
             overlap=overlap,
+            tail=tuple(int(v) for v in meta["x2_tail"].split(","))
+            if meta.get("x2_tail")
+            else None,
         )
     sd = load_file(str(path))
     head.load_state_dict(

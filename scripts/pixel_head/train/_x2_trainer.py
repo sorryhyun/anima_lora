@@ -368,7 +368,9 @@ class X2Trainer:
             torch.nn.utils.clip_grad_norm_(self.params, 1.0)
             self.opt.step()
             self.step += 1
-            if self.gan_live:  # every step trains the discriminator; the last one is logged
+            if (
+                self.gan_live
+            ):  # every step trains the discriminator; the last one is logged
                 d_log = self.disc.step()  # on this step's paired crop, detached
             if i < cfg.opt_steps - 1:
                 continue  # the meters are the last step's: no device sync before it
@@ -409,6 +411,11 @@ def save_x2_head(head: PixelHeadX2, path: str | Path, stamp: dict[str, str]) -> 
         "scales": ",".join(str(v) for v in head_scales(head)),
         **({"x2_noise": str(head.noise)} if head.noise else {}),
         **({"x2_overlap": "1"} if head.overlap else {}),
+        **(
+            {"x2_tail": ",".join(str(v) for v in head.tail.shape)}
+            if head.tail is not None
+            else {}
+        ),
         **{k: str(v) for k, v in stamp.items()},
     }
     save_file(

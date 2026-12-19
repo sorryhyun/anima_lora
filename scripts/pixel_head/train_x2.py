@@ -58,6 +58,11 @@ class X2TrainRequest(Request):
     # (train/_lora.py); the file is written with it folded in, the factors beside it
     lora_rank: int = 0
     lora_alpha: float = 0.0  # 0 = lora_rank (scale 1)
+    # > 0: the head is frozen and a convolution tail on its ×2 image is trained
+    # (PixelTail: tail_depth 3×3 convolutions at this width, zero-init); a --resume file
+    # that already holds a tail keeps training it. 0 with such a file: all of it trains
+    tail_width: int = 0
+    tail_depth: int = 3
     sigma: str = "0.0577-0.1364"  # decode-point range, drawn per rollout
     # the loop (_x2_trainer.X2TrainConfig)
     rollouts: int = 4000
@@ -218,6 +223,19 @@ def run(req: X2TrainRequest) -> Path:
             "trainable, the head frozen",
             flush=True,
         )
+    if req.tail_width:
+        assert not req.lora_rank, "tail_width and lora_rank: one of them"
+        if head.tail is None:
+            head.add_tail(req.tail_width, req.tail_depth)
+        assert head.tail.shape == (req.tail_width, req.tail_depth), head.tail.shape
+        head.requires_grad_(False)
+        head.tail.requires_grad_(True)
+        n_tail = sum(q.numel() for q in head.tail.parameters())
+        print(
+            f"tail {req.tail_width} x {req.tail_depth}: {n_tail} trainable, "
+            "the head frozen",
+            flush=True,
+        )
     dn = DinoFeat(device, req.dino, compile=req.compile)
     disc = None
     assert req.pegan_tower in ("pe", "dino"), req.pegan_tower
@@ -349,6 +367,8 @@ def run(req: X2TrainRequest) -> Path:
         "rollouts": req.rollouts,
         "run": req.output_name,
     }
+    if req.tail_width:
+        stamp |= {"tail_only": 1}
     if req.lora_rank:
         stamp |= {
             "lora_rank": req.lora_rank,

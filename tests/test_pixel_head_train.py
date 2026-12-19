@@ -271,6 +271,30 @@ def test_noise_inputs(tmp_path):
     assert torch.equal(back.noise_in[0].weight, head.noise_in[0].weight)
 
 
+def test_tail(tmp_path):
+    """A new tail leaves the output as it was; a trained one moves it by the same amount
+    wherever the image is the same (no dependence on the place in a token), and the
+    file carries it."""
+    head = _head().eval()
+    f, lat = torch.randn(3, 4, D_FEAT), torch.randn(3, 4, 64)
+    with torch.no_grad():
+        plain = head(f, lat, 2)
+        head.add_tail(8, 3)
+        assert torch.equal(head(f, lat, 2), plain)
+        torch.nn.init.normal_(head.tail.convs[-1].weight, std=0.1)
+        moved = head(f, lat, 2)
+        assert not torch.equal(moved, plain)
+        flat = torch.full((3, 40, 40), 0.25)
+        d = head.tail(flat) - flat
+        assert torch.allclose(d, d[:, :1, :1].expand_as(d), atol=1e-6)
+    path = tmp_path / "head_x2.safetensors"
+    save_x2_head(head, path, {"sigma": "0.0577-0.1364"})
+    back = load_pixel_head(path)
+    assert back.tail.shape == (8, 3) and back.meta["x2_tail"] == "8,3"
+    with torch.no_grad():
+        assert torch.equal(back(f, lat, 2), moved)
+
+
 def test_overlap_output(tmp_path):
     """The overlapping output: the window's shifts add to 1 up to the image rim, a
     converted head whose patches are flat reproduces the old output, and the file loads
