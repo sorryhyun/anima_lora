@@ -530,8 +530,7 @@ class LoRANetwork(nn.Module):
         state = {}
         for key, value in self.state_dict().items():
             if not key.startswith("adapters."):
-                # A line's own parameter (MOSS ``registers``); _state_from_file
-                # passes it back unchanged.
+                # A line's own parameter; _state_from_file passes it back unchanged.
                 state[key] = value
                 continue
             name, rest = key.removeprefix("adapters.").split(".", 1)
@@ -551,6 +550,11 @@ class LoRANetwork(nn.Module):
     def _meta_kwargs(cls, meta: dict) -> dict:
         """A line's own constructor arguments from a file's metadata."""
         return {}
+
+    @classmethod
+    def _file_state(cls, state: dict) -> dict:
+        """A line's edit of a file's state before it loads (keys it no longer has)."""
+        return state
 
     @classmethod
     def from_file(cls, model: nn.Module, path, dtype=None) -> tuple[LoRANetwork, dict]:
@@ -582,7 +586,7 @@ class LoRANetwork(nn.Module):
             rank_pattern=json.loads(meta.get("rank_pattern", "{}")),
             **cls._meta_kwargs(meta),
         )
-        network.load_state_dict(_state_from_file(state, network.algo))
+        network.load_state_dict(cls._file_state(_state_from_file(state, network.algo)))
         return network, meta
 
     @classmethod

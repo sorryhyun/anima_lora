@@ -18,7 +18,6 @@ from library.moss.training.data import (
     cache_token_split,
     delta_row_ids,
     load_neg,
-    register_slot,
     sample_captions,
 )
 from library.moss.training.ema import ema_decay
@@ -188,39 +187,6 @@ def delta_rows(
     return rows_of
 
 
-def register_slots(
-    req: TrainRequest, samples: list[Sample]
-) -> dict[tuple[str, str], int]:
-    """``trigger_registers``: per sample and caption kind, the context row the
-    registers go in at (``register_slot``); kinds without the trigger are absent."""
-    slots: dict[tuple[str, str], int] = {}
-    if not req.trigger_registers:
-        return slots
-    if not req.trigger:
-        raise SystemExit("trigger_registers go after --trigger's rows; set --trigger")
-    if cache_token_split(samples) != "off":
-        raise SystemExit("trigger_registers finds rows on the default tokenization")
-    from library.moss.loader import load_tokenizer, trigger_rows
-
-    tok = load_tokenizer(req.model_dir)
-    for s in samples:
-        if s.te_path is None:
-            raise SystemExit(f"{s.stem}: trigger_registers needs the cache's TE files")
-        for kind, caption in sample_captions(s.te_path).items():
-            at = register_slot(trigger_rows(tok, caption, req.trigger))
-            if at is not None:
-                slots[s.stem, kind] = at
-    full = sum(1 for (_, kind) in slots if kind == "full")
-    print(
-        f"trigger registers: {req.trigger_registers} rows after {req.trigger!r} "
-        f"in {full}/{len(samples)} full captions, {len(slots)} captions in all",
-        flush=True,
-    )
-    if not full:
-        raise SystemExit("the trigger is in none of the full captions")
-    return slots
-
-
 def clause_offsets(
     req: TrainRequest, samples: list[Sample], prompt_tail: str
 ) -> dict[tuple[str, str], torch.Tensor]:
@@ -230,10 +196,11 @@ def clause_offsets(
     out: dict[tuple[str, str], torch.Tensor] = {}
     if not (req.clause_hw or req.text_box_hw):
         return out
-    if req.distill != "off" or req.preserve_weight or req.trigger_registers:
+    if req.preserve_weight:
+        # The distill teacher runs its own sequence with text_hw off (_teacher_fn).
         raise SystemExit(
-            "clause_hw / text_box_hw set the rows of one prompt per step: distill "
-            "off, preserve_weight 0, trigger_registers 0"
+            "clause_hw / text_box_hw set the rows of one prompt per step: "
+            "preserve_weight 0"
         )
     if cache_token_split(samples) != "off":
         raise SystemExit(
@@ -297,14 +264,6 @@ def clause_offsets(
     return out
 
 
-def register_init(samples: list[Sample], get: Callable) -> torch.Tensor:
-    """The template's 'user' row (context row 1): the causal TE gives it the same
-    state in every prompt, and image queries park ~7.6 % of their text mass on it
-    (measured in our private experiments)."""
-    _, full, _, _ = get(samples[0])
-    return full[1].float()
-
-
 def load_negs(
     req: TrainRequest, samples: list[Sample]
 ) -> dict[str, dict[str, tuple[torch.Tensor, torch.Tensor]]]:
@@ -357,7 +316,7 @@ _MOD_PREFIX = "adapters.shared_block_modulation."
 def load_init_lora(req: TrainRequest, network) -> None:
     """Load ``init_lora`` into the freshly built ``network``, in place of its init. The
     file has to describe the same network: algo, rank, alpha, targets, and the same
-    state keys (a reference bank or registers on one side only refuse). A run with
+    state keys (a reference bank on one side only refuses). A run with
     ``mod_rank`` may start from a file without the modulation adapter: that adapter keeps
     its own init."""
     if not req.init_lora:
@@ -379,7 +338,7 @@ def load_init_lora(req: TrainRequest, network) -> None:
     }
     if bad:
         raise SystemExit(f"init_lora {path}: file / run differ on {bad}")
-    state = _state_from_file(state, network.algo)
+    state = network._file_state(_state_from_file(state, network.algo))
     own = network.state_dict()
     file_only = set(state) - set(own)
     run_only = set(own) - set(state)
@@ -405,7 +364,12 @@ def adapter_detail(req: TrainRequest, network) -> str:
     if req.init_lora:
         return f"from {req.init_lora}"
     detail = {
-        "lora": f"{req.down_init} down"
+        "lora": (
+            f"up from {req.grad_init_samples} gradient passes, down zero; sketched through "
+            if req.up_init == "grad"
+            else ""
+        )
+        + f"{req.down_init} down"
         + (
             f" slice {req.svd_slice}"
             + (f"/{req.svd_slice_count} interleaved" if req.svd_slice_count else "")
@@ -537,10 +501,6 @@ def run_metadata(
         meta["delta_rows"] = req.delta_rows
     if req.trigger:
         meta["trigger"] = req.trigger
-    if req.trigger_registers:
-        meta.update(
-            trigger_registers=req.trigger_registers, register_lr=req.register_lr
-        )
     if req.preserve_weight:
         meta["preserve_weight"] = req.preserve_weight
     if req.distill != "off":
@@ -565,6 +525,8 @@ def run_metadata(
             meta["distill_ema_decay"] = req.distill_ema_decay
     if req.init_lora:
         meta["init_lora"] = Path(req.init_lora).name
+    elif req.up_init != "zero":
+        meta.update(up_init=req.up_init, grad_init_samples=req.grad_init_samples)
     if req.clause_hw:
         meta["clause_hw"] = req.clause_hw
         if req.clause_centres:

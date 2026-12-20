@@ -13,7 +13,8 @@ reads as the choices that were made.
 
 ``--config <file.toml>`` (e.g. ``configs/moss/lora.toml``) is a flat table of
 field names; it replaces the field defaults and the CLI still wins over it:
-``field default → --config → CLI``.
+``field default → --config → CLI``. ``--config`` may repeat: the files layer in
+order, a later file's key over an earlier one's.
 """
 
 from __future__ import annotations
@@ -79,13 +80,15 @@ class Request:
 
     @classmethod
     def parser(cls, defaults: dict | None = None) -> argparse.ArgumentParser:
-        """``defaults`` (a loaded ``--config``) replace the field defaults."""
+        """``defaults`` (the loaded ``--config`` files) replace the field defaults."""
         defaults = defaults or {}
         ap = argparse.ArgumentParser(description=cls.__doc__)
         ap.add_argument(
             "--config",
+            action="append",
             default=None,
-            help="TOML of field defaults (flat table of flag names); CLI flags win",
+            help="TOML of field defaults (flat table of flag names); repeat to layer "
+            "files, the later one wins; CLI flags win over all",
         )
         for f in dataclasses.fields(cls):
             flag = f"--{f.name}"
@@ -112,9 +115,10 @@ class Request:
     @classmethod
     def from_argv(cls, argv: list[str] | None = None):
         pre = argparse.ArgumentParser(add_help=False)
-        pre.add_argument("--config", default=None)
-        config = pre.parse_known_args(argv)[0].config
-        defaults = cls.load_config(config) if config else None
+        pre.add_argument("--config", action="append", default=None)
+        defaults = {}
+        for config in pre.parse_known_args(argv)[0].config or ():
+            defaults |= cls.load_config(config)
         args = vars(cls.parser(defaults).parse_args(argv))
         args.pop("config")
         return cls(**args)

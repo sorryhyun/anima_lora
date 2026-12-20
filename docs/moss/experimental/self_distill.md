@@ -217,7 +217,9 @@ the other rows from 20261114-16xx, captions with the rating):
 - **The gated add form has one run behind it**: caststation, 480 steps, one seed. It has not run
   at sincos's length, where add90 ema97 drifted; its teacher is Base, so it has no EMA loop.
 - Two artist sets. Character sets, other styles and i2i are untested.
-- Refused with `delta_rows` other than `all`, `trigger_registers` and `ref_adapters all`: their
-  row masks are built for the student's sequence, and the teacher's has the image rows ahead of
-  the caption. So it does not combine with the trigger-registers recipe.
+- Refused with `delta_rows` other than `all` and `ref_adapters all`: their row masks are built
+  for the student's sequence, and the teacher's has the image rows ahead of the caption.
+  `clause_hw` runs on the student's caption alone; the teacher's text rows stay at `(0, 0)`.
+- Layers with the selective style preset (`--config configs/moss/selfdistill.toml --config
+  configs/moss/lora_selective.toml`, `docs/moss/README.md`); not trained together.
 - `distill_extra_sigma` with `repa_weight` is refused (both use the capture hook).

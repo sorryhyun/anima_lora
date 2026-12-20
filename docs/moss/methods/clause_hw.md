@@ -25,8 +25,9 @@ beat the cell (below), so the recipe keeps the cell.
   `text` cache with clauses gets it on its full captions. On a `layout_json` cache the full captions are
   JSON, so only the plain-caption steps (`plain_caption_rate`) can move.
 - A cache with no clause in any full caption prints a notice and trains as before.
-- It refuses `distill`, `preserve_weight`, `trigger_registers` and a `token_split` cache. The GUI's
-  self-distill and trigger-register recipes reset it to 0.
+- It refuses `preserve_weight` and a `token_split` cache. Under `distill` the student's caption
+  moves and the teacher's forward (image + caption) keeps every text row at `(0, 0)`. The GUI's
+  self-distill recipe resets it to 0.
 
 ## Evidence
 

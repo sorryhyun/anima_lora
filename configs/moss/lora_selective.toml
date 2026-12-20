@@ -1,0 +1,32 @@
+# MOSS-Image style LoRA, the selective recipe: the adapter on blocks 21-41 alone (126 of the
+# 252 linears), the sigma draw moved toward high noise (sigma_mu -2.0: 51 % of steps at
+# sigma >= 0.9 against 22 % at the default -1.09), and each up started on the set's own shared
+# output directions (up_init grad: a sketch of grad_init_samples backward passes at the base
+# weights before step 1, about 2 min on the int8 plan; down starts at zero).
+#
+#   make daemon-run ARGS="--stall-timeout 900 scripts/moss/train.py --config configs/moss/lora_selective.toml --cache post_image_dataset/moss/<set> --output output/ckpt_moss/<name>.safetensors"
+#
+# With self-distillation, layer the two (the later file wins on a shared key):
+#
+#   ... scripts/moss/train.py --config configs/moss/selfdistill.toml --config configs/moss/lora_selective.toml ...
+#
+# That run keeps selfdistill.toml's lr 1e-4 and ema_window 0.139. Under sigma_mu -2.0 the
+# teacher's window (sigma >= 0.95) holds about 29 % of the steps against 10 % at the default
+# draw; the combination has not been trained (private experiment).
+#
+# Keys left out keep the field defaults (configs/moss/lora.toml's values). The init is saved
+# beside the run as <output stem>/<stem>_init.safetensors; init_lora = that file skips the
+# sketch on a rerun. The LoRA renders with no new flag. A t2i preset: read on tag caches
+# (rank 32, 53 and 79 images, one seed each); i2i, natural-language and layout_json caches
+# were not tried. User doc: docs/moss/README.md.
+
+cache = "post_image_dataset/moss"
+output = "output/ckpt_moss/moss_lora_selective.safetensors"
+
+epochs = 16                    # the read arms: 848 - 1,264 steps on 53 - 79 images
+clause_hw = 1.0                # as lora.toml (the field default is 0)
+
+targets = 'layers\.(2[1-9]|3\d|4[01])\.proj\.(q|k|v|o|ffn_up_gate|ffn_down)'   # blocks 21 - 41
+sigma_mu = -2.0
+up_init = "grad"
+grad_init_samples = 160        # the read arm sketched 316; 160 keeps most of it (private experiment)

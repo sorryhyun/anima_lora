@@ -74,20 +74,9 @@ class LoRANetwork(_LoRANetwork):
         *args,
         ref_rank: int = 0,
         ref_adapters="kv",
-        trigger_registers: int = 0,
         **kwargs,
     ):
         super().__init__(model, *args, **kwargs)
-        self.registers = None
-        if trigger_registers:
-            # TrainRequest.trigger_registers: context rows, spliced in by the caller.
-            self.registers = torch.nn.Parameter(
-                torch.zeros(
-                    trigger_registers,
-                    model.text_embedder.proj.in_features,
-                    dtype=kwargs.get("dtype", torch.float32),
-                )
-            )
         self.ref_rank = ref_rank
         self.ref_adapters = ref_adapters if ref_rank else "off"
         # A tuple: as an attribute the DiT would register as this network's submodule.
@@ -133,8 +122,15 @@ class LoRANetwork(_LoRANetwork):
         return {
             "ref_rank": int(meta.get("ref_rank", 0)),
             "ref_adapters": meta.get("ref_adapters", "kv"),
-            "trigger_registers": int(meta.get("trigger_registers", 0)),
         }
+
+    @classmethod
+    def _file_state(cls, state: dict) -> dict:
+        # The removed trigger_registers recipe saved its context rows as "registers";
+        # only bench/moss_ab/lora_ab.py ever spliced them in.
+        if state.pop("registers", None) is not None:
+            print("LoRA: its trigger registers are not applied (recipe removed)")
+        return state
 
     def apply_to(self) -> int:
         patched = super().apply_to()

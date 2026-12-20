@@ -11,7 +11,7 @@
 # scripts/moss/distill_cache.py --cache <cache> writes them alone; the GUI's Train runs it
 # when a teacher file is missing or older than its TE file. Keys left out keep
 # configs/moss/lora.toml's values (the field defaults: int8 base, fp32 stream, Muon).
-# Refuses delta_rows, trigger_registers and ref_adapters all.
+# Refuses delta_rows and ref_adapters all. Layers with configs/moss/lora_selective.toml.
 # User doc: docs/moss/experimental/self_distill.md.
 
 cache = "post_image_dataset/moss"

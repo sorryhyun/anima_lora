@@ -48,9 +48,6 @@ from library.moss.loader import (
 from library.moss.model import snapped_sigmas
 from library.moss.train import (
     delta_row_ids,
-    register_rows,
-    register_slot,
-    splice_registers,
 )
 
 PROMPTS = [
@@ -246,14 +243,6 @@ def main() -> None:
             n = cond.shape[0]
             hits = trigger_rows(tok, prompts[pi], trigger) if tok and trigger else []
             rows = delta_row_ids(delta_rows, n, hits) if delta_rows != "all" else []
-            at = register_slot(hits)
-            if net.registers is not None and m and at is not None:
-                # The registers ride with the trigger; x0 is Base without them.
-                rows = register_rows(delta_rows, n, rows, at, len(net.registers))
-                cond = splice_registers(cond.unsqueeze(0), net.registers, at)[0]
-                print(
-                    f"  p{pi}: {len(net.registers)} registers at row {at}", flush=True
-                )
             if delta_rows != "all":
                 cond_rows.update(n=cond.shape[0], rows=rows)
                 print(f"  p{pi}: {len(rows)} of {cond.shape[0]} text rows", flush=True)

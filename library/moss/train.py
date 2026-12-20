@@ -32,6 +32,10 @@ rows are found with the tokenizer, ``loader.trigger_rows``), and
 the base model's prediction for the trigger-stripped caption (``preserve_loss``;
 the pair comes from ``{stem}.moss_te_neg.safetensors``, ``load_neg``).
 
+``up_init grad`` (``sketch_init``, ``training/grad_init.py``) runs backward passes at
+the base weights after the blocks compile and before the optimizer is built, and
+starts each ``up`` on the summed gradient's top output directions with ``down`` zero.
+
 σ follows the final Stage-3 interval exactly: ``Z ~ N(μ, s²)``, ``S = 1 − sigmoid(Z)``,
 truncated to ``S ≤ cutoff`` and rescaled onto the grid ``{1/1000 … 1}``
 (``σ = ⌈1000·S/cutoff⌉ / 1000``), mixed with 1 % discrete uniform. Shift 1, no
@@ -80,13 +84,10 @@ from library.moss.training.data import (  # noqa: F401  (this module is their im
     load_neg,
     bank_masks,
     cache_prompt_tail,
-    register_rows,
-    register_slot,
     row_mask,
     sample_captions,
     sample_sigma,
     samples_from_cache,
-    splice_registers,
 )
 from library.moss.training.ema import ema_decay, ema_step, ema_step_card  # noqa: F401
 from library.moss.training.losses import (  # noqa: F401
@@ -111,11 +112,19 @@ from library.runtime.progress import ProgressSink, command_job_path, run_scope
 def _teacher_fn(transformer, weights, embeds, mix, attached):
     """``training_loss``'s ``teacher``: the regression target at ``(noisy, timestep)``
     from the image-conditioned ``embeds`` under ``weights``, mixed with the flow
-    target at ``mix``."""
+    target at ``mix``. The teacher's text rows sit at RoPE ``(0, 0)``: the step's
+    ``text_hw`` (``clause_hw``) is for the student's caption and is off for its
+    forward."""
 
     def teach(noisy, timestep, flow, ref=None):
-        with torch.no_grad(), weights:
-            out = transformer(noisy, timestep, embeds, return_dict=False, ref=ref)[0]
+        hw, transformer.text_hw = transformer.text_hw, None
+        try:
+            with torch.no_grad(), weights:
+                out = transformer(noisy, timestep, embeds, return_dict=False, ref=ref)[
+                    0
+                ]
+        finally:
+            transformer.text_hw = hw
         if attached is not None:
             attached.prepare(free_cache=False)
         out = out.float()
@@ -157,6 +166,84 @@ def _ensure_teachers(req: TrainRequest, cache_dir: Path) -> None:
             model_dir=req.model_dir,
         )
     )
+
+
+def sketch_init(
+    req: TrainRequest,
+    network,
+    transformer,
+    samples: list[Sample],
+    get,
+    empty,
+    *,
+    rows_of: dict,
+    hw_of: dict,
+    set_rows,
+    device,
+) -> None:
+    """``up_init grad`` (``training/grad_init.py``): ``grad_init_samples`` passes of the
+    flow loss at the base weights, the samples, captions, σ and noise drawn as the loop
+    draws them but from RNGs of their own, so the run's draws by step are the same
+    with and without the sketch. Skipped when ``init_lora`` gave the weights."""
+    if req.init_lora:
+        print(
+            f"up_init grad: the weights come from {req.init_lora}; no sketch",
+            flush=True,
+        )
+        return
+    from library.moss.training.grad_init import grad_up_init
+
+    seed = req.seed + 104729
+    order_rng = random.Random(seed)
+    sigma_gen = torch.Generator().manual_seed(seed + 1)
+    noise_gen = torch.Generator(device=device).manual_seed(seed + 2)
+    use_variants = req.caption_variant_rate > 0
+    rates = dict(
+        plain_rate=req.plain_caption_rate,
+        variant_rate=req.caption_variant_rate,
+        dropout=req.caption_dropout,
+        plain_rng=random.Random(seed + 3),
+        drop_rng=random.Random(seed + 4),
+        variant_rng=random.Random(seed + 5),
+    )
+    use_plain = req.plain_caption_rate > 0
+    queue: list[Sample] = []
+
+    def loss_at(_i: int) -> torch.Tensor:
+        if not queue:
+            queue.extend(order_rng.sample(samples, len(samples)))
+        s = queue.pop()
+        latent, embeds, alt, ref = get(s)
+        embeds, kind = choose_embeds(
+            embeds,
+            alt if use_plain else None,
+            s.n_variants if use_variants else 0,
+            s.load_variant,
+            empty,
+            **rates,
+        )
+        latent = latent.unsqueeze(0).to(device, torch.float32)
+        embeds = embeds.unsqueeze(0).to(device)
+        if ref is not None:
+            ref = ref.unsqueeze(0).to(device, torch.float32)
+        if set_rows is not None:
+            rows = rows_of.get((s.stem, kind))
+            set_rows(embeds.shape[1], (rows or []) if rows_of else None, s)
+        transformer.text_hw = hw_of.get((s.stem, kind))
+        sigma = sample_sigma(
+            sigma_gen,
+            req.sigma_mu,
+            req.sigma_s,
+            req.sigma_cutoff,
+            req.sigma_uniform,
+            sigma_min=req.sigma_min,
+        )
+        return training_loss(transformer, latent, embeds, sigma, gen=noise_gen, ref=ref)
+
+    try:
+        grad_up_init(network, req.grad_init_samples, loss_at)
+    finally:
+        transformer.text_hw = None
 
 
 def run_train(req: TrainRequest) -> Path:
@@ -262,20 +349,19 @@ def train(
     }
 
     rows_of = setup.delta_rows(req, samples, get)
-    slots = setup.register_slots(req, samples)
     hw_of = setup.clause_offsets(req, samples, prompt_tail)
-    n_reg = req.trigger_registers
-    joint += n_reg
+    if req.up_init != "zero" and req.algo != "lora":
+        raise SystemExit(f"up_init {req.up_init} sets a LoRA's up; {req.algo} has none")
     negs = setup.load_negs(req, samples)
     teachers = None
     if req.distill != "off":
         from library.moss.distill import Teachers
 
-        if rows_of or n_reg or req.ref_adapters == "all":
+        if rows_of or req.ref_adapters == "all":
             raise SystemExit(
                 "distill: the teacher's sequence has the image rows ahead of the "
-                "caption, so per-row adapter masks (delta_rows, trigger_registers, "
-                "ref_adapters all) do not line up with it"
+                "caption, so per-row adapter masks (delta_rows, ref_adapters all) do "
+                "not line up with it"
             )
         if req.distill_extra_sigma and req.repa_weight:
             raise SystemExit(
@@ -363,11 +449,7 @@ def train(
         rank_pattern=setup.rank_pattern(req, alpha),
         ref_rank=req.ref_rank if req.ref_adapters != "off" else 0,
         ref_adapters=req.ref_adapters,
-        trigger_registers=n_reg,
     )
-    if n_reg:
-        with torch.no_grad():
-            network.registers.copy_(setup.register_init(samples, get).expand(n_reg, -1))
     setup.load_init_lora(req, network)
     int8_base = None
     if req.int8 != "off":
@@ -415,7 +497,7 @@ def train(
             ref_range = (min(refs), max(refs))
             seq_range = (
                 min(s.n_img + shortest(s) for s in samples),
-                max(s.n_img + s.n_text for s in samples) + n_reg,
+                max(s.n_img + s.n_text for s in samples),
             )
             if teachers is not None:
                 # the teacher's main axis: the image and its longer text (no reference)
@@ -457,14 +539,35 @@ def train(
     empty_cache()
     print(f"free VRAM before training: {free_vram_gb():.2f} GB", flush=True)
 
-    params = list(network.parameters())  # EMA and saves; registers last
-    adapter_params = [p for p in params if p is not network.registers]
+    if req.up_init == "grad":
+        sketch_init(
+            req,
+            network,
+            transformer,
+            samples,
+            get,
+            empty,
+            rows_of=rows_of,
+            hw_of=hw_of,
+            set_rows=set_rows if rows_of or ref_rows else None,
+            device=device,
+        )
+        if not req.init_lora:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            folder = out_path.parent / out_path.stem
+            folder.mkdir(parents=True, exist_ok=True)
+            init_path = folder / f"{out_path.stem}_init{out_path.suffix}"
+            network.save(
+                init_path,
+                "fp32",
+                up_init=req.up_init,
+                grad_init_samples=req.grad_init_samples,
+            )
+            print(f"  saved the init {init_path}", flush=True)
+
+    params = list(network.parameters())  # EMA and saves
+    adapter_params = params
     optimizer, optimizer_name = setup.make_optimizer(req, adapter_params)
-    reg_opt = (
-        torch.optim.AdamW([network.registers], lr=req.register_lr, weight_decay=0.0)
-        if n_reg
-        else None
-    )
     teacher_w = None
     if teachers is not None:
         from library.moss.distill import TeacherWeights
@@ -487,13 +590,6 @@ def train(
     warmup = max(1, int(updates * req.warmup_ratio))
     lr_sched = torch.optim.lr_scheduler.LambdaLR(
         optimizer, lambda update: min(1.0, (update + 1) / warmup)
-    )
-    reg_sched = (
-        torch.optim.lr_scheduler.LambdaLR(
-            reg_opt, lambda update: min(1.0, (update + 1) / warmup)
-        )
-        if reg_opt
-        else None
     )
     epochs = math.ceil(total / len(samples))
     print(
@@ -637,18 +733,11 @@ def train(
                     embeds, neg = neg  # the sidecar's own encode of the full caption
                     kinds["preserve"] += 1
                 text_rows = rows_of.get((s.stem, kind))
-                at = slots.get((s.stem, kind))
                 kind = "variant" if kind.startswith("v") else kind
                 if kind in kinds:
                     kinds[kind] += 1
                 latent = latent.unsqueeze(0).to(device, torch.float32)
                 embeds = embeds.unsqueeze(0).to(device)
-                if at is not None:
-                    if rows_of:
-                        text_rows = register_rows(
-                            req.delta_rows, embeds.shape[1], text_rows or [], at, n_reg
-                        )
-                    embeds = splice_registers(embeds, network.registers, at)
                 if ref is not None:
                     ref = ref.unsqueeze(0).to(device, torch.float32)
                 if rows_of:
@@ -820,10 +909,6 @@ def train(
                     optimizer.step()
                     lr_sched.step()
                     optimizer.zero_grad(set_to_none=True)
-                    if reg_opt is not None:
-                        reg_opt.step()
-                        reg_sched.step()
-                        reg_opt.zero_grad(set_to_none=True)
                     n_updates += 1
                     if teacher_w is not None:
                         teacher_w.update()

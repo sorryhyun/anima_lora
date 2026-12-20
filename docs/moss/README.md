@@ -36,7 +36,8 @@ make daemon-run ARGS="--stall-timeout 900 scripts/moss/generate.py --lora output
 `--help` on each script lists every flag (one definition: `library/moss/requests.py`).
 `--config <file.toml>` sets any flag from a flat TOML of field names
 (`configs/moss/cache.toml` and `configs/moss/lora.toml` hold the shipped defaults; copy one
-for a recipe). Order: field default → `--config` → CLI flags. Unknown keys, wrong types and
+for a recipe). Order: field default → `--config` → CLI flags. `--config` may repeat: the files
+layer in order, the later one winning on a shared key. Unknown keys, wrong types and
 values outside a flag's choices are an error.
 
 ## Text encoder precision
@@ -127,7 +128,7 @@ became the default re-encodes on the next `cache` run unless that run passes
   the marked token range takes in the sample lengths, so the no-grad render graph compiles
   once. The VAE decodes on the CPU in the
   background (~15 s per 1024² image) while training goes on. Block swap is fine; not on an
-  i2i cache, with `trigger_registers` or with `delta_rows`.
+  i2i cache or with `delta_rows`.
 - **`--fit_report`** (off): trains the largest sample (longest caption) at step 1 and
   reports its peak against free VRAM, with a `--blocks_to_swap` suggestion.
 - **Caption dropout** (`--caption_dropout`, default 0): keep 0. On caststation 0.05 and 0.1
@@ -255,6 +256,31 @@ latent tokens on RoPE's `r` axis. Recipes for `colorize`, `sanitize`, `swap_text
 `configs/moss/i2i/<task>/`. Tasks, flags, commands, the sanitize run and its ComfyUI
 workflow: `docs/moss/methods/i2i.md`.
 
+## Selective style preset (experimental)
+
+`configs/moss/lora_selective.toml` changes three things from `lora.toml`, for a t2i style set:
+
+- **`targets`**: blocks 21–41 alone, 126 of the 252 linears. A file about half the size; a step
+  8–10 % faster with 0.45 GB less peak at swap 20.
+- **`sigma_mu -2.0`**: about half the steps at σ ≥ 0.9, against a fifth at the default −1.09.
+- **`up_init grad`**: before step 1 the trainer runs `grad_init_samples` (160) backward passes at
+  the base weights with no update, sums each LoRA `up`'s gradient (the base linear's gradient
+  seen through `down`), and starts `up` on the top singular vectors of that sum with `down` at
+  zero. The run still starts at Base. The sketch reads the flow loss alone, takes about 2 min
+  on the int8 plan, and draws its samples, σ and noise from RNGs of its own, so the training
+  steps draw what they would without it. The init is saved as
+  `<output stem>/<stem>_init.safetensors`; `init_lora` = that file skips the sketch.
+
+Blind reads on two artist sets (53 and 79 images, rank 32, 16 epochs, one seed each; private
+experiment): blocks 21–41 level with every block, the σ draw picked on 10 of 12 rows, `up_init
+grad` on 8 of 12. The directions are each set's own: another set's top 8 hold 0.12–0.27 of a
+set's shared gradient against 0.52–0.73 for its own, so there is no shared basis file. Not tried: i2i, natural-language and `layout_json` caches, the SFT
+model, ranks other than 32.
+
+With self-distillation, layer the two configs: `--config configs/moss/selfdistill.toml --config
+configs/moss/lora_selective.toml`. The teacher's window (σ ≥ 0.95) then holds about 29 % of the
+steps against 10 % at the default draw; this combination has not been trained.
+
 ## Research flags
 
 Advanced, not recommended: `--repa_weight` / `--repa_layer` / `--repa_pe_root` (relational
@@ -269,6 +295,8 @@ REPA, parked, `_archive/moss_lora/repa.md`); `--ref_timestep` / `--ref_isolate` 
 - Position clauses on RoPE h / w (`clause_hw`, on in `lora.toml`): `docs/moss/methods/clause_hw.md`.
 - Self-distilled LoRA (experimental, `configs/moss/selfdistill.toml`, the GUI's Recipe
   dropdown): `docs/moss/experimental/self_distill.md`.
+- The selective style preset (experimental, `configs/moss/lora_selective.toml`, the GUI's
+  Recipe dropdown): the section below.
 - Speed: `docs/moss/optimization/`.
 - Unbuilt or closed designs: `docs/moss/proposal/`.
 - LoRA / sampler A/B grids: `bench/moss_ab/`; colorize and tone evals:

@@ -641,11 +641,31 @@ class TrainRequest(Request):
         "so down · x̄ = 0 at init",
         choices=("kaiming", "weight_svd", "weight_svd_nodc"),
     )
+    up_init: str = _f(
+        "zero",
+        "lora only, up-projection init: zero, or grad: before the first step, "
+        "grad_init_samples backward passes at the base weights (no update) sum each "
+        "up's gradient, then up = the top-rank left singular vectors of that sum "
+        "(the set's shared output directions; each column at the kaiming down's "
+        "row norm 1/sqrt 3) and down = 0, so the run still starts at Base. "
+        "The sketch reads the flow loss alone, draws from its own RNGs and is "
+        "saved as <output stem>/<stem>_init.safetensors (init_lora takes it back "
+        "and skips the sketch). Stamped as up_init (private experiment)",
+        choices=("zero", "grad"),
+        advanced=True,
+    )
+    grad_init_samples: int = _f(
+        160,
+        "up_init grad: backward passes in the sketch (0.77 s each on the int8 "
+        "plan with blocks 21-41). Fitted on 80 / 160 passes, the top 8 directions "
+        "hold 0.47 / 0.50 of a held-out half's shared gradient (private experiment)",
+        advanced=True,
+    )
     init_lora: str = _f(
         "",
         "a LoRA file (one of this trainer's saves) the adapters start from instead of "
-        "down_init; its algo, rank, alpha and targets must match the run's. The file's "
-        "name is stamped in the LoRA metadata",
+        "down_init / up_init; its algo, rank, alpha and targets must match the run's. "
+        "The file's name is stamped in the LoRA metadata",
         advanced=True,
     )
     svd_slice: int = _f(
@@ -790,17 +810,6 @@ class TrainRequest(Request):
         "(caststation)'); needed by delta_rows=trigger and stamped with it",
         advanced=True,
     )
-    trigger_registers: int = _f(
-        0,
-        "learned text rows inserted after the trigger's last token row, only in "
-        "captions that hold --trigger (an empty or trigger-free prompt gets none). "
-        "Initialised as copies of the template's prompt-constant 'user' row, "
-        "trained with AdamW at register_lr, saved in the LoRA as 'registers' and "
-        "stamped as trigger_registers. Under delta_rows=trigger the adapter delta "
-        "also covers these rows. 0 = off",
-        advanced=True,
-    )
-    register_lr: float = _f(2e-3, "AdamW lr of trigger_registers", advanced=True)
     preserve_weight: float = _f(
         0.0,
         "weight of the trigger-preservation term: on the same noisy latent and "

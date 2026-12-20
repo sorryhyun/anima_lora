@@ -13,8 +13,8 @@ the PNGs are written.
 Under block swap each forward is followed by ``attached.prepare`` (the
 training schedule leaves the head evicted after a forward no backward follows,
 as the distill teacher's does), and the skipped block 22 runs its swap hooks
-through ``transformer.skip_hook``. Not with reference latents (i2i), trigger
-registers or ``delta_rows``.
+through ``transformer.skip_hook``. Not with reference latents (i2i) or
+``delta_rows``.
 """
 
 from __future__ import annotations
@@ -90,10 +90,8 @@ class Sampler:
             )
         if any(s.load_ref is not None for s in samples):
             raise SystemExit("sample_prompts does not run on an i2i cache")
-        if req.trigger_registers or req.delta_rows != "all":
-            raise SystemExit(
-                "sample_prompts does not run with trigger_registers / delta_rows"
-            )
+        if req.delta_rows != "all":
+            raise SystemExit("sample_prompts does not run with delta_rows")
         if req.sample_width % 16 or req.sample_height % 16:
             raise SystemExit("sample_width / sample_height: multiples of 16")
         from library.moss.generation.conditioning import cached_embeds

@@ -21,11 +21,7 @@ from library.moss.requests import GenerateRequest, TrainRequest
 # fallback when no other recipe's fields match.
 RECIPES = (
     ("lora", "configs/moss/lora.toml", ()),
-    (
-        "trigger_registers",
-        "configs/moss/lora_trigger_registers.toml",
-        ("delta_rows", "trigger_registers"),
-    ),
+    ("selective", "configs/moss/lora_selective.toml", ("up_init",)),
     ("selfdistill", "configs/moss/selfdistill.toml", ("distill",)),
 )
 # Kept when a recipe is picked: paths, the variant, and the plan's fields.

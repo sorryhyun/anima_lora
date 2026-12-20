@@ -20,6 +20,7 @@ rank = 32
 # alpha = 128.0                # unset: 128 for lora, = rank for lokr / loha
 # factor = -1                  # lokr only
 down_init = "kaiming"          # lora only: kaiming | weight_svd | weight_svd_nodc (weight_svd feeds 4-6x more input DC; private experiment)
+up_init = "zero"               # lora only: zero | grad (up on the set's shared gradient directions, down zero; configs/moss/lora_selective.toml)
 # mod_rank = 16                # opt-in: also adapt shared_block_modulation (timestep shift/scale/gate, shared by all 42 blocks); lora only
 # mod_alpha = 90.5             # unset: alpha · sqrt(mod_rank / rank)
 # svd_slice = 0                # weight_svd only: window [k·r, (k+1)·r) of W0's basis
