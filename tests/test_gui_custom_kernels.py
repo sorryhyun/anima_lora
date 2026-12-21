@@ -24,6 +24,7 @@ def test_recommended_stack_keeps_the_torch_minor(monkeypatch):
     monkeypatch.setattr(U, "_libstdcxx_has", lambda _: True)
     assert CK.recommended_stack("linux_x86_64") == "2.14-sm120-fp32div"
     assert CK.recommended_stack("linux_x86_64", "2.15-sm120") == "2.15-sm120-fp32div"
+    assert CK.recommended_stack("linux_x86_64", "2.16-sm120") == "2.16-sm120-fp32div"
     monkeypatch.setattr(U, "_libstdcxx_has", lambda _: False)
     assert CK.recommended_stack("linux_x86_64", "2.15-sm120-fp32div") == "2.15-sm120"
     assert CK.recommended_stack("win_amd64", "2.15-sm120") == "2.14-sm120-fp32div"

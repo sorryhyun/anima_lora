@@ -3,7 +3,7 @@
 The custom kernels are our FlashAttention build (``flash-attn`` with an ``sm120``
 local version) and our comfy-kitchen build (``+anima`` local version), installed
 by the ``fa2-sm120`` / ``fa2-sm120-fp32div`` torch stacks and their Linux-only
-torch 2.15 twins (``scripts/update.py``).
+torch 2.15 / 2.16 twins (``scripts/update.py``).
 The expected versions come from the wheel URLs in ``pyproject.toml``'s
 ``fa2-sm120-fp32div`` group for this platform.
 """
@@ -110,9 +110,9 @@ def recommended_stack(tag: str | None, saved: str | None = None) -> str | None:
     if tag == "linux_x86_64":
         from scripts.update import _libstdcxx_has
 
-        # A box on an opt-in torch 2.15 stack keeps torch 2.15; both minors pin
-        # the same Linux FA and comfy-kitchen wheels.
-        torch = "2.15" if saved and saved.startswith("2.15") else "2.14"
+        # A box on an opt-in torch 2.15 / 2.16 stack keeps its minor; every minor
+        # pins the same Linux FA and comfy-kitchen wheels.
+        torch = saved[:4] if saved and saved.startswith(("2.15", "2.16")) else "2.14"
         # The Linux comfy-kitchen wheel needs libstdc++ from GCC 13+.
         if _libstdcxx_has(b"GLIBCXX_3.4.31"):
             return f"{torch}-sm120-fp32div"
