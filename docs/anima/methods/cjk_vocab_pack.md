@@ -11,7 +11,7 @@ itself if the default is missing. Setting the key to `""` turns the whole path
 off (stock tokenizer).
 
 Public pack: <https://huggingface.co/sorryhyun/anima-vocab-pack-cjk>
-(`anima_cjk_vocab_pack_jp_v1.{safetensors,json}`, ~285 MB; the model card carries the
+(`anima_cjk_vocab_pack_jp_v2.{safetensors,json}`, ~285 MB; `_jp_v1` stays there; the model card carries the
 training label). The builder is `_archive/bench/cjk_adapter/build_ext.py` (ext table) +
 `_archive/scripts/distill_cjk/` (corpus builders under `corpus/`, cache, distill) — see
 [Rebuilding a pack](#rebuilding-a-pack).
@@ -38,10 +38,10 @@ rows; rendering them is not trained.
 ## Default on, how to turn off
 
 ```bash
-make download-models              # first-run set — includes the pack (→ models/vocab_packs/anima_cjk_vocab_pack_jp_v1.{safetensors,json})
+make download-models              # first-run set — includes the pack (→ models/vocab_packs/anima_cjk_vocab_pack_jp_v2.{safetensors,json})
 make download-vocab-pack          # re-fetch just the pack
 # configs/base.toml (the shipped default)
-vocab_pack = "models/vocab_packs/anima_cjk_vocab_pack_jp_v1"
+vocab_pack = "models/vocab_packs/anima_cjk_vocab_pack_jp_v2"
 # off: stock tokenizer
 vocab_pack = ""
 make preprocess-te ARGS=--overwrite   # after any change, only if a caption carries CJK (see below)
@@ -59,7 +59,7 @@ line. A custom `vocab_pack` path is never auto-fetched: a missing pair there is 
 | `make preprocess-te` | forwarded automatically when the key is set | Caches are encoded through the pack (T5 ids and `crossattn_emb`) and stamped with its digest. |
 | `inference.py` / `make test` / `make gen` | `--vocab_pack PREFIX` overrides, `--no_vocab_pack` forces off, default = the key | Tokenizer + `llm_adapter.embed` hook, same table as the caches. |
 | `GenerationRequest` | `vocab_pack=…` / `no_vocab_pack=True` | `examples/09_cjk_vocab_pack.py`; the diffusers variant is `examples/10_cjk_vocab_pack_diffusers.py`. |
-| ComfyUI | `AnimaVocabPackLoader` (Adapter node ≥ 3.9; `_jp_v1` needs ≥ 3.14) | Same hook design. `AnimaMergedLoader` (≥ 3.15) loads a DiT with the pack merged in (see below). |
+| ComfyUI | `AnimaVocabPackLoader` (Adapter node ≥ 3.9; `_jp_v1` needs ≥ 3.14, `_jp_v2` ≥ 3.18) | Same hook design. `AnimaMergedLoader` (≥ 3.15) loads a DiT with the pack merged in (see below). |
 | Python | `anima_lora.load_vocab_pack` / `attach_vocab_pack` / `VocabPack` | Primitives in `library/anima/vocab_pack.py`; `ext_vocab.py` owns the encoder + digest. |
 
 ## What it patches
@@ -122,18 +122,32 @@ EN-only datasets are unaffected either way (identical ids, identical caches).
   continuation, without SentencePiece's leading `▁` (when that text does not
   start with whitespace): `"ぐ".` closes on `".` as stock T5 closes an English
   quote, where a pack without the key writes `▁"` `.`. The key changes the pack
-  digest. No published pack carries it, and the ComfyUI node does not apply it
-  (it tokenizes such a pack as if the key were absent).
+  digest. `_jp_v2` carries it; the ComfyUI node applies it from 3.18.0 (an
+  older node tokenizes such a pack as if the key were absent).
 - json `space_t5: true` writes a run of whitespace between two routed characters
   as T5's own space piece `▁` among the ids: `"あ い"` is `あ` `▁` `い`, where a pack
   without the key leaves no id for the space. A space beside a Hangul character
   and the full-width space (routed, a row of its own) are unchanged. The key
-  changes the pack digest. No published pack carries it, and the ComfyUI node
-  does not apply it.
+  changes the pack digest. `_jp_v2` carries it; the ComfyUI node applies it
+  from 3.18.0.
 - `ext_vocab.materialize` refuses a pack that carries a line block
   (`mapping["line"]`).
 
-## The published pack: `_jp_v1`
+## The published pack: `_jp_v2`
+
+The default since 2026-12-21. `_jp_v2_preview`'s rows trained further on an OCR
+reader's read of images generated with each row, one glyph at a time, plus 304
+jōyō kanji no earlier pack trained, baked onto the punct pack with `glyph_route`,
+`join_t5` and `space_t5`; digest `4222fe1c6521…`. 1 872 trained rows (hiragana
+81, katakana 84, kanji 1 694, marks 13); 27 kanji stay at `_jp_v1`'s rows. The
+304 new kanji come from one flow-matching pass with no glyph steps and draw
+rarely. Trained glyph list: `anima_cjk_vocab_pack_jp_v2_trained.json` on the
+Hub; what changed against the preview is on the model card. Needs this repo's
+`ext_vocab.py` from v2.8.0 or the ComfyUI node ≥ 3.18.0: an older encoder loads
+it without error but ignores the two keys. Moving caches from `_jp_v1`: `make
+preprocess-te ARGS=--overwrite` for CJK captions.
+
+## The previous pack: `_jp_v1`
 
 1 573 trained rows (kana 163, kanji 1 410) on the punct pack (`_preview51`'s
 encode rules and its retrained marks `～ … ♡ ♥ 、 。「」`, carried as is); digest
@@ -157,7 +171,8 @@ about a third smaller. Moving caches from `_preview51`: `make preprocess-te
 ARGS=--overwrite` for CJK captions.
 
 **ComfyUI without a pack loader:** `sorryhyun/anima-jp-extended` is the base
-DiT with `_jp_v1` merged in (`scripts/toolkits/merge_vocab_pack.py` →
+DiT with a pack merged in (`anima_jp_extended_v2.safetensors`: `_jp_v2`, node
+≥ 3.18.0; `anima_jp_extended.safetensors`: `_jp_v1`) (`scripts/toolkits/merge_vocab_pack.py` →
 `merge_pack_into_dit`: the rows as `llm_adapter.ext_embed.weight`, the JSON in
 `ss_ext_pack_mapping`), loaded by `AnimaMergedLoader` (Adapter node ≥ 3.15.0).
 A stock UNet loader loads it as plain Anima. anima_lora does not read the
