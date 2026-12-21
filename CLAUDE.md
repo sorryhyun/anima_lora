@@ -1,13 +1,7 @@
 # CLAUDE.md
 
-**Do not use term bit-exact and do not be obsessed.**
-
-Orientation and invariants for this repository. Task-shaped detail lives in skills (`ls
-.claude/skills`) and in the nested `CLAUDE.md` files: `library/moss/`, `library/qwen21/`,
-`configs/`, `networks/`, `gui/`.
-
-**Read memory before the first action of a session.** Only the `MEMORY.md` index loads by
-itself. Read the memory files whose index line bears on the task.
+Orientation and invariants for this repository. Task-shaped detail lives in the nested
+`CLAUDE.md` files: `library/moss/`, `library/qwen21/`, `configs/`, `networks/`, `gui/`.
 
 ## What this repo is
 
@@ -263,7 +257,7 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 
 - What each kind of text holds: a `README.md` guides a first-time reader or indexes its
   folder; a comment says why the code is written that way; a docstring says what the file or
-  function does. Rules for working here live in the `CLAUDE.md` files and the skills.
+  function does. Rules for working here live in the `CLAUDE.md` files.
 - **The research lines live in an optional private checkout** (`../anima_research`), found
   through `library.env.research_root()` (`$ANIMA_RESEARCH_ROOT`, else the gitignored `project`
   link, which is being retired). Public code runs without it: a path into it is guarded with a
