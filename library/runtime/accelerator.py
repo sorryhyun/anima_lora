@@ -15,6 +15,7 @@ from typing import Optional
 
 import torch
 from accelerate import Accelerator
+from accelerate.utils import DataLoaderConfiguration
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,11 @@ def prepare_accelerator(args: argparse.Namespace):
         log_with=log_with,
         project_dir=logging_dir,
         dynamo_backend=dynamo_backend,
+        # A blocking batch copy waits for all queued GPU work. Only pinned
+        # memory copies asynchronously.
+        dataloader_config=DataLoaderConfiguration(
+            non_blocking=bool(getattr(args, "dataloader_pin_memory", False))
+        ),
     )
     print("accelerator device:", accelerator.device)
     return accelerator

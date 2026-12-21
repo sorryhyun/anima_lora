@@ -755,10 +755,13 @@ def _log_step(
         or (state.global_step >= args.max_train_steps)
     )
 
-    current_loss = loss.detach().item()
-    state.loss_recorder.add(epoch=epoch, step=step, loss=current_loss)
-    avr_loss: float = state.loss_recorder.moving_average
-    logs = {"avr_loss": avr_loss}
+    # The recorder keeps the loss on the card; only a log step reads it back.
+    state.loss_recorder.add(epoch=epoch, step=step, loss=loss)
+    logs = {}
+    if should_log_step:
+        current_loss = state.loss_recorder.last
+        avr_loss: float = state.loss_recorder.moving_average
+        logs["avr_loss"] = avr_loss
     _unwrapped_net = state.accelerator.unwrap_model(state.network)
     # get_router_entropy costs D2H syncs, so refresh only on log cadence.
     if getattr(_unwrapped_net, "_use_hydra", False) and should_log_step:

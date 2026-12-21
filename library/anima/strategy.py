@@ -176,8 +176,9 @@ class AnimaTextEncodingStrategy(TextEncodingStrategy):
             return
         device = device_tensor.device
         rates = caption_dropout_rates.to(device, non_blocking=True)
-        # No `.any()` early-out: that would force a GPU sync. Indexed
-        # assignment with an all-False mask is a cheap no-op on device.
+        # No `.any()` early-out: that would force a GPU sync. `x[mask] = scalar`
+        # is a masked fill and stays on the device; `x[mask] = tensor` is not
+        # (it counts the mask on the host), so the uncond rows go through where().
         drop_mask = torch.rand(rates.shape[0], device=device) < rates
 
         if prompt_embeds is not None:
@@ -200,7 +201,11 @@ class AnimaTextEncodingStrategy(TextEncodingStrategy):
                     u = torch.nn.functional.pad(u, (0, 0, 0, S - u.shape[1]))
                 elif u.shape[1] > S:
                     u = u[:, :S, :]
-                crossattn_emb[drop_mask] = u.to(crossattn_emb.dtype)
+                crossattn_emb.copy_(
+                    torch.where(
+                        drop_mask.view(-1, 1, 1), u.to(crossattn_emb), crossattn_emb
+                    )
+                )
             else:
                 crossattn_emb[drop_mask] = 0
 

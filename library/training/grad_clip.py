@@ -70,7 +70,7 @@ class GradClipper:
             return filled.median() * self.k
         if self.max_norm == 0.0:
             return None
-        return torch.tensor(self.max_norm, device=device, dtype=torch.float32)
+        return torch.full((), self.max_norm, device=device, dtype=torch.float32)
 
     def _band(self, sigma: torch.Tensor, device) -> torch.Tensor:
         if self._edges is None:
@@ -86,14 +86,20 @@ class GradClipper:
     def _band_cap(
         self, b: torch.Tensor, fallback: Optional[torch.Tensor]
     ) -> torch.Tensor:
-        med = self._bands[b].nanmedian() * self.k
+        # Indexing with a 0-d tensor (``x[b]``) and the dimless ``nanmedian()``
+        # both read a value back to the host on CUDA; these forms do not.
+        row = b.reshape(1)
+        med = self._bands.index_select(0, row).nanmedian(dim=1).values[0] * self.k
         if fallback is None:
             fallback = torch.full_like(med, float("inf"))
-        return torch.where(self._band_n[b] >= self.band_warmup, med, fallback)
+        count = self._band_n.index_select(0, row)[0]
+        return torch.where(count >= self.band_warmup, med, fallback)
 
     def _record_band(self, b: torch.Tensor, norm: torch.Tensor) -> None:
-        self._bands.index_put_((b, self._band_n[b] % self.window), norm)
-        self._band_n.index_add_(0, b.reshape(1), torch.ones_like(b).reshape(1))
+        row = b.reshape(1)
+        col = self._band_n.index_select(0, row) % self.window
+        self._bands.index_put_((row, col), norm.reshape(1))
+        self._band_n.index_add_(0, row, torch.ones_like(row))
 
     def _record(self, norm: torch.Tensor) -> None:
         if self.mode != "median":
