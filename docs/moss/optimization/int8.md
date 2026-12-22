@@ -192,7 +192,7 @@ i2i was not scored. Measured in our private experiments.
 reports this upstream. [`sorryhyun/comfy-kitchen`](https://github.com/sorryhyun/comfy-kitchen/tree/anima)
 divides in fp32, so a bf16 input gives the fp32 input's output. Its v0.2.43 wheels (Linux x86_64
 and aarch64, Windows; sm_75 to sm_120) are on the
-[`v0.2.43-anima.4`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.4)
+[`v0.2.43-anima.5`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.5)
 release, and every install takes them (`[tool.uv.sources]` in `pyproject.toml`).
 `library.int8.linear.kernel_divides_fp32()` probes the kernel once on the card. On a fixed one
 `Int8TrainLinear.forward` passes its input through (an fp32 input stays fp32, so the forward

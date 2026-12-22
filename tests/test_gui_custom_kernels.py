@@ -16,7 +16,7 @@ def test_expected_versions_cover_our_wheels_on_each_platform():
 
 
 def test_kernel_current_needs_the_pinned_build():
-    pinned = "0.2.43+anima.4"
+    pinned = "0.2.43+anima.5"
     assert CK.Kernel("comfy-kitchen", pinned, pinned, True).current
     assert not CK.Kernel("comfy-kitchen", "0.2.43+anima.3", pinned, True).current
     assert not CK.Kernel("comfy-kitchen", "0.2.40", pinned, False).current

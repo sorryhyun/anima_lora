@@ -217,9 +217,9 @@ anime-tools = { git = "https://github.com/sorryhyun/anime_tools", tag = "v0.21.1
 # RTX 50 the fast ConvRot quantizer with the same codes. Kernels for sm_75 to sm_120, HIP
 # in the x86_64 wheels. Any other platform takes PyPI's.
 comfy-kitchen = [
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
 ]
 torch = [
     { index = "pytorch-cu134", group = "fa2-sm120-215" },

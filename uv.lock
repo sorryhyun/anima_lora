@@ -436,9 +436,9 @@ dependencies = [
     { name = "comfy-angle" },
     { name = "comfy-cli" },
     { name = "comfy-kitchen", version = "0.2.40", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'linux' and sys_platform != 'win32')" },
-    { name = "comfy-kitchen", version = "0.2.43+anima.4", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
-    { name = "comfy-kitchen", version = "0.2.43+anima.4", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "comfy-kitchen", version = "0.2.43+anima.4", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "comfy-kitchen", version = "0.2.43+anima.5", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "comfy-kitchen", version = "0.2.43+anima.5", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "comfy-kitchen", version = "0.2.43+anima.5", source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "comfyui-embedded-docs" },
     { name = "comfyui-frontend-package" },
     { name = "comfyui-workflow-templates" },
@@ -654,9 +654,9 @@ requires-dist = [
     { name = "comfy-angle" },
     { name = "comfy-cli", specifier = ">=1.10.3" },
     { name = "comfy-kitchen", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'linux' and sys_platform != 'win32')", specifier = ">=0.2.40" },
-    { name = "comfy-kitchen", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" },
-    { name = "comfy-kitchen", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
-    { name = "comfy-kitchen", marker = "sys_platform == 'win32'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl" },
+    { name = "comfy-kitchen", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" },
+    { name = "comfy-kitchen", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
+    { name = "comfy-kitchen", marker = "sys_platform == 'win32'", url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-win_amd64.whl" },
     { name = "comfyui-embedded-docs", specifier = "==0.5.15" },
     { name = "comfyui-frontend-package", specifier = "==1.57.4" },
     { name = "comfyui-workflow-templates", specifier = "==0.11.97" },
@@ -1269,13 +1269,13 @@ wheels = [
 
 [[package]]
 name = "comfy-kitchen"
-version = "0.2.43+anima.4"
-source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" }
+version = "0.2.43+anima.5"
+source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" }
 resolution-markers = [
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
 ]
 wheels = [
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:18a8195d23f1dc2d2d0991454c08959fc86d5bb1825d47b6b491e706c8ee186f" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bc54cba2926bd2615ea5b0cd4bc6dc68411921be17748bff3bdf08bc77af8a55" },
 ]
 
 [package.metadata]
@@ -1293,13 +1293,13 @@ provides-extras = ["cublas", "tilelang", "dev", "build"]
 
 [[package]]
 name = "comfy-kitchen"
-version = "0.2.43+anima.4"
-source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
+version = "0.2.43+anima.5"
+source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 wheels = [
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5ae5a5dd034990c1bfb65d73e68afad0707bb069439b99a5da36f52588077c61" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c773397daedfe9cc40faa14cc93f0d4d55610c7a3b0482b3480ebc9f9905ede2" },
 ]
 
 [package.metadata]
@@ -1317,13 +1317,13 @@ provides-extras = ["cublas", "tilelang", "dev", "build"]
 
 [[package]]
 name = "comfy-kitchen"
-version = "0.2.43+anima.4"
-source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl" }
+version = "0.2.43+anima.5"
+source = { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-win_amd64.whl" }
 resolution-markers = [
     "sys_platform == 'win32'",
 ]
 wheels = [
-    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl", hash = "sha256:7aba24086b051067a7f9e23fc6a55dfd77791e4b19c8e2ed7b5cab644eb26485" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.5/comfy_kitchen-0.2.43%2Banima.5-cp312-abi3-win_amd64.whl", hash = "sha256:2aec33d07dbd3927b65790f3ac912a2b68cb0ed2cd06e9ab9f06499320650ebc" },
 ]
 
 [package.metadata]
