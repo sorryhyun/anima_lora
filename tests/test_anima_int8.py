@@ -511,11 +511,9 @@ def test_lora_module_down_from_the_quantizer_read_matches_its_own(
     """An Anima LoRA module on an int8 base linear, its down from ``forward_proj``
     against its own ``_down``, on the same weights: the output, ``dx`` and both
     gradients within the MOSS adapter's bounds (``test_moss_int8.py``). ``scaled``: the
-    channel scale folded into the projection instead of multiplying ``x``. The separate
-    down multiplies by a bf16 ``inv_scale`` and the fold keeps it fp32, so there the
-    down gradient is held against an fp32 reference: the fold is the closer of the two,
-    both within the bf16 rank GEMMs' rounding (about 3e-3 against fp32 on either
-    path)."""
+    channel scale folded into the projection. The step-expert module's separate down
+    scales ``x`` in bf16 instead, so there the down gradient is held against an fp32
+    reference, within the bf16 rank GEMMs' rounding (about 3e-3 on either path)."""
     import library.int8.linear as int8_linear
 
     lin = proj_linear()
@@ -550,7 +548,7 @@ def test_lora_module_down_from_the_quantizer_read_matches_its_own(
         xs = x0.to(torch.bfloat16).float().reshape(-1, PK) * mod.inv_scale.float()
         ref = mod.scale * (g.float().reshape(-1, PN) @ up).T @ xs
         d_down = rel(fused[2], ref)
-        assert d_down < rel(plain[2], ref), (d_down, rel(plain[2], ref))
+        assert rel(plain[2], ref) < 5e-3, rel(plain[2], ref)
     assert y < 3e-3 and dx < 1e-3 and d_down < (5e-3 if scaled else 1e-3), (
         y,
         dx,

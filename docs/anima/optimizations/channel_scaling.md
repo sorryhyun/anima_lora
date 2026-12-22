@@ -38,9 +38,16 @@ At network build (`networks/lora_anima/factory.py::_load_channel_scales`):
 At forward (`networks/lora_modules/{lora,hydra,step_expert}.py`):
 
 ```python
-x_lora = self._rebalance(x)   # x * inv_scale, in the activation dtype
-lx = F.linear(x_lora, self.lora_down.weight.to(x_lora.dtype))
+# LoRA, training: the scale on the weight, in fp32
+lx = F.linear(x, (self.lora_down.weight.float() * inv_scale).to(x.dtype))
+# Hydra, step_expert, and every eval forward: the scale on the activation
+lx = F.linear(self._rebalance(x), self.lora_down.weight.to(x.dtype))
 ```
+
+The two are the same function. On the weight, no scaled copy of the activation is written (8.6 GB of
+a micro-step's memory traffic at 4.1k tokens): a compiled bf16 soup step went from 543 to 530–535 ms
+on an RTX 5070 Ti, and the bf16 rounding error against fp32 from 3.3e-3 to 2.4e-3 on the down's
+output and gradient. The int8 base linears fold it the same way.
 
 The forward is bit-equivalent at init (`(x · s⁻¹) @ (down · s)ᵀ == x @ downᵀ`); the *only* effect is on optimization geometry, and that effect is Adam-specific. The per-column gradient is divided by `s[c]` (verified numerically: per-column grad-norm ratio matches `1/s` with corr 1.0000), and since Adam takes ~uniform per-element steps regardless of gradient scale, each channel's per-step output leverage changes from `mean|x[c]|` to `mean|x[c]|^(1-α)`. At α=0.5, dominance (max/mean leverage) on the shipped calibration drops from ~13–80× to ~3.8–9.3× (`mlp.layer1` worst); `cross_attn.kv` (T5-sourced) is already clean at 1.8× so the rebalance is a near no-op there. AdamW's decoupled weight decay is a uniform per-coordinate shrink, so the reparameterization doesn't interact with it.
 

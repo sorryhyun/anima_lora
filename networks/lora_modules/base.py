@@ -153,6 +153,15 @@ class BaseLoRAModule(torch.nn.Module):
             return x
         return x * self.inv_scale.to(device=x.device, dtype=x.dtype)
 
+    def _fold_scale(self, down: torch.Tensor) -> torch.Tensor:
+        """``down · diag(inv_scale)`` in fp32: ``_rebalance`` moved onto the weight, so
+        the rank GEMM reads the base linear's own input and no scaled copy of the
+        activation is written (nor recomputed in the backward)."""
+        if not self._has_channel_scale:
+            return down
+        scale = self.inv_scale.to(down.device, torch.float32)
+        return down.float() * scale.unsqueeze(0)
+
     def _apply_rank_dropout(self, lx: torch.Tensor):
         if self.rank_dropout is not None and self.training:
             mask = (
@@ -199,11 +208,10 @@ class BaseLoRAModule(torch.nn.Module):
 
             # Rank GEMMs run in the model compute dtype (org_forwarded.dtype), not
             # x.dtype — AdaLN's LayerNorm hands fp32 under autocast(bf16), which
-            # would leave the rank path fp32 (OOMs in _rebalance). Pinned by
+            # would leave the rank path fp32 (OOMs). Pinned by
             # tests/test_lora_dtype_policy.py.
             work = org_forwarded.dtype
-            x_lora = self._rebalance(x.to(work))
-            lx = self._down(x_lora, work)
+            lx = self._down(x.to(work), work)
         lx = self._gate(lx, work)
         if self.dropout is not None:
             lx = torch.nn.functional.dropout(lx, p=self.dropout)
@@ -237,9 +245,7 @@ class BaseLoRAModule(torch.nn.Module):
         from library.int8 import SAVE_TAG
         from library.lines.adapters import PROJ_DTYPE
 
-        p = self._proj_down()
-        if self._has_channel_scale:
-            p = p.float() * self.inv_scale.to(p.device, torch.float32).unsqueeze(0)
+        p = self._fold_scale(self._proj_down())
         with torch.fx.traceback.annotate({SAVE_TAG: True}):
             return base.forward_proj(x, p.to(PROJ_DTYPE))
 
@@ -253,7 +259,8 @@ class BaseLoRAModule(torch.nn.Module):
         casts back to ``work``). Override to gate differently."""
         return lx * self._timestep_mask
 
-    def _down(self, x_lora: torch.Tensor, work: torch.dtype) -> torch.Tensor:
+    def _down(self, x: torch.Tensor, work: torch.dtype) -> torch.Tensor:
+        """The down GEMM on the raw ``x`` (in ``work``), channel scale included."""
         raise NotImplementedError(
             f"{type(self).__name__} uses the forward scaffold but does not "
             "implement _down"

@@ -82,7 +82,8 @@ class StepExpertLoRAModule(BaseLoRAModule):
             )
         self._step = int(k)
 
-    def _down(self, x_lora, work):
+    def _down(self, x, work):
+        x_lora = self._rebalance(x)
         return torch.nn.functional.linear(x_lora, self.lora_down.weight.to(work))
 
     def _proj_down(self):

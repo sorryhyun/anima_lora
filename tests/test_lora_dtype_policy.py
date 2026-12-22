@@ -258,3 +258,68 @@ def test_lora_channel_scale_absorption_preserves_output():
     assert torch.allclose(
         y_plain.float(), y_scaled.float(), atol=_CS_ATOL, rtol=_CS_RTOL
     )
+
+
+def test_lora_channel_scale_folds_into_the_down():
+    """The training forward puts ``inv_scale`` on the down weight in fp32. Against the
+    fp32 function, the output, ``dx`` and both gradients are no further than with the
+    scale on the bf16 activation, and the down GEMM reads the base linear's ``x``."""
+    from networks.lora_modules.lora import LoRAModule
+
+    torch.manual_seed(0)
+    base = torch.nn.Linear(256, 192, bias=False).to(torch.bfloat16)
+    base.weight.requires_grad_(False)
+    module = LoRAModule(
+        "m",
+        base,
+        multiplier=1.0,
+        lora_dim=16,
+        alpha=16,
+        channel_scale=_make_channel_scale(256),
+    )
+    with torch.no_grad():
+        module.lora_up.weight.copy_(torch.randn_like(module.lora_up.weight) * 0.1)
+    module.apply_to()
+    module.train()
+    x0 = torch.randn(2, 128, 256, dtype=torch.bfloat16)
+    g = torch.randn(2, 128, 192)
+    down, up = module.lora_down.weight, module.lora_up.weight
+
+    def shipped(x):
+        return module.forward(x) - module.org_forward(x)
+
+    def on_activation(x):
+        lx = F.linear(x * module.inv_scale.to(x.dtype), down.to(x.dtype))
+        return F.linear(lx, up.to(x.dtype)) * module.scale
+
+    def reference(x):
+        lx = F.linear(x.float() * module.inv_scale, down.float())
+        return F.linear(lx, up.float()) * module.scale
+
+    def grads(fn):
+        module.zero_grad(set_to_none=True)
+        x = x0.clone().requires_grad_()
+        y = fn(x)
+        y.backward(g.to(y.dtype))
+        return [t.detach().float().clone() for t in (x.grad, down.grad, up.grad)]
+
+    def rel(a, b):
+        return float((a - b).norm() / b.norm())
+
+    seen = []
+    linear = F.linear
+
+    def spy(x, w, *a, **k):
+        seen.append((x, tuple(w.shape)))
+        return linear(x, w, *a, **k)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(torch.nn.functional, "linear", spy)
+        module.forward(x0)
+    assert [x is x0 for x, shape in seen if shape == (16, 256)] == [True]
+
+    ref = grads(reference)
+    fold = [rel(a, b) for a, b in zip(grads(shipped), ref)]
+    act = [rel(a, b) for a, b in zip(grads(on_activation), ref)]
+    assert all(e < 1e-2 for e in fold), fold
+    assert fold[1] < act[1], (fold, act)

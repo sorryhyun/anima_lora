@@ -225,10 +225,11 @@ class LoRAModule(BaseLoRAModule):
             self.lora_down.weight.data, grad_basis, lora_name=self.lora_name
         )
 
-    def _down(self, x_lora, work):
+    def _down(self, x, work):
         if isinstance(self.lora_down, torch.nn.Linear):
-            return torch.nn.functional.linear(x_lora, self.lora_down.weight.to(work))
-        return self.lora_down(x_lora)  # Conv2d
+            down = self._fold_scale(self.lora_down.weight)
+            return torch.nn.functional.linear(x, down.to(work))
+        return self.lora_down(self._rebalance(x))  # Conv2d
 
     def _proj_down(self):
         if isinstance(self.lora_down, torch.nn.Linear):
