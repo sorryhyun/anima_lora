@@ -8,7 +8,7 @@ block's LSE, dP sum and dO scale ahead of dQ, which shortens the ``s_acc=1`` bac
 the ``s_acc=0`` one by up to 1.4%; 261222 can write O in fp16, ``out_dtype``, which nothing here
 asks for) ships one wheel per card generation, so it is an
 opt-in dependency group, not the default pin: ``fa2-sm120`` for the RTX 50-series, ``fa2-sm80``
-for the 30 and 40-series (the same patches; run on no card yet, 2026-12-22). Wheels are
+for the 30 and 40-series (the same patches). Wheels are
 ``cp310-abi3`` on torch's stable ABI (torch 2.12+, CUDA 13), for Linux and
 Windows alike, and hold head dims 64, 96, 128 and 256 (96: PaddleOCR-VL's tower at 72; 256:
 OvisOCR3's LM full attention). The wheel URLs in ``pyproject.toml`` must come from ``TAG``
