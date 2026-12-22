@@ -455,6 +455,9 @@ class AnimaTextEncoderOutputsCachingStrategy(TextEncoderOutputsCachingStrategy):
         torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, Optional[torch.Tensor]
     ]:
         """Tokenize, encode, and optionally run LLM adapter. Returns typed CPU tensors."""
+        from library.anima.caption_text import training_caption
+
+        captions = [training_caption(c, tokenize_strategy) for c in captions]
         tokens_and_masks = tokenize_strategy.tokenize(captions)
         with torch.no_grad():
             prompt_embeds, attn_mask, t5_input_ids, t5_attn_mask = (

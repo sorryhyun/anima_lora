@@ -16,6 +16,7 @@ import torch
 
 from anime_tools.captions.position_clauses import compose_caption, parse_caption
 
+from library.anima.caption_text import line_feeds, training_caption
 from library.io.cache import TE_CACHE_SUFFIX, resolve_cache_path
 from library.preprocess._dataset import PreprocessStats, walk_images
 from library.preprocess._progress import ProgressFn
@@ -379,6 +380,7 @@ def cache_text_embeddings(
     if progress is not None:
         progress(0, total=len(entries))
 
+    named = 0  # images with a quoted line left out (untrained pack rows)
     for batch_start in range(0, len(entries), batch_size):
         batch = entries[batch_start : batch_start + batch_size]
 
@@ -408,7 +410,13 @@ def cache_text_embeddings(
         per_image_rows = [
             _rows_for(img_path, caption) for img_path, caption, _ in to_encode
         ]
-        all_captions = [text for rows in per_image_rows for _, text in rows]
+        # The caption files keep the text as read; what is encoded has line feeds
+        # for its line breaks and no line on untrained pack rows.
+        all_captions = []
+        for rows in per_image_rows:
+            texts = [training_caption(text, tokenize_strategy) for _, text in rows]
+            named += any(t != line_feeds(o) for t, (_, o) in zip(texts, rows))
+            all_captions += texts
         prompt_embeds, attn_mask, t5_input_ids, t5_attn_mask, crossattn_emb = (
             _encode_batch(
                 all_captions,
@@ -470,4 +478,9 @@ def cache_text_embeddings(
                 progress(1, detail=detail)
             flat += len(rows)
 
+    if named and verbose:
+        print(
+            f"Untrained text: {named} images encode a script tag (korean text, …) "
+            "in place of quoted lines whose letters have no trained vocab-pack row"
+        )
     return stats

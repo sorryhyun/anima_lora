@@ -96,6 +96,18 @@ ARGS=--overwrite`; for EN-only captions the line is informational.
 
 EN-only datasets are unaffected either way (identical ids, identical caches).
 
+Quoted text is changed on its way into the cache (`library/anima/caption_text.py`; the
+caption files and inference prompts are not):
+
+- A line break, stored in a caption as the two characters `\n`, is encoded as a line
+  feed, as inference does with a prompt's `\n`.
+- A quoted line with a letter whose row the pack has not trained (json `provenance`:
+  most Hangul, rare hanzi) is left out, and the caption gets `korean text` /
+  `japanese text` / `chinese text` instead. A pack that trains those rows keeps the line.
+
+Caches written before this rule (2026-12-22) carry no mark of it: re-encode them with
+`make preprocess-te ARGS=--overwrite`.
+
 ## What works / what does not
 
 - Works: mixed EN + CJK prompts; symbols the stock T5 cannot spell (the pack's
