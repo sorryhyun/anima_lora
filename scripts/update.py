@@ -126,19 +126,20 @@ def _selected_windows_backend() -> str:
     return "cuda"
 
 
-# Opt-in CUDA torch stacks (pyproject `torch-213` / `torch-212` / `fa2-sm120` /
-# `fa2-sm120-fp32div` groups, and their torch 2.15 `-215` / 2.16 `-216` twins, never detected);
-# the default 2.14 stack needs no flags.
+# Opt-in CUDA torch stacks (pyproject `torch-213` / `torch-212` / `fa2-sm120` groups, and
+# the last one's torch 2.15 `-215` / 2.16 `-216` twins, never detected); the default 2.14
+# stack needs no flags. A saved `-fp32div` name is the stack without the suffix: our
+# comfy-kitchen build, which it added, is in every stack.
 TORCH_STACKS = {
     "2.12": "torch-212",
     "2.13": "torch-213",
     "2.14": None,
     "2.14-sm120": "fa2-sm120",
-    "2.14-sm120-fp32div": "fa2-sm120-fp32div",
+    "2.14-sm120-fp32div": "fa2-sm120",
     "2.15-sm120": "fa2-sm120-215",
-    "2.15-sm120-fp32div": "fa2-sm120-fp32div-215",
+    "2.15-sm120-fp32div": "fa2-sm120-215",
     "2.16-sm120": "fa2-sm120-216",
-    "2.16-sm120-fp32div": "fa2-sm120-fp32div-216",
+    "2.16-sm120-fp32div": "fa2-sm120-216",
 }
 
 
@@ -163,39 +164,16 @@ def _gpu_compute_major() -> int | None:
     return max(majors, default=None)
 
 
-def _libstdcxx_has(symbol_version: bytes) -> bool:
-    """True when the system libstdc++ exports ``symbol_version`` (e.g. GLIBCXX_3.4.31)."""
-    import ctypes.util
-
-    candidates = [
-        Path("/usr/lib/x86_64-linux-gnu/libstdc++.so.6"),
-        Path("/usr/lib64/libstdc++.so.6"),
-        Path("/usr/lib/libstdc++.so.6"),
-    ]
-    found = ctypes.util.find_library("stdc++")
-    if found:
-        candidates.insert(0, Path(found))
-    for path in candidates:
-        try:
-            return symbol_version in path.resolve().read_bytes()
-        except OSError:
-            continue
-    return False
-
-
 def _detect_torch_stack() -> str:
     """Pick the TORCH_STACKS key for this machine when no choice is saved.
 
     Linux x86_64 with a compute-capability-12 card (RTX 50-series) gets the sm_120
-    FlashAttention stack, plus the fp32-division comfy-kitchen wheel when the system
-    libstdc++ is new enough for it. Everything else keeps the default stack.
+    FlashAttention stack. Everything else keeps the default stack.
     """
     if sys.platform != "linux" or platform.machine() != "x86_64":
         return "2.14"
     if _gpu_compute_major() != 12:
         return "2.14"
-    if _libstdcxx_has(b"GLIBCXX_3.4.31"):
-        return "2.14-sm120-fp32div"
     return "2.14-sm120"
 
 

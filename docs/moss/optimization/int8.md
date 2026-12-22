@@ -190,10 +190,10 @@ i2i was not scored. Measured in our private experiments.
 
 **Fixed kernel.** [comfy-kitchen#289](https://github.com/Comfy-Org/comfy-kitchen/issues/289)
 reports this upstream. [`sorryhyun/comfy-kitchen`](https://github.com/sorryhyun/comfy-kitchen/tree/anima)
-divides in fp32, so a bf16 input gives the fp32 input's output. Linux x86_64 and Windows builds of
-v0.2.43 with it are on the fork's
-[`v0.2.43-anima.3`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.3)
-release, installed by the `fa2-sm120-fp32div` stack ([installation guide](../../installation/README.md#5-rtx-50-series-patched-flashattention-optional)).
+divides in fp32, so a bf16 input gives the fp32 input's output. Its v0.2.43 wheels (Linux x86_64
+and aarch64, Windows; sm_75 to sm_120) are on the
+[`v0.2.43-anima.4`](https://github.com/sorryhyun/comfy-kitchen/releases/tag/v0.2.43-anima.4)
+release, and every install takes them (`[tool.uv.sources]` in `pyproject.toml`).
 `library.int8.linear.kernel_divides_fp32()` probes the kernel once on the card. On a fixed one
 `Int8TrainLinear.forward` passes its input through (an fp32 input stays fp32, so the forward
 output is unchanged), the compile signature reads `int8_in=native`, and the backward's bf16 `dY`

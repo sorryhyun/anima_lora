@@ -3,29 +3,32 @@
 from gui.core import custom_kernels as CK
 
 
-def test_expected_versions_cover_both_kernels_on_each_platform():
-    for tag in ("win_amd64", "linux_x86_64"):
+def test_expected_versions_cover_our_wheels_on_each_platform():
+    for tag in ("win_amd64", "linux_x86_64", "linux_aarch64"):
         v = CK.expected_versions(tag)
-        assert "sm120" in v["flash-attn"], v
         assert "+anima" in v["comfy-kitchen"], v
+        if tag == "linux_aarch64":
+            assert "flash-attn" not in v, v
+        else:
+            assert "sm120" in v["flash-attn"], v
     assert CK.expected_versions(None) == {}
 
 
 def test_kernel_current_needs_the_pinned_build():
-    pinned = "0.2.43+anima.3"
+    pinned = "0.2.43+anima.4"
     assert CK.Kernel("comfy-kitchen", pinned, pinned, True).current
-    assert not CK.Kernel("comfy-kitchen", "0.2.43+anima.2", pinned, True).current
+    assert not CK.Kernel("comfy-kitchen", "0.2.43+anima.3", pinned, True).current
     assert not CK.Kernel("comfy-kitchen", "0.2.40", pinned, False).current
 
 
-def test_recommended_stack_keeps_the_torch_minor(monkeypatch):
-    import scripts.update as U
-
-    monkeypatch.setattr(U, "_libstdcxx_has", lambda _: True)
-    assert CK.recommended_stack("linux_x86_64") == "2.14-sm120-fp32div"
-    assert CK.recommended_stack("linux_x86_64", "2.15-sm120") == "2.15-sm120-fp32div"
-    assert CK.recommended_stack("linux_x86_64", "2.16-sm120") == "2.16-sm120-fp32div"
-    monkeypatch.setattr(U, "_libstdcxx_has", lambda _: False)
-    assert CK.recommended_stack("linux_x86_64", "2.15-sm120-fp32div") == "2.15-sm120"
-    assert CK.recommended_stack("win_amd64", "2.15-sm120") == "2.14-sm120-fp32div"
-    assert CK.has_kitchen("2.15-sm120-fp32div") and not CK.has_kitchen("2.14-sm120")
+def test_recommended_stack_keeps_the_torch_minor():
+    linux, win = "linux_x86_64", "win_amd64"
+    assert CK.recommended_stack(linux, None, 12) == "2.14-sm120"
+    assert CK.recommended_stack(linux, "2.15-sm120", 12) == "2.15-sm120"
+    assert CK.recommended_stack(linux, "2.16-sm120-fp32div", 12) == "2.16-sm120"
+    assert CK.recommended_stack(win, "2.15-sm120", 12) == "2.14-sm120"
+    # other cards keep their stack, which carries our comfy-kitchen build too
+    assert CK.recommended_stack(linux, None, 8) == "2.14"
+    assert CK.recommended_stack(win, "2.13", 8) == "2.13"
+    assert CK.recommended_stack("linux_aarch64", None, 12) == "2.14"
+    assert CK.recommended_stack(None, None, 12) is None

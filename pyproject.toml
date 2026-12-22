@@ -144,7 +144,7 @@ exclude-dependencies = ["ninja"]
 # The opt-in stacks carry every platform: `uv sync --no-default-groups --group
 # torch-213` (or torch-212). `fa2-sm120` is the 2.14 stack with the sm_120
 # FlashAttention wheel in the venv: `uv sync --no-default-groups --group fa2-sm120`;
-# `fa2-sm120-fp32div` adds the comfy-kitchen fp32-division wheel (Linux x86_64, Windows).
+# the `-fp32div` names are the same stacks (our comfy-kitchen build is in every stack now).
 # `make sync` picks the stack from the hardware (scripts/update.py).
 default-groups = ["dev", "torch-214", "cuda-windows"]
 conflicts = [
@@ -209,6 +209,15 @@ provides-extras = ["device-gfx1200", "device-gfx1201"]
 # every machine without one. Test an unreleased change with
 # PYTHONPATH=../anime_tools instead.
 anime-tools = { git = "https://github.com/sorryhyun/anime_tools", tag = "v0.21.1" }
+# Our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima) in every stack: the int8
+# activation division in fp32 (comfy-kitchen#289; library/int8/linear.py probes it), and on
+# RTX 50 the fast ConvRot quantizer with the same codes. Kernels for sm_75 to sm_120, HIP
+# in the x86_64 wheels. Any other platform takes PyPI's.
+comfy-kitchen = [
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { url = "https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.4/comfy_kitchen-0.2.43%2Banima.4-cp312-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+]
 torch = [
     { index = "pytorch-cu134", group = "fa2-sm120-215" },
     { index = "pytorch-cu134", group = "fa2-sm120-fp32div-215" },
@@ -367,25 +376,13 @@ fa2-sm120 = [
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu132-win/causal_conv1d-1.7.0%2Bcu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
 ]
-# fa2-sm120 plus our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima):
-# the int8 activation division in fp32 (comfy-kitchen#289), with the fast ConvRot
-# quantizer giving the same codes on sm_120 (library/int8/linear.py probes the
-# division). Wheels for Linux x86_64 and Windows; the Linux one needs libstdc++
-# from GCC 13+ (GLIBCXX_3.4.31, Ubuntu 24.04+), which the FA wheel does not,
-# hence a stack of its own. A URL row has to
-# sit in a conflicting group, or the default resolution takes it too.
-# aarch64 has no such wheel and takes PyPI's (a fresh lock needs a row for each
-# required environment).
-fa2-sm120-fp32div = [
-    { include-group = "fa2-sm120" },
-    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "comfy-kitchen>=0.2.40 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-win_amd64.whl ; sys_platform == 'win32'",
-]
-# The same two stacks on torch 2.15 + CUDA 13.4 (driver 13.4+), from the cu134
+# The name fa2-sm120 had with our comfy-kitchen build, which is a plain dependency now
+# ([tool.uv.sources]). Kept, with its -215 / -216 twins, for updaters that still sync it.
+fa2-sm120-fp32div = [{ include-group = "fa2-sm120" }]
+# The same stack on torch 2.15 + CUDA 13.4 (driver 13.4+), from the cu134
 # index; opt-in only, the detected default stays 2.14. torchvision 0.29.2 is the
-# pair of torch 2.15. Our FA and comfy-kitchen wheels are built on torch's stable
-# ABI and carry over, as does causal-conv1d's. Linux only: anime_tools pins
+# pair of torch 2.15. Our FA wheel is built on torch's stable
+# ABI and carries over, as does causal-conv1d's. Linux only: anime_tools pins
 # triton-windows <3.9, and torch 2.15 needs triton 3.9.
 fa2-sm120-215 = [
     "torch>=2.15.0,<2.16 ; sys_platform == 'linux'",
@@ -395,26 +392,18 @@ fa2-sm120-215 = [
     # wheel for torch 2.12 and later, CUDA 13.
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
-fa2-sm120-fp32div-215 = [
-    { include-group = "fa2-sm120-215" },
-    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "comfy-kitchen>=0.2.40 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-]
-# The same two stacks on torch 2.16 + CUDA 13.5 (driver 13.5+), from the cu135
+fa2-sm120-fp32div-215 = [{ include-group = "fa2-sm120-215" }]
+# The same stack on torch 2.16 + CUDA 13.5 (driver 13.5+), from the cu135
 # index; opt-in only. The cu135 index pairs torch 2.16 with torchvision 0.29.2
-# (built on the stable ABI, torch>=2.14). Same FA, comfy-kitchen and causal-conv1d
-# wheels as the 2.15 stacks; Linux only for the same triton 3.9 reason.
+# (built on the stable ABI, torch>=2.14). Same FA and causal-conv1d
+# wheels as the 2.15 stack; Linux only for the same triton 3.9 reason.
 fa2-sm120-216 = [
     "torch>=2.16.0,<2.17 ; sys_platform == 'linux'",
     "torchvision>=0.29.2,<0.30 ; sys_platform == 'linux'",
     "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
-fa2-sm120-fp32div-216 = [
-    { include-group = "fa2-sm120-216" },
-    "comfy-kitchen @ https://github.com/sorryhyun/comfy-kitchen/releases/download/v0.2.43-anima.3/comfy_kitchen-0.2.43%2Banima.3-cp312-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "comfy-kitchen>=0.2.40 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-]
+fa2-sm120-fp32div-216 = [{ include-group = "fa2-sm120-216" }]
 # Windows accelerator backends. `cuda-windows` is in default-groups (see
 # [tool.uv]) so it composes into every plain `uv sync`; every dep is
 # win32-marked, so both groups are inert on Linux/macOS.

@@ -1,11 +1,11 @@
 """Which custom kernels the venv holds, read from package metadata (no torch import).
 
 The custom kernels are our FlashAttention build (``flash-attn`` with an ``sm120``
-local version) and our comfy-kitchen build (``+anima`` local version), installed
-by the ``fa2-sm120`` / ``fa2-sm120-fp32div`` torch stacks and their Linux-only
-torch 2.15 / 2.16 twins (``scripts/update.py``).
-The expected versions come from the wheel URLs in ``pyproject.toml``'s
-``fa2-sm120-fp32div`` group for this platform.
+local version), installed by the ``fa2-sm120`` torch stack and its Linux-only torch
+2.15 / 2.16 twins (``scripts/update.py``), and our comfy-kitchen build (``+anima``
+local version), which every stack installs on every card.
+The expected versions come from the wheel URLs in ``pyproject.toml``: the
+``fa2-sm120`` group's and ``[tool.uv.sources]``'s.
 """
 
 from __future__ import annotations
@@ -20,16 +20,18 @@ from urllib.parse import unquote
 
 from gui.core.paths import ROOT
 
-STACK_GROUP = "fa2-sm120-fp32div"
+STACK_GROUP = "fa2-sm120"
 STOCK_STACK = "2.14"
-FP32DIV_STACK = "2.14-sm120-fp32div"
+OWNER = "sorryhyun"  # whose releases our wheels are on
 
 
 @dataclass(frozen=True)
 class Kernel:
     dist: str  # distribution name
     installed: str | None  # installed version, None when absent
-    expected: str | None  # version the custom stack pins on this platform
+    expected: (
+        str | None
+    )  # our build's version pinned for this platform, None without one
     custom: bool  # installed version is our build
 
     @property
@@ -50,38 +52,48 @@ class KernelStatus:
     def gpu_ok(self) -> bool:
         return self.gpu_major == 12
 
+    @property
+    def fa2_available(self) -> bool:
+        return self.gpu_ok and self.fa2.expected is not None
+
+    @property
+    def all_current(self) -> bool:
+        return self.kitchen.current and (self.fa2.current or not self.fa2_available)
+
 
 def platform_tag() -> str | None:
     if sys.platform == "win32" and platform.machine().lower() in ("amd64", "x86_64"):
         return "win_amd64"
     if sys.platform == "linux" and platform.machine() == "x86_64":
         return "linux_x86_64"
+    if sys.platform == "linux" and platform.machine() == "aarch64":
+        return "linux_aarch64"
     return None
 
 
 def expected_versions(tag: str | None) -> dict[str, str]:
-    """``{dist: version}`` of the URL wheels the custom stack pins for ``tag``."""
+    """``{dist: version}`` of our wheels pinned for ``tag``."""
     if tag is None:
         return {}
     try:
         data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         return {}
-    groups = data.get("dependency-groups", {})
+    sources = data.get("tool", {}).get("uv", {}).get("sources", {})
+    group = data.get("dependency-groups", {}).get(STACK_GROUP, [])
+    # "linux_x86_64" also names a manylinux_2_28_x86_64 wheel
+    system, arch = tag.split("_", 1)
+    wheel = re.compile(rf"/([^/\s]+-[^-/\s]*{system}[^-/\s]*{arch})\.whl")
     out: dict[str, str] = {}
-
-    def walk(name: str) -> None:
-        for row in groups.get(name, []):
-            if isinstance(row, dict):
-                walk(row.get("include-group", ""))
-                continue
-            m = re.search(r"/([^/\s]+-" + tag + r")\.whl", row)
-            if m:
-                # wheel file name: {dist}-{version}-{python}-{abi}-{platform}
-                dist, version = unquote(m.group(1)).split("-")[:2]
-                out[dist.replace("_", "-")] = version
-
-    walk(STACK_GROUP)
+    for row in [
+        *group,
+        *(source["url"] for source in sources.get("comfy-kitchen", [])),
+    ]:
+        m = wheel.search(row)
+        if m and f"/{OWNER}/" in row:
+            # wheel file name: {dist}-{version}-{python}-{abi}-{platform}
+            dist, version = unquote(m.group(1)).split("-")[:2]
+            out[dist.replace("_", "-")] = version
     return out
 
 
@@ -99,25 +111,19 @@ def _saved_stack() -> str | None:
         return None
 
 
-def has_kitchen(stack: str | None) -> bool:
-    """The stack installs our comfy-kitchen build."""
-    return bool(stack and stack.endswith("-fp32div"))
-
-
-def recommended_stack(tag: str | None, saved: str | None = None) -> str | None:
+def recommended_stack(
+    tag: str | None, saved: str | None = None, gpu_major: int | None = None
+) -> str | None:
+    """The sm_120 FlashAttention stack on an RTX 50, else the saved one (or the default):
+    every stack carries our comfy-kitchen build."""
     if tag is None:
         return None
-    if tag == "linux_x86_64":
-        from scripts.update import _libstdcxx_has
-
-        # A box on an opt-in torch 2.15 / 2.16 stack keeps its minor; every minor
-        # pins the same Linux FA and comfy-kitchen wheels.
-        torch = saved[:4] if saved and saved.startswith(("2.15", "2.16")) else "2.14"
-        # The Linux comfy-kitchen wheel needs libstdc++ from GCC 13+.
-        if _libstdcxx_has(b"GLIBCXX_3.4.31"):
-            return f"{torch}-sm120-fp32div"
-        return f"{torch}-sm120"
-    return FP32DIV_STACK
+    if gpu_major != 12 or tag == "linux_aarch64":
+        return saved or STOCK_STACK
+    # A Linux box on an opt-in torch 2.15 / 2.16 stack keeps its minor.
+    if tag == "linux_x86_64" and saved and saved.startswith(("2.15", "2.16")):
+        return f"{saved[:4]}-sm120"
+    return "2.14-sm120"
 
 
 def probe() -> KernelStatus:
@@ -129,11 +135,12 @@ def probe() -> KernelStatus:
     expected = expected_versions(tag)
     fa_v = _installed("flash-attn")
     ck_v = _installed("comfy-kitchen")
+    gpu_major = _gpu_compute_major()
     return KernelStatus(
         platform_tag=tag,
-        gpu_major=_gpu_compute_major(),
+        gpu_major=gpu_major,
         saved_stack=saved,
-        recommended_stack=recommended_stack(tag, saved),
+        recommended_stack=recommended_stack(tag, saved, gpu_major),
         fa2=Kernel(
             "flash-attn",
             fa_v,

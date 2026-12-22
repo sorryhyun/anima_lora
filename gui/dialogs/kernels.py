@@ -90,10 +90,9 @@ class CustomKernelsDialog(_StreamingDialog):
 
     def _refresh(self) -> None:
         s = self._status = CK.probe()
-        kitchen_available = CK.has_kitchen(s.recommended_stack)
         for key, kernel, available in (
-            ("fa2", s.fa2, s.recommended_stack is not None),
-            ("kitchen", s.kitchen, kitchen_available),
+            ("fa2", s.fa2, s.fa2_available),
+            ("kitchen", s.kitchen, s.kitchen.expected is not None),
         ):
             version, badge = self._rows[key]
             version.setText(kernel.installed or "—")
@@ -111,10 +110,8 @@ class CustomKernelsDialog(_StreamingDialog):
         notes = []
         if s.platform_tag is None:
             notes.append(t("kernels_note_platform"))
-        elif not s.gpu_ok:
+        elif not s.fa2_available:
             notes.append(t("kernels_note_gpu"))
-        if s.recommended_stack and not kitchen_available:
-            notes.append(t("kernels_note_glibcxx"))
         self.note_lbl.setText("\n".join(notes))
         self.note_lbl.setVisible(bool(notes))
         self._set_busy(self._proc.is_running())
@@ -122,16 +119,9 @@ class CustomKernelsDialog(_StreamingDialog):
     def _set_busy(self, busy: bool) -> None:
         super()._set_busy(busy)
         s = self._status
-        all_current = bool(
-            s
-            and s.fa2.current
-            and (s.kitchen.current or not CK.has_kitchen(s.recommended_stack))
-        )
-        can_install = bool(s and s.recommended_stack and s.gpu_ok)
-        self.install_btn.setEnabled(not busy and can_install and not all_current)
-        self.revert_btn.setEnabled(
-            not busy and bool(s and (s.fa2.custom or s.kitchen.custom))
-        )
+        can_install = bool(s and s.recommended_stack and not s.all_current)
+        self.install_btn.setEnabled(not busy and can_install)
+        self.revert_btn.setEnabled(not busy and bool(s and s.fa2.custom))
         self.refresh_btn.setEnabled(not busy)
 
     def _confirm_sync(self, stack: str) -> bool:

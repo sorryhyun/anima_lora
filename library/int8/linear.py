@@ -52,10 +52,10 @@ _fp32_division: bool | None = None
 def kernel_divides_fp32() -> bool:
     """Whether ``comfy_kitchen.int8_linear`` divides a bf16 activation in fp32, so that a
     bf16 input gives the bits of the same input cast to fp32 (comfy-kitchen#289: stock
-    0.2.41 rounds the value, scale and quotient to bf16; the ``fa2-sm120-fp32div`` stack's
-    wheel does not). Probed once on the card, at a width for each quantizer kernel a bf16
+    0.2.41 rounds the value, scale and quotient to bf16; our build, pinned in
+    ``pyproject.toml`` for every card, does not). Probed once on the card, at a width for each quantizer kernel a bf16
     row can take (1024 columns the old one, 2048 and 3072 the fast ones, which round to
-    bf16 in upstream's build and pack from fp32 in the stack's); False without a card."""
+    bf16 in upstream's build and pack from fp32 in ours); False without a card."""
     global _fp32_division
     if _fp32_division is None:
         _fp32_division = False
@@ -261,8 +261,7 @@ _proj_ok: bool | None = None
 
 def proj_available() -> bool:
     """Whether a LoRA down is read by the int8 quantizer: on a card, with a
-    ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (the ``fa2-sm120-fp32div``
-    stack's wheel); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
+    ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (our build); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
     global, which a compiled forward guards on: call it before the blocks are compiled
     (both lines' training does, through ``qkv_save.prepare_training_compile``), or the
     first traced call sets it and the next one recompiles. At ``activation_memory_budget``
