@@ -145,6 +145,7 @@ exclude-dependencies = ["ninja"]
 # torch-213` (or torch-212). `fa2-sm120` is the 2.14 stack with the sm_120
 # FlashAttention wheel in the venv: `uv sync --no-default-groups --group fa2-sm120`;
 # the `-fp32div` names are the same stacks (our comfy-kitchen build is in every stack now).
+# `fa2-sm80` is that stack for RTX 30 and 40-series cards.
 # `make sync` picks the stack from the hardware (scripts/update.py).
 default-groups = ["dev", "torch-214", "cuda-windows"]
 conflicts = [
@@ -154,6 +155,7 @@ conflicts = [
         { group = "torch-213" },
         { group = "torch-212" },
         { group = "fa2-sm120" },
+        { group = "fa2-sm80" },
         { group = "fa2-sm120-fp32div" },
         { group = "fa2-sm120-215" },
         { group = "fa2-sm120-fp32div-215" },
@@ -165,6 +167,7 @@ conflicts = [
         { group = "torch-213" },
         { group = "torch-212" },
         { group = "fa2-sm120" },
+        { group = "fa2-sm80" },
         { group = "fa2-sm120-fp32div" },
         { group = "fa2-sm120-215" },
         { group = "fa2-sm120-fp32div-215" },
@@ -225,6 +228,7 @@ torch = [
     { index = "pytorch-cu135", group = "fa2-sm120-fp32div-216" },
     { index = "pytorch-cu132", group = "cuda-windows" },
     { index = "pytorch-cu132", group = "fa2-sm120" },
+    { index = "pytorch-cu132", group = "fa2-sm80" },
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
     { index = "pytorch-cu132", group = "torch-213" },
     { index = "pytorch-cu132", group = "torch-212" },
@@ -237,6 +241,7 @@ torchvision = [
     { index = "pytorch-cu135", group = "fa2-sm120-fp32div-216" },
     { index = "pytorch-cu132", group = "cuda-windows" },
     { index = "pytorch-cu132", group = "fa2-sm120" },
+    { index = "pytorch-cu132", group = "fa2-sm80" },
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
     { index = "pytorch-cu132", group = "torch-213" },
     { index = "pytorch-cu132", group = "torch-212" },
@@ -359,20 +364,33 @@ torch-212 = [
     "triton-windows>=3.7.0,<3.8.0 ; sys_platform == 'win32'",
 ]
 # RTX 50-series opt-in: torch-214 + cuda-windows with our FlashAttention wheel in
-# the venv (sorryhyun/flash-attention-fp16, TAG / WIN_TAG in library/runtime/fa2.py).
-# It holds sm_120 kernels and head dims 64, 96, 128 and 256 alone (the Windows wheel: 64
-# and 128), and it also reaches ComfyUI, Qwen's flash_attention_2 text encoder and the
-# OCR readers (PaddleOCR-VL's tower runs head dim 72 on the 96 kernel, OvisOCR3's LM 256).
+# the venv (sorryhyun/flash-attention-fp16, TAG in library/runtime/fa2.py).
+# It holds sm_120 kernels and head dims 64, 96, 128 and 256 alone, and it also reaches
+# ComfyUI, Qwen's flash_attention_2 text encoder and the OCR readers (PaddleOCR-VL's
+# tower runs head dim 72 on the 96 kernel, OvisOCR3's LM 256).
 # aarch64 has no such wheel and keeps the stock row.
 fa2-sm120 = [
     "torch>=2.14.0,<2.15 ; sys_platform != 'win32'",
     "torchvision>=0.29.0,<0.30 ; sys_platform != 'win32'",
-    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm120.261222-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.1/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "torch==2.14.1+cu132 ; sys_platform == 'win32'",
     "torchvision==0.29.1+cu132 ; sys_platform == 'win32'",
-    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/v2.8.3-sm120-hdim64-128-fp16acc-fwdpv-f16in-dq16-qkh-cu132-torch2.12plus/flash_attn-2.8.3+sm120.hdim64128.fp16acc.fwdpv.f16in.dq16.qkh.cu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm120.261222-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu132-win/causal_conv1d-1.7.0%2Bcu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
+    "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
+]
+# The same stack for RTX 30 and 40-series cards (sm_86, sm_89): the build's sm_80 wheel.
+fa2-sm80 = [
+    "torch>=2.14.0,<2.15 ; sys_platform != 'win32'",
+    "torchvision>=0.29.0,<0.30 ; sys_platform != 'win32'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm80.261222-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "flash-attn @ https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.10.1/flash_attn-2.8.3+cu132torch2.14-cp313-cp313-linux_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torch==2.14.1+cu132 ; sys_platform == 'win32'",
+    "torchvision==0.29.1+cu132 ; sys_platform == 'win32'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm80.261222-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu132-win/causal_conv1d-1.7.0%2Bcu132.torch2.12plus-cp310-abi3-win_amd64.whl ; sys_platform == 'win32'",
     "triton-windows>=3.8.0,<3.9.0 ; sys_platform == 'win32'",
 ]
@@ -387,7 +405,7 @@ fa2-sm120-fp32div = [{ include-group = "fa2-sm120" }]
 fa2-sm120-215 = [
     "torch>=2.15.0,<2.16 ; sys_platform == 'linux'",
     "torchvision>=0.29.2,<0.30 ; sys_platform == 'linux'",
-    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm120.261222-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     # causal-conv1d 1.7.0 on torch's stable ABI (sorryhyun/causal-conv1d-stable): one cp310-abi3
     # wheel for torch 2.12 and later, CUDA 13.
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -400,7 +418,7 @@ fa2-sm120-fp32div-215 = [{ include-group = "fa2-sm120-215" }]
 fa2-sm120-216 = [
     "torch>=2.16.0,<2.17 ; sys_platform == 'linux'",
     "torchvision>=0.29.2,<0.30 ; sys_platform == 'linux'",
-    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261212/flash_attn-2.8.3+sm120.261212-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "flash-attn @ https://github.com/sorryhyun/flash-attention-fp16/releases/download/261222/flash_attn-2.8.3+sm120.261222-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "causal-conv1d @ https://github.com/sorryhyun/causal-conv1d-stable/releases/download/v1.7.0-stable-cu134/causal_conv1d-1.7.0%2Bcu134.torch2.12plus-cp310-abi3-linux_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 fa2-sm120-fp32div-216 = [{ include-group = "fa2-sm120-216" }]

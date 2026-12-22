@@ -1,11 +1,11 @@
 """Which custom kernels the venv holds, read from package metadata (no torch import).
 
 The custom kernels are our FlashAttention build (``flash-attn`` with an ``sm120``
-local version), installed by the ``fa2-sm120`` torch stack and its Linux-only torch
-2.15 / 2.16 twins (``scripts/update.py``), and our comfy-kitchen build (``+anima``
-local version), which every stack installs on every card.
+or ``sm80`` local version), installed by the ``fa2-sm120`` (RTX 50, with Linux-only torch
+2.15 / 2.16 twins) and ``fa2-sm80`` (RTX 30 / 40) torch stacks (``scripts/update.py``),
+and our comfy-kitchen build (``+anima`` local version), which every stack installs on every card.
 The expected versions come from the wheel URLs in ``pyproject.toml``: the
-``fa2-sm120`` group's and ``[tool.uv.sources]``'s.
+card's group's and ``[tool.uv.sources]``'s.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from urllib.parse import unquote
 
 from gui.core.paths import ROOT
 
-STACK_GROUP = "fa2-sm120"
+FA2_GROUPS = {12: "fa2-sm120", 8: "fa2-sm80"}  # by compute-capability major
 STOCK_STACK = "2.14"
 OWNER = "sorryhyun"  # whose releases our wheels are on
 
@@ -29,9 +29,7 @@ OWNER = "sorryhyun"  # whose releases our wheels are on
 class Kernel:
     dist: str  # distribution name
     installed: str | None  # installed version, None when absent
-    expected: (
-        str | None
-    )  # our build's version pinned for this platform, None without one
+    expected: str | None  # our build's pinned version, None where there is none
     custom: bool  # installed version is our build
 
     @property
@@ -49,12 +47,8 @@ class KernelStatus:
     kitchen: Kernel
 
     @property
-    def gpu_ok(self) -> bool:
-        return self.gpu_major == 12
-
-    @property
     def fa2_available(self) -> bool:
-        return self.gpu_ok and self.fa2.expected is not None
+        return self.fa2.expected is not None
 
     @property
     def all_current(self) -> bool:
@@ -71,8 +65,8 @@ def platform_tag() -> str | None:
     return None
 
 
-def expected_versions(tag: str | None) -> dict[str, str]:
-    """``{dist: version}`` of our wheels pinned for ``tag``."""
+def expected_versions(tag: str | None, gpu_major: int | None = None) -> dict[str, str]:
+    """``{dist: version}`` of our wheels pinned for ``tag`` and the card."""
     if tag is None:
         return {}
     try:
@@ -80,7 +74,7 @@ def expected_versions(tag: str | None) -> dict[str, str]:
     except (OSError, tomllib.TOMLDecodeError):
         return {}
     sources = data.get("tool", {}).get("uv", {}).get("sources", {})
-    group = data.get("dependency-groups", {}).get(STACK_GROUP, [])
+    group = data.get("dependency-groups", {}).get(FA2_GROUPS.get(gpu_major), [])
     # "linux_x86_64" also names a manylinux_2_28_x86_64 wheel
     system, arch = tag.split("_", 1)
     wheel = re.compile(rf"/([^/\s]+-[^-/\s]*{system}[^-/\s]*{arch})\.whl")
@@ -114,16 +108,23 @@ def _saved_stack() -> str | None:
 def recommended_stack(
     tag: str | None, saved: str | None = None, gpu_major: int | None = None
 ) -> str | None:
-    """The sm_120 FlashAttention stack on an RTX 50, else the saved one (or the default):
-    every stack carries our comfy-kitchen build."""
+    """The stack with our FlashAttention build for the card, else the saved one (or the
+    default): every stack carries our comfy-kitchen build."""
+    from scripts.update import FA2_STACKS
+
     if tag is None:
         return None
-    if gpu_major != 12 or tag == "linux_aarch64":
+    if gpu_major not in FA2_STACKS or tag == "linux_aarch64":
         return saved or STOCK_STACK
     # A Linux box on an opt-in torch 2.15 / 2.16 stack keeps its minor.
-    if tag == "linux_x86_64" and saved and saved.startswith(("2.15", "2.16")):
+    if (
+        gpu_major == 12
+        and tag == "linux_x86_64"
+        and saved
+        and saved.startswith(("2.15", "2.16"))
+    ):
         return f"{saved[:4]}-sm120"
-    return "2.14-sm120"
+    return FA2_STACKS[gpu_major]
 
 
 def probe() -> KernelStatus:
@@ -132,10 +133,10 @@ def probe() -> KernelStatus:
 
     tag = platform_tag()
     saved = _saved_stack()
-    expected = expected_versions(tag)
+    gpu_major = _gpu_compute_major()
+    expected = expected_versions(tag, gpu_major)
     fa_v = _installed("flash-attn")
     ck_v = _installed("comfy-kitchen")
-    gpu_major = _gpu_compute_major()
     return KernelStatus(
         platform_tag=tag,
         gpu_major=gpu_major,
@@ -145,7 +146,7 @@ def probe() -> KernelStatus:
             "flash-attn",
             fa_v,
             expected.get("flash-attn"),
-            bool(fa_v and "sm120" in fa_v),
+            bool(fa_v and re.search(r"\+sm(80|120)\.", fa_v)),
         ),
         kitchen=Kernel(
             "comfy-kitchen",

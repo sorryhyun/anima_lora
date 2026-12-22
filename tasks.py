@@ -438,7 +438,7 @@ COMMANDS = {
     "sync": (
         utilities.cmd_sync,
         "uv sync with the saved torch stack (.anima_torch), detected from the GPU on "
-        "first use (RTX 50 on Linux: fa2-sm120). ANIMA_TORCH=… overrides.",
+        "first use (on Linux: fa2-sm120 on RTX 50, fa2-sm80 on 30 / 40). ANIMA_TORCH=… overrides.",
     ),
     "vendor-sync": (
         utilities.cmd_vendor_sync,

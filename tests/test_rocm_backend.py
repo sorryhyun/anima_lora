@@ -223,6 +223,14 @@ ALL_PLATFORMS = {"linux_x86_64", "linux_aarch64", "win_amd64"}
             ALL_PLATFORMS,
         ),
         (
+            ("--no-default-groups", "--group", "fa2-sm80"),
+            "2.14.1+cu132",
+            "0.29.1+cu132",
+            "2.14",
+            "3.8.",
+            ALL_PLATFORMS,
+        ),
+        (
             ("--no-default-groups", "--group", "fa2-sm120-215"),
             "2.15.0+cu134",
             "0.29.2+cu134",
@@ -268,23 +276,22 @@ def test_torch_stacks_pair_flash_attn_and_triton(
         assert any(line.startswith(f"triton-windows=={triton}") for line in lines)
 
 
-def test_fa2_sm120_group_installs_the_release_build():
-    """The group's Linux x86_64 wheel is the release library/runtime/fa2.py names
-    (TAG), its Windows wheel the one WIN_TAG names; aarch64 has no such build and
-    keeps the stock wheel. The default stack stays stock."""
+@pytest.mark.parametrize("arch", ["sm120", "sm80"])
+def test_fa2_groups_install_the_release_build(arch):
+    """The group's Linux x86_64 and Windows wheels are the release library/runtime/fa2.py
+    names (TAG); aarch64 has no such build and keeps the stock wheel. The default stack
+    stays stock."""
     rows = [
         line
-        for line in _export("--no-default-groups", "--group", "fa2-sm120")
+        for line in _export("--no-default-groups", "--group", f"fa2-{arch}")
         if line.startswith("flash-attn")
     ]
-
-    def from_release(tag):
-        return [r for r in rows if f"/{fa2.REPO}/releases/download/{tag}/" in r]
-
+    ours = [r for r in rows if f"/{fa2.REPO}/releases/download/{fa2.TAG}/" in r]
     assert len(rows) == 3, rows
-    linux, win = from_release(fa2.TAG), from_release(fa2.WIN_TAG)
-    assert len(linux) == 1 and "linux_x86_64" in linux[0], rows
-    assert sum("win_amd64" in r for r in win) == 1, rows
+    assert len(ours) == 2 and all(f"+{arch}." in r for r in ours), rows
+    assert all(
+        sum(tag in r for r in ours) == 1 for tag in ("linux_x86_64", "win_amd64")
+    )
     assert all(fa2.REPO not in line for line in rows if "linux_aarch64" in line), rows
     assert not any(fa2.REPO in line for line in _export()), "default stack is stock"
 
@@ -349,7 +356,12 @@ def _fake_linux_host(monkeypatch, tmp_path, *, major):
 
 @pytest.mark.parametrize(
     ("major", "stack", "group"),
-    [(12, "2.14-sm120", "fa2-sm120"), (8, "2.14", None), (None, "2.14", None)],
+    [
+        (12, "2.14-sm120", "fa2-sm120"),
+        (8, "2.14-sm80", "fa2-sm80"),
+        (7, "2.14", None),
+        (None, "2.14", None),
+    ],
 )
 def test_sync_detects_the_torch_stack(monkeypatch, tmp_path, major, stack, group):
     _fake_linux_host(monkeypatch, tmp_path, major=major)

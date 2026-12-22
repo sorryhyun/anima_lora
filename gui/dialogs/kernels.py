@@ -100,8 +100,8 @@ class CustomKernelsDialog(_StreamingDialog):
             badge.setText(text)
             badge.setStyleSheet(f"color:{tok(color)};font-weight:bold;")
         gpu = (
-            t("kernels_gpu_ok")
-            if s.gpu_ok
+            t(f"kernels_gpu_{s.gpu_major}")
+            if s.gpu_major in CK.FA2_GROUPS
             else t("kernels_gpu_other", cc=s.gpu_major if s.gpu_major else "?")
         )
         self.env_lbl.setText(

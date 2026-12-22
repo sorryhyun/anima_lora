@@ -126,21 +126,25 @@ def _selected_windows_backend() -> str:
     return "cuda"
 
 
-# Opt-in CUDA torch stacks (pyproject `torch-213` / `torch-212` / `fa2-sm120` groups, and
-# the last one's torch 2.15 `-215` / 2.16 `-216` twins, never detected); the default 2.14
-# stack needs no flags. A saved `-fp32div` name is the stack without the suffix: our
+# Opt-in CUDA torch stacks (pyproject `torch-213` / `torch-212` / `fa2-sm120` /
+# `fa2-sm80` groups, and fa2-sm120's torch 2.15 `-215` / 2.16 `-216` twins, never detected);
+# the default 2.14 stack needs no flags. A saved `-fp32div` name is the stack without the suffix: our
 # comfy-kitchen build, which it added, is in every stack.
 TORCH_STACKS = {
     "2.12": "torch-212",
     "2.13": "torch-213",
     "2.14": None,
     "2.14-sm120": "fa2-sm120",
+    "2.14-sm80": "fa2-sm80",
     "2.14-sm120-fp32div": "fa2-sm120",
     "2.15-sm120": "fa2-sm120-215",
     "2.15-sm120-fp32div": "fa2-sm120-215",
     "2.16-sm120": "fa2-sm120-216",
     "2.16-sm120-fp32div": "fa2-sm120-216",
 }
+
+# The stack with our FlashAttention build, by the card's compute-capability major.
+FA2_STACKS = {12: "2.14-sm120", 8: "2.14-sm80"}
 
 
 def _gpu_compute_major() -> int | None:
@@ -167,14 +171,13 @@ def _gpu_compute_major() -> int | None:
 def _detect_torch_stack() -> str:
     """Pick the TORCH_STACKS key for this machine when no choice is saved.
 
-    Linux x86_64 with a compute-capability-12 card (RTX 50-series) gets the sm_120
-    FlashAttention stack. Everything else keeps the default stack.
+    Linux x86_64 gets the stack with our FlashAttention build for its card: sm_120 on
+    compute capability 12 (RTX 50-series), sm_80 on 8 (RTX 30 and 40-series). Everything
+    else keeps the default stack.
     """
     if sys.platform != "linux" or platform.machine() != "x86_64":
         return "2.14"
-    if _gpu_compute_major() != 12:
-        return "2.14"
-    return "2.14-sm120"
+    return FA2_STACKS.get(_gpu_compute_major(), "2.14")
 
 
 def _selected_torch_group(detect: bool = False) -> str | None:

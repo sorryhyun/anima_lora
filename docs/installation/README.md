@@ -98,8 +98,8 @@ On an RTX 50-series card, our FlashAttention build ([sorryhyun/flash-attention-f
 uv sync --no-default-groups --group fa2-sm120
 ```
 
-- A plain `uv sync` puts the stock wheel back. `python tasks.py sync` (`make sync`) and `python tasks.py update` sync the stack saved in `.anima_torch`. On Linux x86_64 with no saved stack, they detect an RTX 50-series card and pick this build by themselves. On Windows, run the sync once with `ANIMA_TORCH=2.14-sm120` set (PowerShell: `$env:ANIMA_TORCH='2.14-sm120'; python tasks.py sync`); later syncs and updates keep it.
-- It holds sm_120 kernels only: on any other card, stay on the stock wheel.
+- A plain `uv sync` puts the stock wheel back. `python tasks.py sync` (`make sync`) and `python tasks.py update` sync the stack saved in `.anima_torch`. On Linux x86_64 with no saved stack, they detect an RTX 30, 40 or 50-series card and pick its build by themselves. On Windows, run the sync once with `ANIMA_TORCH=2.14-sm120` set (PowerShell: `$env:ANIMA_TORCH='2.14-sm120'; python tasks.py sync`); later syncs and updates keep it.
+- RTX 30 and 40-series cards have their own wheel: use `fa2-sm80` for `fa2-sm120` and `2.14-sm80` for `2.14-sm120` above. We have not run or timed it on those cards yet. On any other card, stay on the stock wheel.
 - ComfyUI running on the same venv gets the build too.
 - Our `comfy-kitchen` build, with the INT8 activation fix ([comfy-kitchen#289](https://github.com/Comfy-Org/comfy-kitchen/issues/289)), is not part of this step: every install gets it, on any card (Windows, Linux x86_64 and aarch64). The int8 DiT linears skip their fp32 input copy at the same output, and the int8 backward and the MOSS int8 text encoder divide in fp32. `2.14-sm120-fp32div`, the older name of the stack with it, still works and is the same as `2.14-sm120`.
 - Linux only, opt-in: the same stack on torch 2.15 + CUDA 13.4 (`ANIMA_TORCH=2.15-sm120`, then `make sync`; the group is `fa2-sm120-215`). It needs an NVIDIA driver for CUDA 13.4 or newer. `make sync` never picks it by itself.

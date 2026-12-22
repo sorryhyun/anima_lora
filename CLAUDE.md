@@ -32,7 +32,8 @@ make download-models                  # Anima first-run set (DiT, Qwen3-0.6B TE,
 **Always sync with `make sync`, never a bare `uv sync`** (agents included): it runs `uv sync` with the torch stack saved in
 `.anima_torch` (detected from the card on first use; `ANIMA_TORCH=…` overrides). On an RTX
 50-series card that is `fa2-sm120` (the FlashAttention build with the fp16-accumulate backward,
-ComfyUI included, about 5% of a training step). A bare `uv sync` reverts it to the stock wheel.
+ComfyUI included, about 5% of a training step), on a 30 or 40-series card `fa2-sm80` (the same build's
+sm_80 wheel, not timed). A bare `uv sync` reverts it to the stock wheel.
 Our comfy-kitchen build (int8 fp32 division) is in every stack, on every card.
 
 Adding a dependency: `uv add --no-sync`, then `make sync` (same after a pin bump).
