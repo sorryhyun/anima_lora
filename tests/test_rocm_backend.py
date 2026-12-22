@@ -373,6 +373,29 @@ def test_sync_detects_the_torch_stack(monkeypatch, tmp_path, major, stack, group
     assert (tmp_path / ".anima_torch").read_text(encoding="ascii").strip() == stack
 
 
+@pytest.mark.parametrize(
+    ("major", "stack", "group"),
+    [
+        (12, "2.14-sm120", "fa2-sm120"),
+        (8, "2.14-sm80", "fa2-sm80"),
+        (None, "2.14", None),
+    ],
+)
+def test_sync_detects_the_torch_stack_on_windows(
+    monkeypatch, tmp_path, major, stack, group
+):
+    _fake_linux_host(monkeypatch, tmp_path, major=major)
+    monkeypatch.setattr(update.sys, "platform", "win32")
+    monkeypatch.setattr(update.platform, "machine", lambda: "AMD64")
+    monkeypatch.setenv("ANIMA_BACKEND", "cuda")
+    command, backend = update._uv_sync_command(detect=True)
+    assert command == ["uv", "sync"] + (
+        ["--no-default-groups", "--group", group] if group else []
+    )
+    assert backend == "cuda"
+    assert (tmp_path / ".anima_torch").read_text(encoding="ascii").strip() == stack
+
+
 def test_sync_detection_never_overrides_a_saved_stack(monkeypatch, tmp_path):
     _fake_linux_host(monkeypatch, tmp_path, major=12)
     (tmp_path / ".anima_torch").write_text("2.14\n", encoding="ascii")

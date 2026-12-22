@@ -205,12 +205,17 @@ try {
 }
 
 # cuda-windows is a DEFAULT dependency group (GH #92: a plain `uv sync` must
-# land the CUDA stack); ROCm swaps that group out explicitly.
-$SyncArgs = if ($Backend -eq 'rocm') { @('--no-group', 'cuda-windows', '--group', 'rocm-windows') } else { @() }
-Say "running uv sync $($SyncArgs -join ' ') (may take a while)"
+# land the CUDA stack); ROCm swaps that group out explicitly. On CUDA, update.py runs the
+# sync: it picks the FlashAttention wheel for the card and saves the choice to .anima_torch.
+$SyncArgs = if ($Backend -eq 'rocm') {
+  @('sync', '--no-group', 'cuda-windows', '--group', 'rocm-windows')
+} else {
+  @('run', '--no-project', 'python', 'scripts/update.py', '--sync-only')
+}
+Say "running uv $($SyncArgs -join ' ') (may take a while)"
 $syncOk = $false
 for ($attempt = 1; $attempt -le 3; $attempt++) {
-  uv sync @SyncArgs
+  uv @SyncArgs
   if ($LASTEXITCODE -eq 0) { $syncOk = $true; break }
   if ($attempt -lt 3) {
     Say "uv sync failed (exit $LASTEXITCODE); retrying ($attempt/2) in 3s -- often a transient antivirus lock on a trampoline .exe"

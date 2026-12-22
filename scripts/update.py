@@ -171,11 +171,14 @@ def _gpu_compute_major() -> int | None:
 def _detect_torch_stack() -> str:
     """Pick the TORCH_STACKS key for this machine when no choice is saved.
 
-    Linux x86_64 gets the stack with our FlashAttention build for its card: sm_120 on
-    compute capability 12 (RTX 50-series), sm_80 on 8 (RTX 30 and 40-series). Everything
-    else keeps the default stack.
+    Linux x86_64 and Windows get the stack with our FlashAttention build for the card:
+    sm_120 on compute capability 12 (RTX 50-series), sm_80 on 8 (RTX 30 and 40-series).
+    Everything else keeps the default stack.
     """
-    if sys.platform != "linux" or platform.machine() != "x86_64":
+    if (sys.platform, platform.machine()) not in {
+        ("linux", "x86_64"),
+        ("win32", "AMD64"),
+    }:
         return "2.14"
     return FA2_STACKS.get(_gpu_compute_major(), "2.14")
 
