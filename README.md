@@ -4,7 +4,7 @@
 [![PyTorch 2.14](https://img.shields.io/badge/PyTorch-2.14-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![CUDA 13.2](https://img.shields.io/badge/CUDA-13.2-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-13-2-0-download-archive)
 
-> **New: [MOSS-Image LoRA](docs/moss/README.md).** Train LoRAs for OpenMOSS's 5B [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) on a 16 GB card at 1.1 s/step.
+**Fast and accurate LoRA training engine** for [Anima](https://huggingface.co/circlestone-labs/Anima) and [MOSS-Image](docs/moss/README.md), on a single 16 GB GPU.
 
 🛠️ Install: [English](docs/installation/README.md) · [한국어](docs/installation/설치.md) · [日本語](docs/installation/インストール.md) · [中文](docs/installation/安装.md)
 
@@ -13,8 +13,6 @@
 <p align="center">
   <img src="docs/gui.png" alt="Anima LoRA GUI — training-config editor with method/variant picker, inline method help, and live training monitor" width="900">
 </p>
-
-LoRA / T-LoRA training and inference engine for the [Anima](https://huggingface.co/circlestone-labs/Anima) diffusion model (DiT, flow matching).
 
 ## Install
 
@@ -35,13 +33,18 @@ Sign in to Hugging Face and download models from the GUI. Requirements and check
 
 Diagrams for every method: [`docs/anima/structure_images/`](docs/anima/structure_images/), prose walkthroughs in [`docs/anima/structure/`](docs/anima/structure/).
 
-### Fast training
+### Fast and accurate
 
-**MOSS-Image, fast and accurate: 13 GB peak VRAM · 1.1 s/step** on an RTX 5070 Ti (rank 32, 1024²), with lower prediction error than bf16. Details: [training_step.md](docs/moss/optimization/training_step.md), [accuracy](docs/moss/optimization/int8.md#accuracy).
+Rank 32 at 1024² on an RTX 5070 Ti:
 
-**Anima (bf16): 13.4 GB peak VRAM · 1.1 s/step** on an RTX 5060 Ti (rank 32, 1 MP). Details: [for_compile.md](docs/anima/optimizations/for_compile.md).
+| | Speed | Peak VRAM | Prediction error vs. full bf16 |
+|---|---|---|---|
+| **Anima** (bf16 blocks, fp32 stream) | 0.52 s/image | 14.7 GB | [3–5× lower](docs/anima/optimizations/fp32_stream.md) |
+| **MOSS-Image** (int8 blocks, fp32 stream) | [1.05 s/step](docs/moss/optimization/training_step.md) | 12.9 GB | [up to 1.7× lower](docs/moss/optimization/int8.md#accuracy) |
 
-**Anima's fp32 stream.** The residual stream, modulation, q / k norms, RoPE, embedder and head run in fp32. Details: [fp32_stream.md](docs/anima/optimizations/fp32_stream.md).
+**Why it is accurate.** Rounding error builds up in the residual stream, so the stream, modulation, q / k norms, RoPE, embedder and head run in fp32. Only the heavy block linears and attention run in bf16 or int8.
+
+**Why it is fast.** Compiled blocks, FlashAttention and native-aspect buckets: [for_compile.md](docs/anima/optimizations/for_compile.md).
 
 ### On by default
 
