@@ -377,6 +377,17 @@ def load_dit_model(
         from library.anima.int8 import infer_load_file
 
         infer_file = infer_load_file(getattr(args, "int8_file", None), args.dit)
+    from networks.attention_dispatch import takes_fp16_blocks
+
+    fp32_stream = getattr(args, "stream", "bf16") == "fp32"
+    if fp32_stream and getattr(args, "easycontrol_weight", None):
+        logger.warning("EasyControl runs on the bf16 stream; ignoring --stream fp32")
+        fp32_stream = False
+    block_fp16 = fp32_stream and not int8 and takes_fp16_blocks(attn_mode)
+    dtype_fn = None
+    if block_fp16:
+        from library.anima.stream import fp16_block_dtype as dtype_fn
+
     model = anima_utils.load_anima_model(
         device,
         args.dit,
@@ -387,7 +398,10 @@ def load_dit_model(
         lora_multipliers=args.lora_multiplier,
         vocab_pack=vocab_pack,
         int8_infer_file=infer_file or None,
+        weight_dtype_fn=dtype_fn,
     )
+    # the dtypes fp16_block_dtype gave stay; everything else is bf16
+    kept = {n for n, p in model.named_parameters() if p.dtype != torch.bfloat16}
 
     # Before .to(): pooled_text_proj params are meta tensors when absent from
     # the checkpoint.
@@ -395,13 +409,14 @@ def load_dit_model(
     if pooled_text_proj_path is not None:
         anima_utils.load_pooled_text_proj(model, pooled_text_proj_path, "cpu")
 
-    target_dtype = dit_weight_dtype
-    if target_dtype is not None:
-        logger.info(f"Convert model to {target_dtype}")
     logger.info(f"Move model to device: {device}")
-    model.to(device, target_dtype)
-
-    model.to(device, dtype=torch.bfloat16)  # ensure model is in bfloat16 for inference
+    if block_fp16:
+        model.to(device)
+        for name, t in [*model.named_parameters(), *model.named_buffers()]:
+            if t.is_floating_point() and name not in kept:
+                t.data = t.data.to(torch.bfloat16)
+    else:
+        model.to(device, dtype=torch.bfloat16)
 
     model.eval().requires_grad_(False)
 
@@ -410,15 +425,12 @@ def load_dit_model(
 
         convert_for_inference(model, args)
 
-    if getattr(args, "stream", "bf16") == "fp32":
-        if getattr(args, "easycontrol_weight", None):
-            logger.warning(
-                "EasyControl runs on the bf16 stream; ignoring --stream fp32"
-            )
-        else:
-            from library.anima.stream import stream_fp32_
+    if fp32_stream:
+        from library.anima.stream import block_fp16_, stream_fp32_
 
-            stream_fp32_(model)
+        if block_fp16:
+            block_fp16_(model)
+        stream_fp32_(model)
 
     attach_adapters(
         model,

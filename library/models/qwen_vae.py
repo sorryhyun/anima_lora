@@ -44,6 +44,10 @@ CACHE_T = 2
 
 SCALE_FACTOR = 8  # VAE downsampling factor
 
+# Generation's decode. Against an fp32 decode of the same latent fp16 reads 61 dB and bf16 50,
+# at the same time and memory; the decoder's values stay under 25.
+DECODE_DTYPE = torch.float16
+
 
 class DiagonalGaussianDistribution(object):
     def __init__(self, parameters: torch.Tensor, deterministic: bool = False):

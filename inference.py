@@ -375,7 +375,7 @@ def process_batch_prompts(prompts_data: List[Dict], args: argparse.Namespace) ->
         disable_cache=args.vae_disable_cache,
         vae_2d=args.vae_2d,
     )
-    vae_for_batch.to(device, dtype=torch.bfloat16)
+    vae_for_batch.to(device, dtype=qwen_image_autoencoder_kl.DECODE_DTYPE)
     vae_for_batch.eval()
     with torch.no_grad():
         for idx, single_latent, save_dir in to_decode:
@@ -406,7 +406,7 @@ def process_interactive(args: argparse.Namespace) -> None:
             disable_cache=args.vae_disable_cache,
             vae_2d=args.vae_2d,
         )
-        vae.to(torch.bfloat16)
+        vae.to(qwen_image_autoencoder_kl.DECODE_DTYPE)
         vae.eval()
 
     print("Interactive mode. Enter prompts (Ctrl+D or Ctrl+Z (Windows) to exit):")
@@ -558,7 +558,7 @@ def main():
             disable_cache=args.vae_disable_cache,
             vae_2d=args.vae_2d,
         )
-        vae.to(torch.bfloat16)
+        vae.to(qwen_image_autoencoder_kl.DECODE_DTYPE)
         vae.eval()
 
         for i, latent in enumerate(latents_list):
@@ -624,7 +624,7 @@ def main():
                 disable_cache=args.vae_disable_cache,
                 vae_2d=args.vae_2d,
             )
-            vae.to(torch.bfloat16)
+            vae.to(qwen_image_autoencoder_kl.DECODE_DTYPE)
             vae.eval()
             save_output(args, vae, latent, device)
 

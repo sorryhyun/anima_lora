@@ -53,7 +53,7 @@ One consequence worth knowing for adapter work: the fused projections mean the o
 
 ## 2. Precision policy: bf16 everywhere, fp32 where reductions bite
 
-Bf16 has 8 mantissa bits. That's fine for storing weights and activations, but long reductions accumulate rounding error proportional to $\sqrt{N} \cdot 2^{-8}$. The rule the codebase follows: stay bf16 for bandwidth, upcast at the specific reductions where bf16 would destroy the statistic being computed.
+Bf16 has 8 mantissa bits. That's fine for storing weights and activations, but long reductions accumulate rounding error proportional to $\sqrt{N} \cdot 2^{-8}$. The rule the codebase follows: stay bf16 for bandwidth, upcast at the specific reductions where bf16 would destroy the statistic being computed. Generation without int8 runs the block GEMMs and FA2 in fp16 instead, at the same cost: [`fp32_stream.md`](../optimizations/fp32_stream.md).
 
 ### 2.1 RMSNorm
 

@@ -61,7 +61,7 @@ the `skipped` count.
 |---|---|
 | Depth from the checkpoint under either prefix; both prefixes load real adapter weights; q/k/v and AdaLN fuse whatever the key order | `test_dit_arch_probe.py::test_depth_is_counted_under_either_prefix`, `test_dit_prefix_variants.py::test_load_llm_adapter_finds_weights_under_either_prefix`, `test_weight_convert_hooks.py` |
 | Free-fit: grids in the tier's band, native shapes, frozen 1024 band; compiled flatten equal to the eager 5D path | `test_freefit_bucket.py::{test_grid_lands_in_band, test_bucketmanager_freefit_keeps_native_shapes}`, `test_multiscale_buckets.py::test_1024_band_frozen`, `test_native_flatten.py::test_flatten_is_bit_exact_4032_family` |
-| fp32 stream is the default, keeps weights and bf16 block GEMMs; bf16 stays unchanged; LoRA gradients reach past it | `test_anima_stream.py` (core marks) |
+| fp32 stream is the default, keeps weights and bf16 block GEMMs; generation's fp16 blocks keep the stream and a hooked LoRA's dtype, and wide weights load unrounded; bf16 stays unchanged; LoRA gradients reach past it | `test_anima_stream.py` (core marks) |
 | int8 forward copies, checkpoints and LoRA stamps; swapped step equals resident (GPU) | `test_anima_int8.py` (core marks) |
 | Both TE cache formats load whatever the flag | `test_te_cache_pruned_load.py` |
 | CJK pack: ext rows through hooks, state dict untouched, EN prompts unchanged, max-padded, inert when off; digest and cache stamp; merge carries the pack | `test_vocab_pack.py` (core marks), `test_ext_vocab_iso.py::test_pack_digest_is_stable_and_regeneration_invariant` |

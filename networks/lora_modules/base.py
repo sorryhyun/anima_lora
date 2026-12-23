@@ -201,7 +201,8 @@ class BaseLoRAModule(torch.nn.Module):
 
             if not self.training:
                 # Full rank unless _eval_mask is set (inference --lora_timestep_mask).
-                return org_forwarded + self._eval_delta(x, org_forwarded)
+                delta = self._eval_delta(x, org_forwarded)
+                return org_forwarded + delta.to(org_forwarded.dtype)
 
             if self._skip_module():
                 return org_forwarded

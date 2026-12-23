@@ -1,5 +1,6 @@
 """fp32 residual stream for Anima: the stream, modulation, q / k norms, RoPE, embedder and
-head run in fp32 around the block GEMMs and FA2, which stay bf16 (or int8). User doc:
+head run in fp32 around the block GEMMs and FA2, which stay bf16 in training, int8 on the
+int8 base, and run in fp16 in generation on FlashAttention (:func:`block_fp16_`). User doc:
 ``docs/anima/optimizations/fp32_stream.md``.
 
 :func:`stream_fp32_` runs at the point int8 converts: after the conversion and before the
@@ -13,6 +14,7 @@ and feeds the int8 linears fp32.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterator
 
 import torch
@@ -31,6 +33,45 @@ class Fp32Linear(nn.Linear):
         with torch.autocast(x.device.type, enabled=False):
             bias = None if self.bias is None else self.bias.float()
             return F.linear(x.float(), self.weight.float(), bias)
+
+
+class Fp16Linear(nn.Linear):
+    """fp16 in and out on an fp16 weight, accumulated in fp32 (torch's default). fp16 keeps
+    3 bits more than bf16 at the same time; an Anima block's values stay under 750."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        with torch.autocast(x.device.type, enabled=False):
+            return F.linear(x.to(torch.float16), self.weight, self.bias)
+
+
+_BLOCK_LINEAR = re.compile(
+    r"^blocks\.\d+\.(self_attn\.(qkv|output)_proj|cross_attn\.(q|kv|output)_proj"
+    r"|mlp\.layer[12])(\.weight)?$"
+)
+_STREAM_WEIGHT = re.compile(r"^(x_embedder|t_embedder|final_layer|blocks\.\d+\.adaln_)")
+
+
+def fp16_block_dtype(key: str, weight: torch.Tensor) -> torch.dtype:
+    """``load_anima_model``'s dtype a key for :func:`block_fp16_`: fp16 for the block linears;
+    for the weights the stream casts to fp32 a call, bf16 where it holds the value and else
+    the dtype given, fp32 after a LoRA merge and fp16 from an fp16 file; bf16 for the rest."""
+    if _BLOCK_LINEAR.match(key):
+        return torch.float16
+    if _STREAM_WEIGHT.match(key) and not torch.equal(
+        weight.to(torch.bfloat16).to(weight.dtype), weight
+    ):
+        return weight.dtype
+    return torch.bfloat16
+
+
+def block_fp16_(dit: Anima) -> None:
+    """The blocks' linears to :class:`Fp16Linear`, FA2 following their dtype
+    (``networks.attention_dispatch``). Generation only: a gradient would come back through
+    fp16 outputs, where a small one rounds to zero. Runs where int8 converts."""
+    for name, m in dit.named_modules():
+        if _BLOCK_LINEAR.match(name):
+            m.weight.data = m.weight.data.to(torch.float16)
+            m.__class__ = Fp16Linear
 
 
 class Fp32RMSNorm(RMSNorm):

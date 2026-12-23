@@ -194,6 +194,7 @@ def load_anima_model(
     vocab_pack=None,
     dit_nonquant_path: Optional[str] = None,
     int8_infer_file: Optional[str] = None,
+    weight_dtype_fn=None,
 ) -> anima_models.Anima:
     """
     Load Anima model from the specified checkpoint.
@@ -223,6 +224,8 @@ def load_anima_model(
             (``library.anima.int8.infer_load_file``): the converted linears take its
             forward copies as int8 ``infer`` linears and are never held in a float
             dtype. ``dit_path`` / ``dit_nonquant_path`` are then not read.
+        weight_dtype_fn: ``(key, weight) -> dtype`` for the checkpoint's weights in place
+            of ``dit_weight_dtype`` (``library.anima.stream.fp16_block_dtype``).
     """
     if dit_weight_dtype is None:
         dit_weight_dtype = torch.bfloat16
@@ -290,6 +293,7 @@ def load_anima_model(
         dit_weight_dtype=dit_weight_dtype,
         weight_transform_hooks=rename_hooks,
         key_filter=None if skip_int8 is None else (lambda k: not skip_int8(k)),
+        weight_dtype_fn=weight_dtype_fn,
     )
 
     # A merged checkpoint (vocab_pack.merge_pack_into_dit) carries pack rows for

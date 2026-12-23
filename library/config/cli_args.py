@@ -861,7 +861,7 @@ def add_dit_training_arguments(parser: argparse.ArgumentParser):
         choices=("bf16", "fp32"),
         default="fp32",
         help="Residual stream precision: fp32 runs the stream, modulation, q / k norms, "
-        "RoPE, embedder and head in fp32 around the block GEMMs, which stay bf16 or int8. "
+        "RoPE, embedder and head in fp32 around the block GEMMs, which stay bf16 or int8 in training. "
         "EasyControl stays on bf16. docs/anima/optimizations/fp32_stream.md.",
     )
 

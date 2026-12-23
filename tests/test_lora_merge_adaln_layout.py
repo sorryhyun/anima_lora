@@ -59,6 +59,33 @@ def test_runtime_layout_adaln_keys_still_merge(tmp_path):
     torch.testing.assert_close(merged, base + delta)
 
 
+def test_merge_rounds_once(tmp_path):
+    """bf16 weight + bf16 factors: the sum is taken in fp32 and cast to the file's dtype."""
+    lora_sd, _ = _lora("lora_unet_blocks_0_adaln_up_mlp")
+    lora_sd = {k: v.to(torch.bfloat16) for k, v in lora_sd.items()}
+    p = "lora_unet_blocks_0_adaln_up_mlp"
+    down, up = (lora_sd[f"{p}.lora_{s}.weight"].float() for s in ("down", "up"))
+    base = torch.randn(8, 4).to(torch.bfloat16)
+    save_file(
+        {"net.blocks.0.adaln_up_mlp.weight": base}, str(tmp_path / "dit.safetensors")
+    )
+    for dtype in (None, torch.float16):
+        sd = load_safetensors_with_lora(
+            model_files=str(tmp_path / "dit.safetensors"),
+            lora_weights_list=[dict(lora_sd)],
+            lora_multipliers=[1.0],
+            calc_device=torch.device("cpu"),
+            dit_weight_dtype=dtype,
+            weight_transform_hooks=anima_weights.WeightTransformHooks(
+                rename_hook=anima_weights._dit_rename_hook,
+                concat_hook=anima_weights._dit_concat_hook,
+            ),
+        )
+        merged = sd["blocks.0.adaln_up_mlp.weight"]
+        assert merged.dtype == (dtype or torch.bfloat16)
+        assert torch.equal(merged, (base.float() + up @ down).to(merged.dtype))
+
+
 _BRANCHES = ("self_attn", "cross_attn", "mlp")
 
 

@@ -173,11 +173,11 @@ def _try_merge_unfused_lora(
                 all_found = False
                 break
 
-            down = lora_sd[down_key].to(calc_device)
-            up = lora_sd[up_key].to(calc_device)
+            down = lora_sd[down_key].to(calc_device, torch.float32)
+            up = lora_sd[up_key].to(calc_device, torch.float32)
             dim = down.size(0)
             alpha = lora_sd.get(alpha_key, dim)
-            scale = alpha / dim
+            scale = float(alpha) / dim
 
             delta = multiplier * (up @ down) * scale
             deltas.append(delta)
@@ -207,9 +207,11 @@ def load_safetensors_with_lora(
     disable_numpy_memmap: bool = False,
     weight_transform_hooks: Optional[WeightTransformHooks] = None,
     key_filter=None,
+    weight_dtype_fn=None,
 ) -> dict[str, torch.Tensor]:
     """
-    Merge LoRA weights into the state dict of a model.
+    Merge LoRA weights into the state dict of a model. The merge runs in fp32 and is
+    rounded once, to the weight's final dtype.
 
     Args:
         model_files (Union[str, List[str]]): Path to the model file or list of paths. If the path matches a pattern like `00001-of-00004`, it will load all files with the same prefix.
@@ -220,6 +222,8 @@ def load_safetensors_with_lora(
         disable_numpy_memmap (bool): Whether to disable numpy memmap when loading safetensors.
         weight_transform_hooks (Optional[WeightTransformHooks]): Hooks for transforming weights during loading.
         key_filter: ``key -> bool`` on the (transformed) key; a key it rejects is never read.
+        weight_dtype_fn: ``(key, weight) -> dtype`` in place of ``dit_weight_dtype``, on the
+            (transformed) key and the weight as read or as merged, in fp32.
     """
 
     if isinstance(model_files, str):
@@ -284,6 +288,7 @@ def load_safetensors_with_lora(
                 return model_weight
 
             original_device = model_weight.device
+            original_dtype = model_weight.dtype
             if original_device != calc_device:
                 model_weight = model_weight.to(calc_device)
 
@@ -311,7 +316,7 @@ def load_safetensors_with_lora(
                         model_weight,
                     )
                     if fused_delta is not None:
-                        model_weight = model_weight + fused_delta
+                        model_weight = model_weight.float() + fused_delta
                     continue
 
                 down_weight = lora_sd[down_key]
@@ -319,10 +324,10 @@ def load_safetensors_with_lora(
 
                 dim = down_weight.size()[0]
                 alpha = lora_sd.get(alpha_key, dim)
-                scale = alpha / dim
+                scale = float(alpha) / dim
 
-                down_weight = down_weight.to(calc_device)
-                up_weight = up_weight.to(calc_device)
+                down_weight = down_weight.to(calc_device, torch.float32)
+                up_weight = up_weight.to(calc_device, torch.float32)
 
                 if len(model_weight.size()) == 2:
                     # linear
@@ -349,13 +354,15 @@ def load_safetensors_with_lora(
                     ).permute(1, 0, 2, 3)
                     delta = multiplier * conved * scale
 
-                model_weight = model_weight + delta
+                model_weight = model_weight.float() + delta
 
                 lora_weight_keys.remove(down_key)
                 lora_weight_keys.remove(up_key)
                 if alpha_key in lora_weight_keys:
                     lora_weight_keys.remove(alpha_key)
 
+            if dit_weight_dtype is None and weight_dtype_fn is None:
+                model_weight = model_weight.to(original_dtype)
             if not keep_on_calc_device and original_device != calc_device:
                 model_weight = model_weight.to(original_device)
             return model_weight
@@ -371,6 +378,7 @@ def load_safetensors_with_lora(
         disable_numpy_memmap=disable_numpy_memmap,
         weight_transform_hooks=weight_transform_hooks,
         key_filter=key_filter,
+        weight_dtype_fn=weight_dtype_fn,
     )
 
     for lora_weight_keys in list_of_lora_weight_keys:
@@ -391,6 +399,7 @@ def _load_safetensors_with_hook(
     disable_numpy_memmap: bool = False,
     weight_transform_hooks: Optional[WeightTransformHooks] = None,
     key_filter=None,
+    weight_dtype_fn=None,
 ) -> dict[str, torch.Tensor]:
     """Load state dict from safetensors files and run an optional per-tensor hook."""
     logger.info(
@@ -413,7 +422,7 @@ def _load_safetensors_with_hook(
             ):
                 if key_filter is not None and not key_filter(key):
                     continue
-                if weight_hook is None and move_to_device:
+                if weight_hook is None and weight_dtype_fn is None and move_to_device:
                     value = f.get_tensor(
                         key, device=calc_device, dtype=dit_weight_dtype
                     )
@@ -425,12 +434,13 @@ def _load_safetensors_with_hook(
                         value = weight_hook(
                             key, value, keep_on_calc_device=move_to_device
                         )
+                    dtype = dit_weight_dtype
+                    if weight_dtype_fn is not None:
+                        dtype = weight_dtype_fn(key, value)
                     if move_to_device:
-                        value = value.to(
-                            calc_device, dtype=dit_weight_dtype, non_blocking=True
-                        )
-                    elif dit_weight_dtype is not None:
-                        value = value.to(dit_weight_dtype)
+                        value = value.to(calc_device, dtype=dtype, non_blocking=True)
+                    elif dtype is not None:
+                        value = value.to(dtype)
 
                 state_dict[key] = value
     if move_to_device:

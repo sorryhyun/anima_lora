@@ -13,8 +13,11 @@ import torch.nn as nn
 from library.anima.int8 import CONVERT_SUFFIXES
 from library.anima.models import Anima
 from library.anima.stream import (
+    Fp16Linear,
     Fp32Linear,
     Fp32RMSNorm,
+    block_fp16_,
+    fp16_block_dtype,
     fp32_linears,
     latent_dtype,
     settle_training_stream,
@@ -118,6 +121,54 @@ def test_block_gemms_stay_bf16_and_the_stream_stays_fp32():
     assert out.dtype == torch.float32
 
 
+@pytest.mark.core
+def test_fp16_blocks_keep_the_fp32_stream_under_a_lora_hook():
+    model = tiny()
+    x, t, c = inputs()
+    stream_fp32_(model)
+    with torch.no_grad():
+        narrow = model(x, t, c)
+
+    model = tiny()
+    block_fp16_(model)
+    stream_fp32_(model)
+    names = {n for n, m in model.named_modules() if isinstance(m, Fp16Linear)}
+    assert len(names) == 7 * len(model.blocks)
+    assert {n for n, _ in model.named_modules() if n.endswith(CONVERT_SUFFIXES)} < names
+    kv = model.blocks[0].cross_attn.kv_proj
+    lora = LoRAModule("lora_unet_kv", kv, 1.0, 4, 1)
+    lora.apply_to()  # first: until then the base linear is its submodule, and .to() casts it
+    lora.to(torch.bfloat16).eval()
+    seen = []
+    for m in (kv, model.blocks[0].mlp.layer2, model.blocks[0]):
+        m.register_forward_hook(lambda _m, _i, out: seen.append(out.dtype))
+    with torch.no_grad():
+        wide = model(x, t, c)
+    # a zero LoRA: its bf16 delta must not widen v, which FA2 takes in 16 bits only
+    assert seen == [torch.float16, torch.float16, torch.float32]
+    assert wide.dtype == torch.float32
+    assert 0 < (wide - narrow).norm() / narrow.norm() < 0.05
+
+
+@pytest.mark.core
+def test_fp16_load_dtypes():
+    """A merged or fp16 weight outside the blocks is not rounded to bf16; one bf16 holds is."""
+    exact = torch.tensor([1.0, 0.5])
+    fine = torch.tensor([1.0 + 2**-10, 0.5])
+    adaln = "blocks.3.adaln_up_mlp.weight"
+    assert (
+        fp16_block_dtype("blocks.3.cross_attn.kv_proj.weight", exact) == torch.float16
+    )
+    assert fp16_block_dtype(adaln, exact) == torch.bfloat16
+    assert fp16_block_dtype(adaln, fine) == torch.float32
+    assert fp16_block_dtype(adaln, fine.half()) == torch.float16
+    for key in (
+        "llm_adapter.blocks.0.mlp.0.weight",
+        "blocks.3.self_attn.q_norm.weight",
+    ):
+        assert fp16_block_dtype(key, fine) == torch.bfloat16
+
+
 def test_rope_keeps_fp32_up_to_attention():
     model = tiny()
     stream_fp32_(model)
@@ -211,10 +262,17 @@ def test_fp32_is_the_cli_default_and_a_namespace_without_it_is_bf16():
 
 
 @pytest.mark.parametrize(
-    ("stream", "easycontrol", "swapped"),
-    [("fp32", None, True), ("bf16", None, False), ("fp32", "ec.safetensors", False)],
+    ("stream", "easycontrol", "attn", "swapped", "fp16"),
+    [
+        ("fp32", None, "flash", True, True),
+        ("fp32", None, "torch", True, False),
+        ("bf16", None, "flash", False, False),
+        ("fp32", "ec.safetensors", "flash", False, False),
+    ],
 )
-def test_load_gates_the_conversion(monkeypatch, stream, easycontrol, swapped):
+def test_load_gates_the_conversion(
+    monkeypatch, stream, easycontrol, attn, swapped, fp16
+):
     from library import anima as anima_pkg
     from library.inference import models as im
 
@@ -223,6 +281,7 @@ def test_load_gates_the_conversion(monkeypatch, stream, easycontrol, swapped):
         im.anima_utils, "load_anima_model", lambda *a, **k: model, raising=True
     )
     monkeypatch.setattr(im, "attach_adapters", lambda *a, **k: None)
+    monkeypatch.setattr(attention_dispatch, "_F16IN_OUT_DTYPE", True)
     monkeypatch.setattr(im, "clean_memory_on_device", lambda *a: None)
     assert anima_pkg is not None
     args = gen_args(
@@ -230,9 +289,11 @@ def test_load_gates_the_conversion(monkeypatch, stream, easycontrol, swapped):
         lora_weight=None,
         stream=stream,
         easycontrol_weight=easycontrol,
+        attn_mode=attn,
     )
     out = load_dit_model(args, torch.device("cpu"), torch.bfloat16)
-    assert any(isinstance(m, Fp32Linear) for m in out.modules()) is swapped
+    for cls, on in ((Fp32Linear, swapped), (Fp16Linear, fp16)):
+        assert any(isinstance(m, cls) for m in out.modules()) is on
     assert latent_dtype(out) == (torch.float32 if swapped else torch.bfloat16)
 
 

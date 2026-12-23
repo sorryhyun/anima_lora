@@ -49,6 +49,20 @@ def _s_acc_enabled() -> bool:
     return "s_acc" in inspect.signature(flash_attn_f16in_func).parameters
 
 
+# Wheel 261222 on: the kernel writes O in the dtype asked for.
+_F16IN_OUT_DTYPE = (
+    flash_attn_f16in_func is not None
+    and "out_dtype" in inspect.signature(flash_attn_f16in_func).parameters
+)
+
+
+def takes_fp16_blocks(attn_mode: str) -> bool:
+    """Whether generation may run the block linears in fp16: FlashAttention with fp16 O.
+    Elsewhere they stay bf16; SDPA is under the DiT forward's bf16 autocast, which rounds
+    fp16 q, k and v back."""
+    return attn_mode == "flash" and _F16IN_OUT_DTYPE
+
+
 def anima_s_acc(num_blocks: int, block: int) -> tuple[Optional[int], Optional[int]]:
     """``s_acc`` of block ``block``'s self- and cross-attention in a ``num_blocks`` DiT.
 
@@ -327,10 +341,10 @@ def dispatch_attention(
                 and not _deterministic
                 and flash_attn_f16in_takes(q, k, v)
             ):
-                if s_acc is None:
-                    x = flash_attn_f16in_func(q, k, v, softmax_scale=scale)
-                else:
-                    x = flash_attn_f16in_func(q, k, v, softmax_scale=scale, s_acc=s_acc)
+                extra = {} if s_acc is None else {"s_acc": s_acc}
+                if _F16IN_OUT_DTYPE and v.dtype == torch.float16:
+                    extra["out_dtype"] = torch.float16  # else O comes back in bf16
+                x = flash_attn_f16in_func(q, k, v, softmax_scale=scale, **extra)
             else:
                 x = flash_attn_func(
                     q,

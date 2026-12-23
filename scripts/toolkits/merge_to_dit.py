@@ -61,7 +61,13 @@ def main() -> int:
         default=None,
         help="Output path. Defaults to <adapter-stem>_merged.safetensors next to the adapter.",
     )
-    parser.add_argument("--dtype", choices=list(DTYPE_MAP), default="bf16")
+    parser.add_argument(
+        "--dtype",
+        choices=list(DTYPE_MAP),
+        default="fp16",
+        help="The merge runs in fp32; this is what the file holds. fp16 rounds the "
+        "merged weights 8 times finer than bf16, at the same size.",
+    )
     parser.add_argument(
         "--device",
         default="cuda" if torch.cuda.is_available() else "cpu",

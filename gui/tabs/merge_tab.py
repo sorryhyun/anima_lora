@@ -245,7 +245,7 @@ class MergeTab(LazyTabMixin, QWidget):
         opt_lay.addRow(t("merge_multiplier"), self.mult_spin)
 
         self.dtype_combo = QComboBox()
-        self.dtype_combo.addItems(["bf16", "fp16", "fp32"])
+        self.dtype_combo.addItems(["fp16", "bf16", "fp32"])
         opt_lay.addRow(t("merge_dtype"), self.dtype_combo)
 
         self.out_edit = PickerLineEdit()

@@ -1,12 +1,12 @@
 # fp32 residual stream
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`, the
-modulation, the q / k norms and RoPE, the embedder and the head. The block linears and FA2 stay
-bf16 (or int8), and no parameter changes dtype. It is the default for generation and training.
+modulation, the q / k norms and RoPE, the embedder and the head. The block linears and FA2 run in
+bf16 in training, in fp16 in generation on FA2, or in int8. It is the default for generation and training.
 
 ```bash
 make test                # fp32
-make test STREAM=bf16    # the forward and sampler of before
+make test STREAM=bf16    # bf16 throughout
 make lora                # fp32 (`stream` in configs/base.toml)
 make lora ARGS="--stream bf16"
 ```
@@ -27,6 +27,31 @@ the weight for the call and leaves autocast, swaps the q / k norms to `Fp32RMSNo
 bf16 autocast in `forward_mini_train_dit`, so a block linear's input rounds to bf16 and an int8
 linear keeps its fp32 kernel input. The sampler state and σ follow the latent's dtype, which also
 removes the per-step rounding of the sampler state.
+
+### fp16 blocks in generation
+
+With `--int8` off and `--attn_mode flash` on our FlashAttention wheel (build 261222 on, what `make
+sync` installs on RTX 30 to 50), `load_dit_model` also runs `block_fp16_`: the seven linears of each
+block hold their weight in fp16 and take and give fp16, and FA2 writes its output in fp16. On any
+other attention the blocks stay bf16. GEMMs accumulate in fp32, torch's default. fp16 keeps
+3 bits more than bf16 at the same size and time (182 ms a compiled forward at 1024² on an RTX
+5070 Ti), and the largest value in a block is under 750, against fp16's 65,504. Training stays on
+bf16: autograd would hand the backward fp16 gradients, where a small one rounds to zero.
+
+A LoRA merge runs in fp32 and is rounded once, into fp16 for the block linears. A merged weight the
+stream casts to fp32 a call (the modulation, the embedder, the head) stays in fp32, and one read from
+an fp16 file stays in fp16 (`fp16_block_dtype`). `merge_to_dit.py` writes fp16 by default; `--dtype
+bf16` gives the older file. The VAE decode of `inference.py` runs in fp16 too (`DECODE_DTYPE` in
+`library/models/qwen_vae.py`).
+
+Prediction error over the bf16 blocks', 18 states, cond (private experiment):
+
+| | fp16 blocks / bf16 blocks |
+|---|---|
+| base | 0.38 |
+| a LoRA as hooks | 0.38 |
+| a LoRA merged in fp32 | 0.36 |
+| a LoRA merged in bf16 | 0.62 |
 
 Training converts at the same point, after int8 and before `apply_to`. The noisy input and σ stay
 fp32 and previews sample in fp32. A LoRA on an fp32 output keeps bf16 weights and records

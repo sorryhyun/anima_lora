@@ -94,7 +94,7 @@ def merge_adapter_into_dit(
     out: Path | None = None,
     *,
     multiplier: float = 1.0,
-    dtype: torch.dtype = torch.bfloat16,
+    dtype: torch.dtype = torch.float16,
     device: str | None = None,
     allow_partial: bool = False,
     network_module: str = "networks.lora_anima",
