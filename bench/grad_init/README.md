@@ -204,3 +204,75 @@ preference either way.
 Both kill conditions in `_archive/proposals/grad_basis_init.md` §E1 fire: keep
 `weight_svd` as the default, keep `grad_svd` / `basis_file` as documented opt-in
 modes with the probe numbers as their record, do not ship a catalog basis (blind reads from private experiments).
+
+## 2026-12-23 — output side, latent directions, and what a trained LoRA uses
+
+Three probes on `channel_(caststation)` (44 images, 176 samples) and `sweetonedollar` (31 images,
+124 samples). S is the squared norm of the gradient that disjoint image groups share, E one
+sample's mean squared norm, B = (E − S) / S the batch size at which the two are level.
+
+### Facts
+
+**Output against input directions at the base weights** (`probe_sides.py`,
+`results/20261223-1743-sides_1223_1740/`, local). Held-out over six splits; share of S | share of
+E inside the basis, gain = the first over the second (random: 1). Blocks 18–27:
+
+| basis | caststation | sweetonedollar |
+|---|---|---|
+| B, no basis | 18 | 25 |
+| output top 1 | 0.77 \| 0.062, 12.0 | 0.76 \| 0.051, 16.2 |
+| output top 8 | 0.85 \| 0.144, 5.9 | 0.84 \| 0.151, 5.7 |
+| input top 1 | 0.87 \| 0.489, 1.8 | 0.92 \| 0.507, 1.8 |
+| the other set's output top 8 | 0.21 \| 0.089, 2.4 | 0.38 \| 0.096, 3.9 |
+
+B over blocks 0–11: 713 and 902; blocks 12–17: 161 and 184.
+
+**Loss split by latent direction** (`probe_latent_dirs.py`, `results/20261223-1802-dirs_1223_1750/`,
+local). Principal directions of the corpus's 2 × 2 latent patches (3,256 pages); 1–4 hold 0.78 of
+the variance, 5–16 0.16, 17–64 0.055. B over all token linears, and the group's share of E:
+
+| set | directions | σ < 0.4 | 0.4–0.7 | σ ≥ 0.7 | all σ | share of E |
+|---|---|---|---|---|---|---|
+| caststation | 1–4 | 24 | 103 | 720 | 343 | 0.56 |
+| | 5–16 | 11 | 14 | 29 | 22 | 0.30 |
+| | 17–64 | 37 | 59 | 910 | 75 | 0.14 |
+| sweetonedollar | 1–4 | 339 | 301 | 584 | 452 | 0.56 |
+| | 5–16 | 40 | 24 | 43 | 47 | 0.19 |
+| | 17–64 | 46 | 21 | 3 | 38 | 0.25 |
+
+S of 1–4 changes sign between splits at σ ≥ 0.7 in both sets, and so does 17–64 on caststation.
+
+**Trained LoRAs** (`probe_trained.py`, `results/20261223-1805-trained_1223_1806/`, local): six bf16
+LoRAs and one fp16 of `configs/methods/lora.toml` on caststation, 176 updates. The last two reads
+are on seed 42 alone, on its training images.
+
+- The base gradient's top output direction holds 0.002 of ‖ΔW‖² (chance 0.0003), the top 8
+  0.014–0.016 (0.002), in all seven LoRAs. Token linears only.
+- With the LoRA on, S inside those directions falls to 0.00 (top 1) and 0.02 (top 8) of what it
+  was; <G after, G before> / S before is −0.01 for both. S as a whole falls to 0.16, in other
+  directions (cos² of the old and new top one: 0.02).
+- Loss drop over 88 samples, as a share of the drop of all token linears (bootstrap 95 %): ΔW cut
+  to the top 1 0.29 (0.21–0.49), to the top 8 0.68 (0.49–1.09), with the top 8 taken out 0.15
+  (−0.41–0.37).
+- Mean loss: base 0.0807, token linears alone 0.0793, the whole LoRA 0.0808. The adaln rows add
+  0.00145 ± 0.00015 (paired), on 82 of 88 samples and in every σ bin. The hooked LoRA was checked
+  against the repo's loader: the losses agree to 5e-5 on four samples.
+- All six bf16 LoRAs at the default fp16 inference (44 samples, one an image; the private
+  `more_quant/src/lora_psnr.py`), x̂0's PSNR over the base's at the same image, σ and noise: whole
+  −0.034 dB, without the adaln rows +0.061. The gap is +0.094 ± 0.007 over the training seeds, over
+  zero on 6 of 6 seeds and on 44 of 44 images (mean over seeds).
+- The user, on six labelled pairs of renders (two LoRAs, three prompts), whole against the same
+  LoRA without its adaln rows: "좀 애매하다?".
+
+### Interpretation
+
+- The output directions are real and a normal run uses them up, so an init or a freeze on them has
+  nothing left to add. The output-side gradient SVD is closed for this recipe.
+- About 1.5 % of ΔW's energy carries most of the training loss drop. The rest reads as the
+  optimizer's walk on noise, though style that the loss does not show may sit in it.
+- Directions 1–4 give over half of the gradient's energy and little shared signal in both sets.
+  The tail (17–64) is as clean as the middle on the painterly set and not on the flat one.
+- The adaln rows raise the loss of the images they were trained on, on every seed. The renders do
+  not show a clear winner. A LoRA trained without them from the start is not measured.
+- A whole LoRA, which visibly brings the style, sits below the base on this PSNR. So the number
+  compares close arms and does not say how good a LoRA is.

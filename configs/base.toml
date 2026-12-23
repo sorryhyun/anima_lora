@@ -58,6 +58,11 @@ activation_memory_budget = 0.99
 int8 = "off"
 # Residual stream precision: bf16 | fp32. docs/anima/optimizations/fp32_stream.md.
 stream = "fp32"
+# Block linears in fp16 on fp32 accumulation, for whoever wants the extra precision: the LoRA
+# gradient lands nearer fp32's (0.63 of bf16's error) for about 2 % more step time and 0.5 GB.
+# A blind A/B of trained LoRAs read level with bf16, so it is off by default. Needs int8 = "off",
+# stream = "fp32" and our FlashAttention wheel; otherwise it falls back to bf16 with a warning.
+# block_dtype = "fp16"
 log_every_n_steps=2
 dataloader_pin_memory = true
 persistent_data_loader_workers= true
