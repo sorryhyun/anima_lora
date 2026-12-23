@@ -5,6 +5,7 @@
 import random
 
 import torch
+from library.anima.fp16_linear import Fp16TrainLinear, Round16
 from library.log import setup_logging
 
 setup_logging()
@@ -47,7 +48,11 @@ class BaseLoRAModule(torch.nn.Module):
     On an int8 base linear (``--int8``, turbo's ``int8``) a training forward takes
     the base output and the down from one ``forward_proj`` call when the wheel has
     the kernel (``ANIMA_INT8_PROJ=0`` turns it off) and the variant gives
-    ``_proj_down``; eval forwards keep the separate down."""
+    ``_proj_down``; eval forwards keep the separate down.
+
+    An fp16 base linear (``--block_dtype fp16``) takes the same call. Its output is fp16
+    values in fp32, so the up (and a down of its own) runs in bf16 (``_work_dtype``) and the
+    sum is rounded to fp16 again (``_residual``)."""
 
     supports_conv2d: bool = False
 
@@ -97,6 +102,7 @@ class BaseLoRAModule(torch.nn.Module):
         # between this one and it, which must all be off for the read (_proj_base).
         self._proj_base_ref: list[torch.nn.Module] = []
         self._proj_inner: tuple["BaseLoRAModule", ...] = ()
+        self._base_fp16 = False  # set by apply_to: the base is an Fp16TrainLinear
 
     def _register_channel_scale(
         self,
@@ -119,6 +125,7 @@ class BaseLoRAModule(torch.nn.Module):
     def apply_to(self):
         self.org_forward = self.org_module.forward
         self._find_proj_base(self.org_module)
+        self._base_fp16 = isinstance(self.org_module, Fp16TrainLinear)
         self.org_module.forward = self.forward
         del self.org_module
 
@@ -138,6 +145,15 @@ class BaseLoRAModule(torch.nn.Module):
             and hasattr(org_module, "forward_proj")
         ):
             self._proj_base_ref = [org_module]
+
+    def _work_dtype(self, org_forwarded: torch.Tensor) -> torch.dtype:
+        """The training dtype of the rank GEMMs."""
+        return torch.bfloat16 if self._base_fp16 else org_forwarded.dtype
+
+    def _residual(self, org_forwarded: torch.Tensor, delta: torch.Tensor):
+        """The training output: ``delta`` on the base output, in its precision."""
+        y = org_forwarded + delta.to(org_forwarded.dtype)
+        return Round16.apply(y) if self._base_fp16 else y
 
     def _skip_module(self) -> bool:
         return (
@@ -195,7 +211,7 @@ class BaseLoRAModule(torch.nn.Module):
             if self._skip_module():
                 return self.org_forward(x)
             org_forwarded, lx = self._proj_read(base, x)
-            work = org_forwarded.dtype
+            work = self._work_dtype(org_forwarded)
         else:
             org_forwarded = self.org_forward(x)
 
@@ -211,25 +227,27 @@ class BaseLoRAModule(torch.nn.Module):
             # x.dtype — AdaLN's LayerNorm hands fp32 under autocast(bf16), which
             # would leave the rank path fp32 (OOMs). Pinned by
             # tests/test_lora_dtype_policy.py.
-            work = org_forwarded.dtype
+            work = self._work_dtype(org_forwarded)
             lx = self._down(x.to(work), work)
         lx = self._gate(lx, work)
         if self.dropout is not None:
             lx = torch.nn.functional.dropout(lx, p=self.dropout)
         lx, scale = self._apply_rank_dropout(lx)
         lx = self._up(lx.to(work), work)
-        return org_forwarded + (lx * self.multiplier * scale).to(org_forwarded.dtype)
+        return self._residual(org_forwarded, lx * self.multiplier * scale)
 
     def _proj_base(self) -> torch.nn.Module | None:
-        """The int8 base linear to take the down from, or None: the module sits on one
-        (``apply_to``), has a Linear down (``_proj_down``), every LoRA module stacked
-        under it is off, and the wheel has the kernel (``proj_available``, read before
-        the blocks compile: ``library.int8.qkv_save.prepare_training_compile``)."""
+        """The int8 or fp16 base linear to take the down from, or None: the module sits on
+        one (``apply_to``), has a Linear down (``_proj_down``), every LoRA module stacked
+        under it is off, and on int8 the wheel has the kernel (``proj_available``, read
+        before the blocks compile: ``library.int8.qkv_save.prepare_training_compile``)."""
         if not self._proj_base_ref or self._proj_down() is None:
             return None
         for inner in self._proj_inner:
             if inner.enabled and not getattr(inner, "_fused", False):
                 return None
+        if self._base_fp16:
+            return self._proj_base_ref[0]
         from library.int8.linear import proj_available
 
         return self._proj_base_ref[0] if proj_available() else None
@@ -239,7 +257,7 @@ class BaseLoRAModule(torch.nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """``(base(x), down(rebalanced x))`` from one read of ``x``. The channel scale
         folds into the projection (``down · diag(inv_scale)``); the projection runs in
-        the base output's dtype, bf16, as ``_down`` does on that output. The op is
+        the base linear's dtype: fp16 on an fp16 base, else bf16. The int8 op is
         tagged for ``library.int8.qkv_save.QKVSave``: carrying a down, it would be an
         item of the partitioner's knapsack, which at budget 0.4 leaves some of these
         GEMMs to the backward where the separate down has none recomputed."""
@@ -247,6 +265,8 @@ class BaseLoRAModule(torch.nn.Module):
         from library.lines.adapters import PROJ_DTYPE
 
         p = self._fold_scale(self._proj_down())
+        if self._base_fp16:  # the linear rounds p itself
+            return base.forward_proj(x, p.float())
         with torch.fx.traceback.annotate({SAVE_TAG: True}):
             return base.forward_proj(x, p.to(PROJ_DTYPE))
 

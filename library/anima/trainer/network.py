@@ -95,7 +95,10 @@ def sketch_grad_basis(
 
     was_training = unet.training
     unet.requires_grad_(False)
-    unet.to(accelerator.device, dtype=weight_dtype)
+    if getattr(args, "block_dtype", "bf16") == "fp16":
+        unet.to(accelerator.device)  # loaded in its dtypes, the block linears in fp16
+    else:
+        unet.to(accelerator.device, dtype=weight_dtype)
     # Gradient checkpointing is gated on module.training (models.py), and a
     # 4k-token backward without it does not fit 16 GB: force it on for the
     # sketch, then restore the trainer's state.
@@ -164,6 +167,7 @@ def create_and_apply_network(
     accelerator.print("import network module:", args.network_module)
     network_module = importlib.import_module(args.network_module)
 
+    block_dtype = getattr(args, "block_dtype", "bf16")
     if args.base_weights is not None:
         for i, weight_path in enumerate(args.base_weights):
             if (
@@ -185,7 +189,7 @@ def create_and_apply_network(
                 text_encoders,
                 unet,
                 weights_sd,
-                weight_dtype,
+                None if block_dtype == "fp16" else weight_dtype,  # None = each weight's
                 accelerator.device if args.lowram else "cpu",
             )
 
@@ -253,6 +257,11 @@ def create_and_apply_network(
 
         stream_fp32_(unet)
 
+    if block_dtype == "fp16":
+        from library.anima.stream import block_fp16_train_
+
+        block_fp16_train_(unet)
+
     # DiT only: the text encoder is never trained.
     network.apply_to(text_encoders, unet, False, True)
 
@@ -297,7 +306,8 @@ def create_and_apply_network(
                 if int8 == "off"
                 else f";int8={int8};int8_in={int8_input_tag()};flops=fa2,int8"
             )
-            + ("" if stream == "bf16" else f";stream={stream}"),
+            + ("" if stream == "bf16" else f";stream={stream}")
+            + ("" if block_dtype == "bf16" else f";blocks={block_dtype}"),
             activation_memory_budget=float(
                 getattr(args, "activation_memory_budget", 1.0) or 1.0
             ),

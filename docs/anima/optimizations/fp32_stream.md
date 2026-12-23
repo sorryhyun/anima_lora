@@ -2,7 +2,7 @@
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`, the
 modulation, the q / k norms and RoPE, the embedder and the head. The block linears and FA2 run in
-bf16 in training, in fp16 in generation on FA2, or in int8. It is the default for generation and training.
+bf16 in training (or fp16, `--block_dtype fp16`), in fp16 in generation on FA2, or in int8. It is the default for generation and training.
 
 ```bash
 make test                # fp32
@@ -35,8 +35,7 @@ sync` installs on RTX 30 to 50), `load_dit_model` also runs `block_fp16_`: the s
 block hold their weight in fp16 and take and give fp16, and FA2 writes its output in fp16. On any
 other attention the blocks stay bf16. GEMMs accumulate in fp32, torch's default. fp16 keeps
 3 bits more than bf16 at the same size and time (182 ms a compiled forward at 1024² on an RTX
-5070 Ti), and the largest value in a block is under 750, against fp16's 65,504. Training stays on
-bf16: autograd would hand the backward fp16 gradients, where a small one rounds to zero.
+5070 Ti), and the largest value in a block is under 750, against fp16's 65,504.
 
 A LoRA merge runs in fp32 and is rounded once, into fp16 for the block linears. A merged weight the
 stream casts to fp32 a call (the modulation, the embedder, the head) stays in fp32, and one read from
@@ -52,6 +51,19 @@ Prediction error over the bf16 blocks', 18 states, cond (private experiment):
 | a LoRA as hooks | 0.38 |
 | a LoRA merged in fp32 | 0.36 |
 | a LoRA merged in bf16 | 0.62 |
+
+### fp16 blocks in training (experimental)
+
+`make lora ARGS="--block_dtype fp16"` trains on the same fp16 blocks, with `--int8 off`, the fp32
+stream and `--attn_mode flash` on the same wheel; elsewhere the blocks stay bf16, with a warning. bf16
+is the default. No trained LoRA has been compared yet. Turbo does not take the flag.
+
+Autograd hands the backward a gradient in its output's dtype, and in fp16 a small one is zero. So
+`block_fp16_train_` swaps in autograd Functions (`library/anima/fp16_linear.py`, the q / k norm in
+`stream.py`, `_FlashAttn16` in `networks/attention_dispatch.py`) that round a value to fp16, hand it
+on in fp32 and keep the fp16 copy. The input gradient is an fp16 GEMM on the output gradient times
+2^16, a constant that assumes a loss that is a mean. A LoRA's down reads the linear's fp16 input,
+its up runs in bf16, and the sum is rounded to fp16. The LoRA records `ss_block_dtype`.
 
 Training converts at the same point, after int8 and before `apply_to`. The noisy input and σ stay
 fp32 and previews sample in fp32. A LoRA on an fp32 output keeps bf16 weights and records

@@ -253,6 +253,7 @@ _GROUPS = {
     "Performance": {
         "int8",
         "stream",
+        "block_dtype",
         "attn_mode",
         "gradient_checkpointing",
         "unsloth_offload_checkpointing",

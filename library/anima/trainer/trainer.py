@@ -267,6 +267,8 @@ class AnimaTrainer:
             metadata["ss_int8_base_id"] = args.int8_base_id
         if getattr(args, "stream", "bf16") != "bf16":
             metadata["ss_stream"] = args.stream
+        if getattr(args, "block_dtype", "bf16") != "bf16":
+            metadata["ss_block_dtype"] = args.block_dtype
 
     def train(self, args):
         from library.runtime.backend import warn_if_cuda_unavailable
@@ -284,6 +286,10 @@ class AnimaTrainer:
             from library.anima.stream import settle_training_stream
 
             settle_training_stream(args)
+        if args.block_dtype == "fp16":
+            from library.anima.stream import settle_block_dtype
+
+            settle_block_dtype(args)
         train_util.prepare_dataset_args(args, True)
         setup_logging(args, reset=True)
 

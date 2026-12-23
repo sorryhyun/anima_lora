@@ -105,6 +105,10 @@ def load_dit(args, weight_dtype, accelerator, *, swapping: bool) -> nn.Module:
         lora_weights_list = [lora_sd]
         lora_multipliers = [args.lora_multiplier]
 
+    dtype_fn = None
+    if getattr(args, "block_dtype", "bf16") == "fp16":
+        from library.anima.stream import fp16_block_dtype as dtype_fn
+
     attn_softmax_scale = getattr(args, "attn_softmax_scale", None)
     logger.info(
         f"Loading Anima DiT model with attn_softmax_scale: {attn_softmax_scale}..."
@@ -121,6 +125,7 @@ def load_dit(args, weight_dtype, accelerator, *, swapping: bool) -> nn.Module:
         # Sample prompts tokenized through the pack need its rows behind
         # the ext ids (same table the TE caches were built with).
         vocab_pack=getattr(args, "vocab_pack", None),
+        weight_dtype_fn=dtype_fn,
     )
 
     # Mod-aware training: install the distilled pooled_text_proj so an

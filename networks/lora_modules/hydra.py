@@ -183,7 +183,7 @@ class HydraLoRAModule(RouterStateMixin, BaseLoRAModule):
         # Training computes rank GEMMs in the model compute dtype
         # (org_forwarded.dtype, not x.dtype — see base.py's forward());
         # inference computes in fp32 unconditionally.
-        comp = org_forwarded.dtype if self.training else torch.float32
+        comp = self._work_dtype(org_forwarded) if self.training else torch.float32
         x_lora = self._rebalance(x.to(comp))
         lx = torch.nn.functional.linear(x_lora, self.lora_down.weight.to(comp))
 
@@ -213,7 +213,10 @@ class HydraLoRAModule(RouterStateMixin, BaseLoRAModule):
         out = torch.bmm(lx_3d, combined.transpose(1, 2))
         out = out.reshape(*orig_shape[:-1], -1)
 
-        return org_forwarded + (out * self.multiplier * scale).to(org_forwarded.dtype)
+        out = out * self.multiplier * scale
+        if self.training:
+            return self._residual(org_forwarded, out)
+        return org_forwarded + out.to(org_forwarded.dtype)
 
     @staticmethod
     def build_moe_state_dict(

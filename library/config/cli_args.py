@@ -861,8 +861,17 @@ def add_dit_training_arguments(parser: argparse.ArgumentParser):
         choices=("bf16", "fp32"),
         default="fp32",
         help="Residual stream precision: fp32 runs the stream, modulation, q / k norms, "
-        "RoPE, embedder and head in fp32 around the block GEMMs, which stay bf16 or int8 in training. "
+        "RoPE, embedder and head in fp32 around the block GEMMs, which run by --block_dtype or --int8. "
         "EasyControl stays on bf16. docs/anima/optimizations/fp32_stream.md.",
+    )
+    parser.add_argument(
+        "--block_dtype",
+        choices=("bf16", "fp16"),
+        default="bf16",
+        help="[EXPERIMENTAL] What the frozen block linears and FlashAttention's output compute in. "
+        "fp16 keeps 3 more bits, for about 0.5 GB and 2%% of the step; it needs --int8 off, "
+        "--stream fp32 and FlashAttention, else the blocks stay bf16. "
+        "docs/anima/optimizations/fp32_stream.md.",
     )
 
 

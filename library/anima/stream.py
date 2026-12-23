@@ -1,6 +1,7 @@
 """fp32 residual stream for Anima: the stream, modulation, q / k norms, RoPE, embedder and
-head run in fp32 around the block GEMMs and FA2, which stay bf16 in training, int8 on the
-int8 base, and run in fp16 in generation on FlashAttention (:func:`block_fp16_`). User doc:
+head run in fp32 around the block GEMMs and FA2, which are int8 on the int8 base, fp16 in
+generation on FlashAttention (:func:`block_fp16_`), and in training bf16, or fp16 with
+``--block_dtype fp16`` (:func:`block_fp16_train_`). User doc:
 ``docs/anima/optimizations/fp32_stream.md``.
 
 :func:`stream_fp32_` runs at the point int8 converts: after the conversion and before the
@@ -21,6 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from library.anima.fp16_linear import Fp16TrainLinear
 from library.anima.models import Anima, LLMAdapterRMSNorm, RMSNorm
 
 logger = logging.getLogger(__name__)
@@ -74,12 +76,49 @@ def block_fp16_(dit: Anima) -> None:
             m.__class__ = Fp16Linear
 
 
+class _Norm16(torch.autograd.Function):
+    """RMSNorm in fp32 on an fp16-valued ``x``, kept in fp16."""
+
+    @staticmethod
+    def forward(ctx, x, w, eps):
+        ctx.save_for_backward(x.to(torch.float16), w)
+        ctx.eps = eps
+        return x * torch.rsqrt(x.square().mean(-1, keepdim=True) + eps) * w
+
+    @staticmethod
+    def backward(ctx, dy):
+        x16, w = ctx.saved_tensors
+        x, g = x16.float(), dy * w
+        r = torch.rsqrt(x.square().mean(-1, keepdim=True) + ctx.eps)
+        dx = r * (g - x * r.square() * (g * x).mean(-1, keepdim=True))
+        return dx, None, None
+
+
+def block_fp16_train_(dit: Anima) -> None:
+    """The blocks' linears to :class:`Fp16TrainLinear` and the q / k norms to a form that
+    keeps fp16. FA2 follows v's fp32 (``networks.attention_dispatch``). Runs where int8
+    converts, after :func:`stream_fp32_`; the weights load by :func:`fp16_block_dtype`."""
+    for name, m in dit.named_modules():
+        if _BLOCK_LINEAR.match(name):
+            m.weight.data = m.weight.data.to(torch.float16)
+            m.__class__ = Fp16TrainLinear
+        elif type(m) is Fp32RMSNorm:
+            m.__class__ = Fp16KeptRMSNorm
+
+
 class Fp32RMSNorm(RMSNorm):
     """Keeps fp32 on the way out, so RoPE rotates q and k in fp32. ``Attention.forward``
     rounds them on entry to FA2."""
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self._norm(x.float()) * self.weight.float()
+
+
+class Fp16KeptRMSNorm(Fp32RMSNorm):
+    """:class:`Fp32RMSNorm` after an :class:`Fp16TrainLinear`."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return _Norm16.apply(x.float(), self.weight.float(), self.eps)
 
 
 def fp32_linears(dit: Anima) -> Iterator[nn.Linear]:
@@ -181,3 +220,23 @@ def settle_training_stream(args) -> None:
     if args.network_module == "networks.methods.easycontrol":
         logger.warning("EasyControl runs on the bf16 stream; ignoring --stream fp32")
         args.stream = "bf16"
+
+
+def settle_block_dtype(args) -> None:
+    """Writes back the dtype this run's block linears train in; after
+    :func:`settle_training_stream`."""
+    if args.block_dtype != "fp16":
+        return
+    from library.runtime.backend import resolve_attention_mode
+    from networks.attention_dispatch import takes_fp16_blocks
+
+    if args.int8 != "off":
+        why = f"--int8 {args.int8} runs them as int8 GEMMs"
+    elif args.stream != "fp32":
+        why = "the stream is bf16"
+    elif not takes_fp16_blocks(resolve_attention_mode(args.attn_mode, torch)):
+        why = "it needs attn_mode='flash' on a FlashAttention wheel with out_dtype"
+    else:
+        return
+    logger.warning(f"--block_dtype fp16 is off, the block linears stay bf16: {why}")
+    args.block_dtype = "bf16"

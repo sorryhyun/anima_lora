@@ -13,13 +13,17 @@ import torch.nn as nn
 from library.anima.int8 import CONVERT_SUFFIXES
 from library.anima.models import Anima
 from library.anima.stream import (
+    Fp16KeptRMSNorm,
     Fp16Linear,
+    Fp16TrainLinear,
     Fp32Linear,
     Fp32RMSNorm,
     block_fp16_,
+    block_fp16_train_,
     fp16_block_dtype,
     fp32_linears,
     latent_dtype,
+    settle_block_dtype,
     settle_training_stream,
     stream_fp32_,
 )
@@ -31,6 +35,7 @@ from library.inference.args import build_default_args
 from library.inference.models import load_dit_model
 from library.inference.request import GenerationRequest
 from networks import attention_dispatch
+from networks.lora_modules.hydra import HydraLoRAModule
 from networks.lora_modules.lora import LoRAModule
 
 
@@ -423,3 +428,181 @@ def test_a_compiled_block_is_one_graph_with_fa2_rounding(monkeypatch):
         torch.set_autocast_enabled("cuda", False)
     assert explained.graph_count == 1
     assert explained.graph_break_count == 0
+
+
+# --block_dtype fp16
+
+
+def fp16_linear(inp=32, out=24) -> Fp16TrainLinear:
+    torch.manual_seed(0)
+    lin = nn.Linear(inp, out, bias=False).half().requires_grad_(False)
+    lin.__class__ = Fp16TrainLinear
+    return lin
+
+
+def is_fp16_valued(t: torch.Tensor) -> bool:
+    return t.dtype == torch.float32 and torch.equal(t.half().float(), t)
+
+
+@pytest.mark.core
+def test_fp16_train_linear_keeps_a_small_gradient_and_its_weight():
+    lin = fp16_linear()
+    kept = lin.weight.clone()
+    nn.Sequential(lin).to(dtype=torch.bfloat16)  # what prepare_with_accelerator does
+    assert lin.weight.dtype == torch.float16 and torch.equal(lin.weight, kept)
+    x = torch.randn(2, 8, 32, requires_grad=True)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        y = lin(x)
+    assert is_fp16_valued(y)
+    g = 1e-8 * torch.randn(2, 8, 24)  # zero in fp16
+    y.backward(g)
+    want = g @ kept.float()
+    assert (x.grad - want).norm() < 1e-2 * want.norm()
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("size", [1e-8, 1e-2])
+def test_fp16_forward_proj_has_the_two_calls_gradients(size):
+    lin = fp16_linear()
+    x = (50 * torch.randn(2, 8, 32)).requires_grad_()
+    p = torch.randn(4, 32, requires_grad=True)
+    gy, gh = size * torch.randn(2, 8, 24), size * torch.randn(2, 8, 4)
+    y, h = lin.forward_proj(x, p)
+    assert torch.equal(y, lin(x)) and h.dtype == torch.float32
+    assert (h - x @ p.t()).norm() < 2e-3 * h.norm()
+    torch.autograd.backward([y, h], [gy, gh])
+    dx = gy @ lin.weight.float() + gh @ p
+    dp = gh.flatten(0, 1).t() @ x.flatten(0, 1)
+    assert (x.grad - dx).norm() < 1e-2 * dx.norm()
+    assert (p.grad - dp).norm() < 2e-3 * dp.norm()
+
+
+def test_the_fp16_backward_leaves_autocast():
+    """A compiled backward is traced under the forward's autocast, which would run its GEMMs
+    in bf16 on a weight cast every call."""
+    lin = fp16_linear()
+    x = torch.randn(2, 8, 32, requires_grad=True)
+    p = torch.randn(4, 32, requires_grad=True)
+    seen, matmul = [], torch.Tensor.__matmul__
+
+    def spy(a, b):
+        out = matmul(a, b)
+        seen.append((tuple(b.shape), out.dtype))
+        return out
+
+    with (
+        torch.autocast("cpu", dtype=torch.bfloat16),
+        pytest.MonkeyPatch.context() as mp,
+    ):
+        y, h = lin.forward_proj(x, p)
+        mp.setattr(torch.Tensor, "__matmul__", spy)
+        (y.mean() + h.mean()).backward()
+    f16 = torch.float16
+    assert seen == [((24, 32), f16), ((4, 32), torch.bfloat16), ((16, 32), f16)]
+
+
+@pytest.mark.parametrize("cls", [LoRAModule, HydraLoRAModule])
+def test_a_lora_on_an_fp16_linear_sums_in_fp16(cls):
+    lin = fp16_linear()
+    lora = cls("lora_unet_x", lin, 1.0, 4, 4)
+    up = lora.lora_up.weight if cls is LoRAModule else lora.lora_up_weight
+    nn.init.normal_(up, std=0.1)
+    lora.apply_to()
+    lora.train()
+    seen, linear = [], nn.functional.linear
+
+    def spy(x, w, *a, **k):
+        seen.append((x.dtype, w.shape[0]))
+        return linear(x, w, *a, **k)
+
+    x = torch.randn(2, 8, 32, requires_grad=True)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(nn.functional, "linear", spy)
+        y = lin(x)
+    down = torch.float16 if cls is LoRAModule else torch.bfloat16  # Hydra: its own
+    assert (torch.float16, 24) in seen and (down, 4) in seen
+    assert is_fp16_valued(y)
+    y.backward(1e-9 * torch.randn(y.shape))
+    for g in (x.grad, up.grad, lora.lora_down.weight.grad):
+        assert g.dtype == torch.float32 and g.abs().sum() > 0
+
+
+def test_fp16_kept_norm_has_the_norms_gradient():
+    norm = tiny().blocks[0].self_attn.q_norm.float()
+    x0 = torch.randn(2, 8, 4, norm.weight.shape[0]).half().float()
+    g = torch.randn_like(x0)
+    out = []
+    for cls in (Fp32RMSNorm, Fp16KeptRMSNorm):
+        norm.__class__ = cls
+        x = x0.clone().requires_grad_()
+        y = norm(x)
+        y.backward(g)
+        out.append((y.detach(), x.grad))
+    (y, dx), (y16, dx16) = out
+    assert torch.allclose(y, y16, rtol=1e-5) and torch.allclose(dx, dx16, atol=1e-5)
+
+
+def test_fp16_attention_hands_dout_on_unrounded(monkeypatch):
+    """The FA2 path on stand-in kernels: q, k, v in fp16, O fp16 in fp32, dO in bf16."""
+    seen = {}
+
+    def fwd(q, k, v, scale, s_acc, fp16_out):
+        seen["fwd"] = (q.dtype, k.dtype, v.dtype, scale, s_acc, fp16_out)
+        return q + v, torch.zeros(1), None
+
+    def bwd(dout, q, k, v, out, lse, dq, dk, dv, *a, **kw):
+        seen["bwd"] = (dout.dtype, out.dtype, kw["s_acc"])
+        dq.copy_(dout), dk.zero_(), dv.copy_(dout)
+
+    ad = attention_dispatch
+    monkeypatch.setattr(ad, "_wrapped_flash_attn_forward_f16in", fwd)
+    monkeypatch.setattr(ad, "_wrapped_flash_attn_backward", bwd)
+    monkeypatch.setattr(ad, "flash_attn_f16in_func", object())
+    monkeypatch.setattr(ad, "flash_attn_f16in_takes", lambda *a: True)
+    monkeypatch.setattr(ad, "_F16IN_OUT_DTYPE", True)
+    q, k, v = (torch.randn(1, 6, 2, 16, requires_grad=True) for _ in range(3))
+    params = ad.AttentionParams.create_attention_params("flash")
+    out = ad.dispatch_attention(q, k, v, attn_params=params, s_acc=1)
+    assert is_fp16_valued(out)
+    out.backward(torch.full_like(out, 1e-9))
+    f16, bf16 = torch.float16, torch.bfloat16
+    assert seen["fwd"] == (f16, f16, f16, 0.25, 1, True)
+    assert seen["bwd"] == (bf16, bf16, 1)
+    assert torch.allclose(v.grad, torch.full_like(v, 1e-9), rtol=1e-2)
+
+
+@pytest.mark.core
+def test_fp16_training_blocks_reach_a_lora():
+    model = tiny().train().requires_grad_(False)
+    stream_fp32_(model)
+    block_fp16_train_(model)
+    n = sum(type(m) is Fp16TrainLinear for m in model.modules())
+    assert n == 7 * len(model.blocks)
+    assert type(model.blocks[0].cross_attn.k_norm) is Fp16KeptRMSNorm
+    lora = LoRAModule("lora_unet_x", model.blocks[0].self_attn.qkv_proj, 1.0, 4, 1)
+    lora.apply_to()
+    lora.train()
+    model.to(torch.bfloat16)
+    x, t, c = inputs()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = model(x, t, c)
+    out.square().mean().backward()
+    assert torch.isfinite(lora.lora_up.weight.grad).all()
+    assert lora.lora_up.weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize(
+    ("int8", "stream", "attn", "kept"),
+    [
+        ("off", "fp32", "flash", "fp16"),
+        ("full", "fp32", "flash", "bf16"),
+        ("off", "bf16", "flash", "bf16"),
+        ("off", "fp32", "torch", "bf16"),
+    ],
+)
+def test_block_dtype_falls_back_to_bf16(monkeypatch, int8, stream, attn, kept):
+    monkeypatch.setattr(attention_dispatch, "_F16IN_OUT_DTYPE", True)
+    args = SimpleNamespace(block_dtype="fp16", int8=int8, stream=stream, attn_mode=attn)
+    settle_block_dtype(args)
+    assert args.block_dtype == kept
+    assert setup_parser().parse_args([]).block_dtype == "bf16"
