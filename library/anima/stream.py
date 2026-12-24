@@ -185,7 +185,7 @@ def adapter_fp32_(dit: Anima) -> None:
     """``llm_adapter`` computed in fp32 on its kept bf16 weights: the embed output, the
     norms, the linears and the attention (SDPA: the FA2 path takes bf16 only). Its output
     reaches the blocks in fp32 and rounds at the cross-attn ``kv_proj`` under autocast.
-    Opt-in; no caller turns it on yet."""
+    Opt-in."""
     adapter = dit.llm_adapter
     if getattr(adapter, "fp32", False):
         return
