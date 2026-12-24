@@ -1,21 +1,28 @@
 # VAE-calibrated loss
 
 `palette_loss_weight` lowers the flow-matching loss on the few directions of the VAE latent that
-hold palette and light, at high noise only, so a LoRA spends less of its gradient on them. It is off
-by default: the LoRA fits its training images slightly better, and blind picks read level.
+hold palette and light, at high noise only, so a LoRA spends less of its gradient on them. LoRA
+training has it on by default: it evens out a loss those directions fill, and blind picks read level
+with the plain loss.
 
 ```toml
-# configs/base.toml, or a method file
+# configs/base.toml
 palette_loss_weight = 0.3
+palette_loss_schedule = "cosine"   # 0.3 at the first step, 1.0 at the last | "constant"
 ```
 
 ```bash
-make lora ARGS="--palette_loss_weight 0.3"
+make lora ARGS="--palette_loss_weight 1.0"                # off
+make lora ARGS="--palette_loss_schedule constant"         # 0.3 for the whole run
 ```
 
 `1.0` is off and `0.3` is the only value tested. The weight applies at σ ≥ 0.5 on training steps;
-validation loss is unchanged. The LoRA records `ss_palette_loss_weight` and loads like any other.
-It costs one small projection a step. `train.py` reads it; turbo has its own loop and does not.
+validation loss is unchanged. On `cosine` it rises to 1.0 on a half cosine, so the run ends on the
+plain loss; a resumed run goes on from its own step. The LoRA records `ss_palette_loss_weight` and
+`ss_palette_loss_schedule` and loads like any other. It costs one small projection a step.
+
+EasyControl turns it off in its own config: the loss is untested on condition training, where a task
+can be about colour. `train.py` reads the keys; turbo has its own loop and does not.
 
 ## Why
 
@@ -47,7 +54,7 @@ loss is left alone there.
 With `e` the velocity error of a token and `P` the projection on directions 1 – 4, the loss becomes
 
 ```
-|e|² − (1 − w) |P e|²      w = palette_loss_weight at σ ≥ 0.5, else 1
+|e|² − (1 − w) |P e|²      w = the scheduled palette_loss_weight at σ ≥ 0.5, else 1
 ```
 
 `library/training/palette_loss.py` scales the projected part of `e` by `√w` before the loss squares
@@ -59,7 +66,8 @@ both the directions and B.
 
 ## Results
 
-One 12-artist soup an arm (344 images, 8 epochs, three seeds merged), at matched LoRA strength.
+At matched LoRA strength. The errors and the pictures below are of the constant 0.3: one 12-artist
+soup an arm, 344 images, 8 epochs, three seeds merged. The schedule was read by blind picks only.
 
 **Error on training images.** PSNR of the one-step x̂₀, 0.3 less the plain loss, in dB ± standard
 error, 173 images:
@@ -81,8 +89,10 @@ every σ, directions 1 – 4 lost 0.003 dB at σ < 0.4; starting at 0.5 removes 
 | the same | 24 epochs | every σ | 15 : 8 : 1 |
 | 12-artist soup | 8 epochs | every σ | 11 : 13 |
 | 12-artist soup | 8 epochs | σ ≥ 0.5 | 12 : 10 : 2 |
+| **schedule**, caststation, two seeds | 24 epochs | σ ≥ 0.5 | 14 : 9 : 1 |
+| **schedule**, sweetonedollar, two seeds | 24 epochs | σ ≥ 0.5 | 11 : 13 |
 
-None of the four clears chance on its own. The reader's impression with the labels visible was that
+None of the six clears chance on its own, and the schedule was not compared with the constant weight. The reader's impression with the labels visible was that
 the plain loss tended to win close pairs and 0.3 to win clear ones; margins were not recorded.
 
 **Night scenes come out darker.** In the σ ≥ 0.5 set all 12 night pairs are darker with 0.3, by
@@ -102,9 +112,9 @@ Every pair of the beach prompt. Three of the four have more cloud with 0.3; the 
 
 ![Beach under a blue sky, plain loss on the left and 0.3 on the right](assets/vae_calibrated_loss_sky.jpg)
 
-## When to try it
+## When to change it
 
-- A longer run on one artist: that is where 0.3 leaned ahead (15 : 8), though with the weight at every σ.
-- Night or low-key sets where blacks come out washed.
-- Leave it off when a set's look is mainly its palette. That case is untested at σ ≥ 0.5; with the
+- Turn it off when a set's look is mainly its palette. That case is untested at σ ≥ 0.5; with the
   weight at every σ, the painterly set learnt directions 1 – 4 about a tenth less.
+- Turn it off if night scenes come out too dark.
+- `constant` is the form the error table was measured on.

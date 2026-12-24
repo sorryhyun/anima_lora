@@ -322,6 +322,13 @@ def _add_palette_loss_arguments(parser: argparse.ArgumentParser) -> None:
         "sigma >= 0.5; 1.0 = off, 0.3 is the tested value. "
         "docs/anima/experimental/vae_calibrated_loss.md.",
     )
+    group.add_argument(
+        "--palette_loss_schedule",
+        choices=("constant", "cosine"),
+        default="constant",
+        help="[EXPERIMENTAL] cosine = --palette_loss_weight rises to 1.0 (the plain loss) over "
+        "the run on a half cosine; constant = the same weight throughout.",
+    )
 
 
 def _add_functional_loss_arguments(parser: argparse.ArgumentParser) -> None:

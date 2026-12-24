@@ -10,7 +10,8 @@ import torch
 
 from library.config.experimental_args import add_experimental_arguments
 from library.training.losses import LOSS_REGISTRY, LossContext
-from library.training.palette_loss import damp_palette, palette_dirs
+from library.config.io import load_method_preset
+from library.training.palette_loss import damp_palette, palette_dirs, palette_weight
 
 SIGMA = torch.tensor([0.2, 0.49, 0.5, 0.9])
 
@@ -86,7 +87,39 @@ def test_the_control_variate_loss_takes_the_weight():
     )
 
 
-def test_flag_is_off_by_default():
+def test_the_cosine_schedule_ends_on_the_plain_loss():
+    at = [palette_weight(0.3, "cosine", p) for p in (0.0, 0.25, 0.5, 1.0)]
+    assert at == pytest.approx([0.3, 0.4025, 0.65, 1.0], abs=1e-4)
+    assert at[-1] == 1.0
+    assert palette_weight(0.3, "constant", 0.9) == 0.3
+
+    def loss(weight, schedule, progress):
+        ctx = _ctx(weight)
+        ctx.args.palette_loss_schedule, ctx.progress = schedule, progress
+        return LOSS_REGISTRY["flow_match"](ctx)
+
+    half = loss(0.3, "cosine", 0.5)
+    torch.testing.assert_close(half, loss(0.65, "constant", 0.5))
+    assert torch.equal(
+        loss(0.3, "cosine", 1.0), LOSS_REGISTRY["flow_match"](_ctx(None))
+    )
+
+
+def test_the_flag_alone_is_off_and_lora_configs_turn_it_on():
     parser = argparse.ArgumentParser()
     add_experimental_arguments(parser)
-    assert parser.parse_args([]).palette_loss_weight == 1.0
+    args = parser.parse_args([])
+    assert (args.palette_loss_weight, args.palette_loss_schedule) == (1.0, "constant")
+    for method, subdir in [
+        ("lora", "methods"),
+        ("soup", "methods"),
+        ("lora", "gui-methods"),
+    ]:
+        cfg = load_method_preset(method, "default", methods_subdir=subdir)
+        assert (cfg["palette_loss_weight"], cfg["palette_loss_schedule"]) == (
+            0.3,
+            "cosine",
+        )
+    for subdir in ("methods", "gui-methods"):  # its tasks can be about colour
+        cfg = load_method_preset("easycontrol", "default", methods_subdir=subdir)
+        assert cfg["palette_loss_weight"] == 1.0

@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 import torch
 
-from library.training.palette_loss import damp_palette
+from library.training.palette_loss import damp_palette, palette_weight
 
 logger = logging.getLogger(__name__)
 
@@ -255,15 +255,20 @@ class LossContext:
     network: object
     aux: dict = field(default_factory=dict)
     is_train: bool = True
+    progress: float = 0.0  # of the run: 0 at the first optimizer step, 1 at the last
 
 
 LossFn = Callable[[LossContext], torch.Tensor]
 
 
 def _palette_weight(ctx: LossContext) -> float:
-    """``--palette_loss_weight`` on a training step, 1.0 (off) in validation."""
+    """``--palette_loss_weight`` at this point of its schedule on a training step, 1.0 (off) in
+    validation."""
     weight = getattr(ctx.args, "palette_loss_weight", None)
-    return 1.0 if weight is None or not ctx.is_train else float(weight)
+    if weight is None or not ctx.is_train:
+        return 1.0
+    schedule = getattr(ctx.args, "palette_loss_schedule", "constant")
+    return palette_weight(float(weight), schedule, ctx.progress)
 
 
 def _flow_match_loss(ctx: LossContext) -> torch.Tensor:

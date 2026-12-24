@@ -561,6 +561,7 @@ def _run_step(trainer, state: LoopState, batch) -> torch.Tensor:
 
         if state.profile_started:
             torch.cuda.nvtx.range_push("forward")
+        trainer.step.run_progress = state.global_step / max(args.max_train_steps - 1, 1)
         loss = trainer.process_batch(state.train_ctx, batch, is_train=True)
         if state.profile_started:
             torch.cuda.nvtx.range_pop()

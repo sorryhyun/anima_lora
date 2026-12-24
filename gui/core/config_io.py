@@ -238,6 +238,7 @@ _GROUPS = {
         "discrete_flow_shift",
         "masked_loss",
         "palette_loss_weight",
+        "palette_loss_schedule",
         "use_valid",
         "validation_split_num",
         "repeat_by_folder_name",

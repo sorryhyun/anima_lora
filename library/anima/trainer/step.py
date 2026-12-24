@@ -65,6 +65,9 @@ class AnimaStep:
         self._padding_mask_cache = {}
         self._paired_step_counter = 0
         self._hydra_warmup_step = 0
+        self.run_progress = (
+            0.0  # set by the train loop each step (LossContext.progress)
+        )
         # Per-sample σ of the last train forward (``--grad_sigma_log``).
         self.last_train_sigmas = None
         # Functional loss: forward hooks on cross_attn.output_proj at
@@ -705,5 +708,6 @@ class AnimaStep:
                 network=network,
                 aux=loss_aux,
                 is_train=is_train,
+                progress=self.run_progress,
             )
         )
