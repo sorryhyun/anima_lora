@@ -491,12 +491,13 @@ class GenerateRequest(Request):
         advanced=True,
     )
     int8_mean: str = _f(
-        "off",
+        "auto",
+        "auto = on for Base, off for SFT (the means are Base's, on SFT not measured). "
         "on takes a calibrated per-channel mean off each int8 kernel's input before it "
         "rounds, and adds W times it back: 0.81-0.86 of the prediction error on t2i and "
-        "i2i, at level time, 2-3%% more with a LoRA. Runs with stream fp32. The means are Base's "
-        "(library/moss/calibration/channel_mean.safetensors); on SFT not measured",
-        choices=("off", "on"),
+        "i2i, at level time, 2-3%% more with a LoRA. Runs with stream fp32. "
+        "The means: library/moss/calibration/channel_mean.safetensors",
+        choices=("auto", "off", "on"),
         advanced=True,
     )
     stream: str = _f(
@@ -592,6 +593,14 @@ class GenerateRequest(Request):
         advanced=True,
     )
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
+
+    @property
+    def int8_centred(self) -> bool:
+        """Whether the input means are taken off, ``int8_mean`` resolved for this run."""
+        on = self.int8_mean == "on" or (
+            self.int8_mean == "auto" and self.model == "base"
+        )
+        return on and self.int8 != "off" and self.stream == "fp32"
 
 
 @dataclass

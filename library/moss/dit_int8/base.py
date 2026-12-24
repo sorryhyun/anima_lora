@@ -268,7 +268,7 @@ def generate_base(req: GenerateRequest) -> Callable[[torch.nn.Module], None]:
         targets = moss_targets(transformer)
         if copies:
             check_base(meta, dict(targets))
-        centred = req.stream == "fp32" and req.int8_mean == "on"
+        centred = req.int8_centred
         means = load_input_means(targets) if centred else {}
         convert_blocks_(transformer, "infer", copies)
         if req.stream == "fp32":

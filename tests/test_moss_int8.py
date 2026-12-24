@@ -667,6 +667,14 @@ def test_generate_refuses_swap_and_stamps_the_fingerprint():
     assert "int8" not in fingerprint(bf16, job)
     on = GenerateRequest(prompt="x", prompt_format="text")
     assert fingerprint(on, job)["int8"] == "on"
+    assert fingerprint(on, job)["int8_mean"] is True
+    for off in (
+        dict(int8="off"),
+        dict(stream="bf16"),
+        dict(model="sft"),
+        dict(int8_mean="off"),
+    ):
+        assert not GenerateRequest(**off).int8_centred
 
 
 @pytest.mark.core
