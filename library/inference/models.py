@@ -282,8 +282,13 @@ def load_dit_model(
     args: argparse.Namespace,
     device: torch.device,
     dit_weight_dtype: Optional[torch.dtype] = None,
+    dy_exp: Optional[int] = None,
 ) -> anima_models.Anima:
     """Load DiT model with optional LoRA merge, P-GRAFT hooks, and torch.compile.
+
+    ``dy_exp``: for a caller that runs a backward through the blocks. Where they take fp16,
+    they take its training form, with this exponent (``block_fp16_train_``: 16 for a loss
+    that is a mean, lower for a larger one).
 
     Namespace wrapper over ``library.anima.weights.load_anima_model`` (use that
     directly for just the weights).
@@ -426,11 +431,17 @@ def load_dit_model(
         convert_for_inference(model, args)
 
     if fp32_stream:
-        from library.anima.stream import block_fp16_, stream_fp32_
+        from library.anima.stream import (
+            block_fp16_,
+            block_fp16_train_,
+            stream_fp32_,
+        )
 
-        if block_fp16:
+        if block_fp16 and dy_exp is None:
             block_fp16_(model)
         stream_fp32_(model)
+        if block_fp16 and dy_exp is not None:
+            block_fp16_train_(model, dy_exp)
 
     attach_adapters(
         model,

@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from library.anima.fp16_linear import Fp16TrainLinear
+from library.anima.fp16_linear import DY_EXP, Fp16TrainLinear
 from library.anima.models import Anima, LLMAdapterRMSNorm, RMSNorm
 
 logger = logging.getLogger(__name__)
@@ -69,7 +69,8 @@ def fp16_block_dtype(key: str, weight: torch.Tensor) -> torch.dtype:
 def block_fp16_(dit: Anima) -> None:
     """The blocks' linears to :class:`Fp16Linear`, FA2 following their dtype
     (``networks.attention_dispatch``). Generation only: a gradient would come back through
-    fp16 outputs, where a small one rounds to zero. Runs where int8 converts."""
+    fp16 outputs, where a small one rounds to zero (``load_dit_model(dy_exp=…)`` takes
+    :func:`block_fp16_train_`). Runs where int8 converts."""
     for name, m in dit.named_modules():
         if _BLOCK_LINEAR.match(name):
             m.weight.data = m.weight.data.to(torch.float16)
@@ -94,14 +95,17 @@ class _Norm16(torch.autograd.Function):
         return dx, None, None
 
 
-def block_fp16_train_(dit: Anima) -> None:
+def block_fp16_train_(dit: Anima, dy_exp: int = DY_EXP) -> None:
     """The blocks' linears to :class:`Fp16TrainLinear` and the q / k norms to a form that
     keeps fp16. FA2 follows v's fp32 (``networks.attention_dispatch``). Runs where int8
-    converts, after :func:`stream_fp32_`; the weights load by :func:`fp16_block_dtype`."""
+    converts, after :func:`stream_fp32_`; the weights load by :func:`fp16_block_dtype`.
+    ``dy_exp``: a linear's dY is times ``2**dy_exp`` in its fp16 GEMM; the default is for a
+    loss that is a mean."""
     for name, m in dit.named_modules():
         if _BLOCK_LINEAR.match(name):
             m.weight.data = m.weight.data.to(torch.float16)
             m.__class__ = Fp16TrainLinear
+            m.dy_exp = dy_exp
         elif type(m) is Fp32RMSNorm:
             m.__class__ = Fp16KeptRMSNorm
 

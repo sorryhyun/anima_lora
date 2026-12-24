@@ -302,6 +302,34 @@ def test_load_gates_the_conversion(
     assert latent_dtype(out) == (torch.float32 if swapped else torch.bfloat16)
 
 
+def test_load_with_dy_exp_takes_the_training_form(monkeypatch):
+    from library.inference import models as im
+
+    monkeypatch.setattr(im.anima_utils, "load_anima_model", lambda *a, **k: tiny())
+    monkeypatch.setattr(im, "attach_adapters", lambda *a, **k: None)
+    monkeypatch.setattr(attention_dispatch, "_F16IN_OUT_DTYPE", True)
+    monkeypatch.setattr(im, "clean_memory_on_device", lambda *a: None)
+    args = gen_args(dit="/nowhere", lora_weight=None, stream="fp32", attn_mode="flash")
+    out = load_dit_model(args, torch.device("cpu"), torch.bfloat16, dy_exp=4)
+    ms = [m for m in out.modules() if type(m) is Fp16TrainLinear]
+    assert len(ms) == 7 * len(out.blocks) and all(m.dy_exp == 4 for m in ms)
+    assert not any(isinstance(m, Fp16Linear) for m in out.modules())
+
+
+def test_dy_exp_holds_a_large_gradient():
+    m = torch.nn.Linear(64, 32, bias=False)
+    m.weight.data = m.weight.data.to(torch.float16)
+    m.__class__ = Fp16TrainLinear
+    x = torch.randn(8, 64, requires_grad=True)
+    dy = 220 * torch.randn(8, 32).clamp(-1, 1)
+    want = dy @ m.weight.data.float()
+    got = {}
+    for m.dy_exp in (4, 16):
+        got[m.dy_exp] = torch.autograd.grad(m(x), x, dy)[0]
+    assert torch.allclose(got[4], want, rtol=1e-2, atol=0.5)
+    assert not torch.allclose(got[16], want, rtol=1e-2, atol=0.5)
+
+
 @pytest.mark.core
 def test_training_flag_defaults_to_fp32():
     assert setup_parser().parse_args([]).stream == "fp32"

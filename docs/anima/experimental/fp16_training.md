@@ -41,7 +41,7 @@ the backward in fp16:
 | q / k norms | keep their input in fp16 | `library/anima/stream.py` |
 | FlashAttention | the output; its backward still reads bf16 | `networks/attention_dispatch.py` |
 
-The constant 2^16 assumes a loss that is a mean over the latent, as the trainer's is. A summed loss
+The constant 2^16 (`DY_EXP`; `block_fp16_train_(dit, dy_exp)` takes another) assumes a loss that is a mean over the latent, as the trainer's is. A summed loss
 would overflow it and show as NaN.
 
 ## Results
