@@ -19,7 +19,8 @@ Three things make a term reach the loss:
 
 This script names the class through `__main__`, which only works for its own process. For
 `make lora` or the daemon, put the class in an importable module and set the two keys in
-the method TOML. Other hooks: `prime_for_forward` (read the batch before the forward),
+the method TOML. Only `networks.lora_anima` reads them, so a method on another network
+(EasyControl) is refused. Other hooks: `prime_for_forward` (read the batch before the forward),
 `after_backward` (touch `.grad`), `validation_baselines`.
 
 Prereqs: `make download-models` and `make preprocess`.
@@ -31,6 +32,7 @@ import argparse
 
 import torch
 
+from anima_lora.config import load_method_preset
 from library.training.method_adapter import (
     ForwardArtifacts,
     MethodAdapter,
@@ -72,10 +74,22 @@ class SpatialGradientLoss(MethodAdapter):
 
 
 def training_argv(opts: argparse.Namespace, extra_argv: list[str]) -> list[str]:
+    merged = load_method_preset(
+        opts.method, opts.preset, methods_subdir=opts.methods_subdir
+    )
+    module = opts.network_module or merged.get("network_module")
+    if module != "networks.lora_anima":
+        raise SystemExit(
+            f"--method {opts.method} trains {module}, which does not read "
+            "`method_adapters`: the loss would never run. Use a networks.lora_anima method."
+        )
     return [
         *("--method", opts.method, "--preset", opts.preset),
+        *("--methods_subdir", opts.methods_subdir, "--network_module", module),
         *extra_argv,
+        # On the command line this replaces the config's list, so that goes in first.
         "--network_args",
+        *(merged.get("network_args") or []),
         *opts.network_args,
         f"method_adapters={__name__}:{SpatialGradientLoss.__name__}",
         f"method_adapter_args=weight={opts.weight}",
@@ -88,6 +102,8 @@ def main() -> None:
     )
     p.add_argument("--method", default="lora")
     p.add_argument("--preset", default="default")
+    p.add_argument("--methods_subdir", default="methods")
+    p.add_argument("--network_module", help="default: the config's")
     p.add_argument("--weight", type=float, default=0.1)
     p.add_argument(
         "--network_args", nargs="*", default=[], help="further key=value network args"

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from anima_daemon.client import DaemonClient, ensure_daemon
 from anima_daemon.config import job_dir
@@ -104,21 +105,22 @@ def generate_argv(opts: argparse.Namespace, lora: str) -> list[str]:
     return ["inference.py", *request.to_argv()]
 
 
-def final_checkpoint(job_id: str) -> str:
-    """The last file the run saved, from its progress stream."""
-    from library.runtime.progress import read_status
-
-    ckpt = read_status(str(job_dir(job_id) / "progress.jsonl"))["ckpt"]
-    if ckpt is None:
-        raise SystemExit(f"job {job_id} finished without saving a checkpoint")
-    return ckpt["path"]
+def final_checkpoint(job_id: str, output_name: str) -> str:
+    """The run's own `<output_name>.safetensors`, from its progress stream. The last file
+    saved can be a side copy (`-raw`, `-ema…`), written after it."""
+    with open(job_dir(job_id) / "progress.jsonl", encoding="utf-8") as f:
+        events = [json.loads(line) for line in f if line.strip()]
+    for event in reversed(events):
+        if event["ev"] == "ckpt" and Path(event["path"]).stem == output_name:
+            return event["path"]
+    raise SystemExit(f"job {job_id} finished without saving {output_name}")
 
 
 def train_then_generate(client: DaemonClient, opts: argparse.Namespace) -> None:
     record = submit_and_wait(
         client, "train", client.submit(**train_payload(opts), start=True)
     )
-    lora = final_checkpoint(record["id"])
+    lora = final_checkpoint(record["id"], opts.output_name)
     print(f"LoRA → {lora}")
 
     record = submit_and_wait(

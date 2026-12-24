@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import logging
 from types import SimpleNamespace
 
@@ -157,6 +158,8 @@ def test_custom_loss_adapter_reaches_the_total_loss():
             argparse.Namespace(
                 method="lora",
                 preset="default",
+                methods_subdir="methods",
+                network_module=None,
                 weight=0.5,
                 network_args=["rank_dropout=0"],
             ),
@@ -198,6 +201,50 @@ def test_custom_loss_adapter_reaches_the_total_loss():
         assert pred.grad.abs().sum() > 0
     finally:
         del sys.modules[example.__name__]
+
+
+def test_custom_loss_example_refuses_a_network_that_ignores_it():
+    example = _example("15_custom_loss_adapter")
+    opts = argparse.Namespace(
+        method="easycontrol",
+        preset="default",
+        methods_subdir="easycontrol",
+        network_module=None,
+        weight=0.5,
+        network_args=[],
+    )
+    with pytest.raises(SystemExit, match="networks.methods.easycontrol"):
+        example.training_argv(opts, [])
+
+
+def test_custom_loss_example_keeps_the_configs_network_args(monkeypatch):
+    example = _example("15_custom_loss_adapter")
+    merged = {"network_module": "networks.lora_anima", "network_args": ["a=1"]}
+    monkeypatch.setattr(example, "load_method_preset", lambda *_, **__: merged)
+    opts = argparse.Namespace(
+        method="m",
+        preset="default",
+        methods_subdir="methods",
+        network_module=None,
+        weight=0.5,
+        network_args=["b=2"],
+    )
+    argv = example.training_argv(opts, [])
+    assert argv[argv.index("--network_args") + 1 :][:2] == ["a=1", "b=2"]
+
+
+def test_daemon_example_renders_with_the_runs_own_checkpoint(monkeypatch, tmp_path):
+    example = _example("13_daemon_jobs")
+    monkeypatch.setattr(example, "job_dir", lambda _: tmp_path)
+    paths = ["x/x-000008", "x", "x/x-raw", "x/x-ema0.05"]
+    (tmp_path / "progress.jsonl").write_text(
+        "\n".join(
+            json.dumps({"ev": "ckpt", "path": f"out/{p}.safetensors"}) for p in paths
+        )
+    )
+    assert example.final_checkpoint("1", "x") == "out/x.safetensors"
+    with pytest.raises(SystemExit, match="without saving y"):
+        example.final_checkpoint("1", "y")
 
 
 @pytest.mark.parametrize("flag", ["train_data_dir", "reg_data_dir", "in_json"])
