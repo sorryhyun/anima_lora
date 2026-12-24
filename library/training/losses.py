@@ -50,14 +50,6 @@ def add_custom_train_arguments(
         action="store_true",
         help="debiased estimation loss",
     )
-    parser.add_argument(
-        "--palette_loss_weight",
-        type=float,
-        default=1.0,
-        help="[EXPERIMENTAL] Loss weight on the latent's four palette / light directions at "
-        "sigma >= 0.5; 1.0 = off, 0.3 is the tested value. "
-        "docs/anima/experimental/vae_calibrated_loss.md.",
-    )
     if support_weighted_captions:
         parser.add_argument(
             "--weighted_captions",

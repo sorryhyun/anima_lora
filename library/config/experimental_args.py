@@ -310,6 +310,20 @@ def _add_mem_reweight_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_palette_loss_arguments(parser: argparse.ArgumentParser) -> None:
+    """VAE-calibrated loss
+    (`library/training/palette_loss.py`, `docs/anima/experimental/vae_calibrated_loss.md`)."""
+    group = parser.add_argument_group("experimental: palette_loss")
+    group.add_argument(
+        "--palette_loss_weight",
+        type=float,
+        default=1.0,
+        help="[EXPERIMENTAL] Loss weight on the latent's four palette / light directions at "
+        "sigma >= 0.5; 1.0 = off, 0.3 is the tested value. "
+        "docs/anima/experimental/vae_calibrated_loss.md.",
+    )
+
+
 def _add_functional_loss_arguments(parser: argparse.ArgumentParser) -> None:
     """Functional MSE against inverted embeddings
     (`library/training/forward/inversion_forward.py`)."""
@@ -350,4 +364,5 @@ def add_experimental_arguments(parser: argparse.ArgumentParser) -> None:
     _add_cond_diff_loss_arguments(parser)
     _add_vr_loss_arguments(parser)
     _add_mem_reweight_arguments(parser)
+    _add_palette_loss_arguments(parser)
     _add_functional_loss_arguments(parser)

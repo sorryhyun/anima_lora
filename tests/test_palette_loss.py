@@ -8,11 +8,8 @@ import argparse
 import pytest
 import torch
 
-from library.training.losses import (
-    LOSS_REGISTRY,
-    LossContext,
-    add_custom_train_arguments,
-)
+from library.config.experimental_args import add_experimental_arguments
+from library.training.losses import LOSS_REGISTRY, LossContext
 from library.training.palette_loss import damp_palette, palette_dirs
 
 SIGMA = torch.tensor([0.2, 0.49, 0.5, 0.9])
@@ -91,5 +88,5 @@ def test_the_control_variate_loss_takes_the_weight():
 
 def test_flag_is_off_by_default():
     parser = argparse.ArgumentParser()
-    add_custom_train_arguments(parser)
+    add_experimental_arguments(parser)
     assert parser.parse_args([]).palette_loss_weight == 1.0
