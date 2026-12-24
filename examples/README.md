@@ -43,7 +43,7 @@ building blocks (`04`–`06`, `14`, `15`) import the `library.*` primitives dire
 |---|---|---|
 | [`04_load_models.py`](04_load_models.py) | Load DiT / VAE / text encoder directly; encode a prompt to the DiT-ready cross-attn embedding | DiT + VAE + text encoder |
 | [`05_vae_and_dataset.py`](05_vae_and_dataset.py) | VAE pixel↔latent round-trip; iterate the on-disk training cache (`CachedDataset`) | VAE (+ cache for part B) |
-| [`06_frozen_dit_training_build.py`](06_frozen_dit_training_build.py) | Frozen DiT + fresh adapter build for *training* via the `harness` helpers (`place_dit_for_training` / `compile_dit_blocks` / `enable_training_grad_ckpt`) — the `scripts/distill_turbo` (and private mod-guidance distillation) model-build sequence | DiT |
+| [`06_frozen_dit_training_build.py`](06_frozen_dit_training_build.py) | Frozen DiT + fresh adapter build for *training* via the `library.runtime.dit_setup` helpers (`place_dit_for_training` / `compile_dit_blocks` / `enable_training_grad_ckpt`) — the `scripts/distill_turbo` (and private mod-guidance distillation) model-build sequence | DiT |
 | [`14_minimal_train_loop.py`](14_minimal_train_loop.py) | **A whole LoRA training loop in one file**: `06`'s build + the cached dataset, loss, optimizer and save. For an idea that changes the loop itself; edit `training_loss` | DiT + preprocessed cache |
 | [`15_custom_loss_adapter.py`](15_custom_loss_adapter.py) | **Your own loss term on a normal `make lora` run**: a `MethodAdapter` subclass named by the `method_adapters` network arg, no trainer edit | DiT + preprocessed cache |
 

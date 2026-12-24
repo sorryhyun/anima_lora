@@ -35,7 +35,7 @@ from library.anima import weights as anima_weights
 from library.datasets.cache import CachedDataset, make_cached_collate
 from library.env import default_checkpoints, resolve_under_home
 from library.io.cache import get_latent_resolution
-from library.runtime.harness import (
+from library.runtime.dit_setup import (
     compile_dit_blocks_for_pool,
     place_dit_for_training,
 )

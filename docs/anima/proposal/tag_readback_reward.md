@@ -54,7 +54,7 @@ renders at `_archive/bench/readback/renders/20260722-1117-turbo/`.
 - Planned bench: `bench/rwr/verifier_probe.py` (from PR #67, revised: style
   verifier validated content-matched, see Phase 0b).
 - Planned script: `scripts/rwr/` (from PR #67; ReST grow/improve over the existing
-  CFM inner loop via `library/runtime/harness.py::build_anima` — no `train.py` fork).
+  CFM inner loop via `library/harness.py::build_anima` — no `train.py` fork).
 - Premise sources:
   - Read It Back (arXiv 2607.11886) — image-conditioned prompt log-likelihood as a
     training-free T2I reward; group-relative use cancels the language prior; their

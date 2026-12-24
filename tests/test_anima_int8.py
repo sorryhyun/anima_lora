@@ -39,7 +39,7 @@ from library.int8.linear import (
 )
 from library.int8.qkv_save import QKVSave
 from library.runtime.dynamo import _flash_flops, set_activation_memory_budget
-from library.runtime.harness import (
+from library.runtime.dit_setup import (
     _apply_activation_memory_budget,
     place_dit_for_training,
 )

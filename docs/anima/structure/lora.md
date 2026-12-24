@@ -72,7 +72,7 @@ def apply_to(self):
 
 The LoRA module captures a reference to the original `forward`, replaces the bound method on the frozen `Linear`, and drops its `org_module` pointer (the `org_forward` closure keeps the real Linear alive via its `self`). When the DiT runs, every patched `Linear` now calls `LoRAModule.forward`, which calls the captured `org_forward(x)` and adds the delta.
 
-**No surgery on the DiT.** The DiT doesn't know LoRA exists — it just calls `linear(x)` as usual and a patched bound method intercepts it. (This is also why compile ordering matters: `torch.compile` must trace the *patched* forward, so `compile_blocks()` runs after `apply_to` — the compile-after-apply invariant in `library/runtime/harness.py::build_anima`.)
+**No surgery on the DiT.** The DiT doesn't know LoRA exists — it just calls `linear(x)` as usual and a patched bound method intercepts it. (This is also why compile ordering matters: `torch.compile` must trace the *patched* forward, so `compile_blocks()` runs after `apply_to` — the compile-after-apply invariant in `library/harness.py::build_anima`.)
 
 ### 3.3 Picking which Linears to wrap
 

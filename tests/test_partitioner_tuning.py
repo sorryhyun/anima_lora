@@ -15,7 +15,7 @@ import pytest
 import torch._functorch.config as functorch_config
 
 from library.runtime.allocator import default_expandable_segments
-from library.runtime.harness import _apply_partitioner_tuning
+from library.runtime.dit_setup import _apply_partitioner_tuning
 
 
 @pytest.fixture
