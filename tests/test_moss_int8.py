@@ -668,12 +668,7 @@ def test_generate_refuses_swap_and_stamps_the_fingerprint():
     on = GenerateRequest(prompt="x", prompt_format="text")
     assert fingerprint(on, job)["int8"] == "on"
     assert fingerprint(on, job)["int8_mean"] is True
-    for off in (
-        dict(int8="off"),
-        dict(stream="bf16"),
-        dict(model="sft"),
-        dict(int8_mean="off"),
-    ):
+    for off in (dict(int8="off"), dict(stream="bf16"), dict(model="sft")):
         assert not GenerateRequest(**off).int8_centred
 
 

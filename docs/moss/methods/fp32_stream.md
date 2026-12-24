@@ -53,10 +53,10 @@ experiment; one LoRA each for t2i and i2i):
 | | t2i | i2i | t2i, LoRA | i2i, LoRA |
 |---|---|---|---|---|
 | int8 off | 0.30 | 0.35 | 0.30 | 0.30 |
-| int8, `--int8_mean off` | 0.95 | 0.94 | 0.97 | 0.93 |
-| int8 (Base's default) | 0.84 | 0.84 | 0.86 | 0.81 |
+| int8, no input means (SFT) | 0.95 | 0.94 | 0.97 | 0.93 |
+| int8, input means (Base) | 0.84 | 0.84 | 0.86 | 0.81 |
 
-`--int8_mean`: [int8.md](../optimization/int8.md#input-means).
+Input means: [int8.md](../optimization/int8.md#input-means).
 
 ## Accuracy
 

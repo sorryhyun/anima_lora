@@ -156,13 +156,13 @@ Generation: all arms render cleanly. On the i2i page, mean |Δ| from bf16 is 0.7
 ## Input means
 
 The int8 kernel rounds each token at its largest value over 127, and a good part of a linear's input is
-one vector every token shares. `--int8_mean` (generation, on by default for Base) subtracts a fixed mean
+one vector every token shares. Generation on Base subtracts a fixed mean
 `μ` per linear before the rounding and adds `W μ`, computed from the float weight at load, back: `W x =
 W (x − μ) + W μ` for any `μ`. The means are `library/moss/calibration/channel_mean.safetensors`, measured
 on Base. The prediction error is 0.81 – 0.86 of the bf16 kernels' on t2i and i2i, with a LoRA and
 without, least gained at σ 0.9, at level time a forward (2 – 3 % more with a LoRA). Over 16
 renders the pictures come out no nearer the unquantized DiT's (9.3/255 against 9.0, nearer on 7). It runs
-with `--stream fp32`; on SFT it has not been measured and stays off (`auto`).
+with `--stream fp32`; SFT, where it has not been measured, goes without.
 
 ## Kernel input
 

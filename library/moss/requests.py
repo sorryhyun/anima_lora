@@ -490,16 +490,6 @@ class GenerateRequest(Request):
         "rtn = round to nearest",
         advanced=True,
     )
-    int8_mean: str = _f(
-        "auto",
-        "auto = on for Base, off for SFT (the means are Base's, on SFT not measured). "
-        "on takes a calibrated per-channel mean off each int8 kernel's input before it "
-        "rounds, and adds W times it back: 0.81-0.86 of the prediction error on t2i and "
-        "i2i, at level time, 2-3%% more with a LoRA. Runs with stream fp32. "
-        "The means: library/moss/calibration/channel_mean.safetensors",
-        choices=("auto", "off", "on"),
-        advanced=True,
-    )
     stream: str = _f(
         "fp32",
         "residual stream precision: fp32 (default) runs the stream, modulation, norms, "
@@ -596,11 +586,9 @@ class GenerateRequest(Request):
 
     @property
     def int8_centred(self) -> bool:
-        """Whether the input means are taken off, ``int8_mean`` resolved for this run."""
-        on = self.int8_mean == "on" or (
-            self.int8_mean == "auto" and self.model == "base"
-        )
-        return on and self.int8 != "off" and self.stream == "fp32"
+        """Whether the int8 kernels round their inputs less the calibrated means
+        (``CHANNEL_MEAN``): on Base, whose means they are, not on SFT."""
+        return self.model == "base" and self.int8 != "off" and self.stream == "fp32"
 
 
 @dataclass
