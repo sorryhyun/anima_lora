@@ -67,12 +67,13 @@ def fp16_block_dtype(key: str, weight: torch.Tensor) -> torch.dtype:
 
 
 def block_fp16_(dit: Anima) -> None:
-    """The blocks' linears to :class:`Fp16Linear`, FA2 following their dtype
-    (``networks.attention_dispatch``). Generation only: a gradient would come back through
+    """The blocks' float linears to :class:`Fp16Linear`, FA2 following their dtype
+    (``networks.attention_dispatch``); on the int8 base that is ``kv_proj``, and
+    ``library.anima.int8.infer_blocks_fp16_`` runs this. Generation only: a gradient would come back through
     fp16 outputs, where a small one rounds to zero (``load_dit_model(dy_exp=…)`` takes
     :func:`block_fp16_train_`). Runs where int8 converts."""
     for name, m in dit.named_modules():
-        if _BLOCK_LINEAR.match(name):
+        if _BLOCK_LINEAR.match(name) and not hasattr(m, "int8_mode"):
             m.weight.data = m.weight.data.to(torch.float16)
             m.__class__ = Fp16Linear
 

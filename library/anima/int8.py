@@ -13,7 +13,8 @@ takes its down from the int8 quantizer's read of ``x`` when that is on
 converts in mode ``infer`` with the model on the GPU, before the adapters attach. LoRAs
 then ride the P-GRAFT hook path, since a static merge would fold them into the bf16
 weight the conversion drops: the base runs ``int8(x, W_q) + B·A·x``, the function the
-trainer trained.
+trainer trained. On the fp32 stream and FA2 the converted linears then take and give fp16,
+with a calibrated mean taken off their input (:func:`infer_blocks_fp16_`, ``--int8_mean``).
 
 The forward copies are ``--int8_file``, else the DiT itself when it is an int8 checkpoint,
 else ``<dit>_int8_gptq.safetensors`` beside the DiT, else round to nearest
@@ -31,6 +32,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 from safetensors import safe_open
+from safetensors.torch import load_file
 
 from library.anima.weights import (
     _SELF_ATTN_QKV_ORDER,
@@ -40,11 +42,18 @@ from library.anima.weights import (
 from library.env import resolve_under_home
 from library.int8 import linear as _linear
 from library.int8.convrot import rotate
-from library.int8.linear import close_stream, convert_, stream_compacted_
+from library.int8.linear import (
+    close_stream,
+    convert_,
+    infer_fp16_,
+    stream_compacted_,
+)
 
 logger = logging.getLogger(__name__)
 
 ROUND_TO_NEAREST = "rtn"  # --int8_file, and ss_int8_base_id on a LoRA
+# per-linear input means of the 28-block base, by LoRA name
+CHANNEL_MEAN = "networks/calibration/channel_mean.safetensors"
 # per block: self qkv/out, cross q/out, MLP 1/2. Cross kv (M = context length) and
 # adaLN (M = batch) stay bf16: int8 measured slower there.
 CONVERT_SUFFIXES = (
@@ -275,6 +284,41 @@ def convert_for_turbo(model: nn.Module, mode: str, int8_file, dit_path: str) -> 
     base_id = _convert(model, mode, int8_file, dit_path)
     _prepare_compile()
     return base_id
+
+
+def load_input_means(names: list[str]) -> dict[str, torch.Tensor]:
+    """``{module name: mean input (K)}`` for the converted linears, or empty when the file
+    lacks one of them (the 40-block DiT)."""
+    means = load_file(str(resolve_under_home(CHANNEL_MEAN)))
+    out = {}
+    for name in names:  # q, k and v read one input
+        key = name.replace("qkv_proj", "q_proj").replace(".", "_")
+        if f"lora_unet_{key}" not in means:
+            logger.warning(f"--int8_mean is off: no input mean for {name}")
+            return {}
+        out[name] = means[f"lora_unet_{key}"].float()
+    return out
+
+
+def infer_blocks_fp16_(dit: nn.Module, centred: bool) -> None:
+    """The blocks of a DiT converted in mode ``infer`` to fp16 in and out, FA2 following.
+    ``centred``: each int8 kernel rounds ``x − μ`` and adds ``W μ``, for the calibrated
+    input means. ``W`` is the int8 copy itself, so no float weight is read: the copies
+    were fitted on ``x``, and an exact ``W μ`` gives the same error."""
+    from library.anima.stream import block_fp16_
+
+    targets = convert_targets(dit)
+    means = load_input_means([name for name, _ in targets]) if centred else {}
+    for name, mod in targets:
+        mean = mean_out = None
+        if means:
+            mean = means[name].to(mod.wq.device)
+            mean_out = (mod.wq.float() * mod.s) @ rotate(mean[None])[0]
+        infer_fp16_(mod, mean, mean_out)
+    block_fp16_(dit)
+    logger.info(
+        f"int8 infer: fp16 in and out, input means {'off' if not means else 'on'}"
+    )
 
 
 def _prepare_compile() -> None:

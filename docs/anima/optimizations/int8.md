@@ -53,6 +53,25 @@ The GPTQ file is made by `scripts/toolkits/dit_gptq.py` (calibration on the cach
 A fingerprint (the first and last block linears only) refuses a file made from a checkpoint
 that differs in those, so the 40-block Anima-2.9B needs its own file or round to nearest.
 
+## fp16 and input means in generation
+
+On the fp32 stream and `--attn_mode flash` (FlashAttention build 261222 on), `--int8` generation runs the
+int8 kernels' input and output, cross-attention `kv_proj` and FA2's output in fp16. Each kernel also rounds
+`x − μ` instead of `x` and adds `W μ`: `W x = W (x − μ) + W μ` for any `μ`, and the smaller input takes a
+smaller int8 step. `--int8_mean off` leaves the means out.
+
+The means are `networks/calibration/channel_mean.safetensors`, one per linear of the 28-block DiT; a DiT with
+more blocks goes without. `W μ` comes from the int8 copy at load, so the int8 file is all it needs.
+
+Prediction error against fp32, over int8 with neither, 18 states on the base (private experiment):
+
+| | cond | CFG 4 velocity |
+|---|---|---|
+| fp16 | 0.94 | 0.92 |
+| fp16 and means | 0.81 | 0.77 |
+
+A seed renders slightly differently from before. Training is unchanged.
+
 ## Limits
 
 - `inference.py` has no block swap on any base, so generation stays resident.

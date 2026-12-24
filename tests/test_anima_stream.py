@@ -353,6 +353,34 @@ def test_load_gates_the_conversion(
     assert latent_dtype(out) == (torch.float32 if swapped else torch.bfloat16)
 
 
+@pytest.mark.parametrize(
+    ("over", "called"),
+    [
+        ({}, [True]),
+        ({"int8_mean": "off"}, [False]),
+        ({"attn_mode": "torch"}, []),
+        ({"stream": "bf16"}, []),
+    ],
+)
+def test_load_gates_the_int8_fp16_blocks(monkeypatch, over, called):
+    from library.anima import int8
+    from library.inference import models as im
+
+    monkeypatch.setattr(im.anima_utils, "load_anima_model", lambda *a, **k: tiny())
+    monkeypatch.setattr(im, "attach_adapters", lambda *a, **k: None)
+    monkeypatch.setattr(im, "clean_memory_on_device", lambda *a: None)
+    monkeypatch.setattr(attention_dispatch, "_F16IN_OUT_DTYPE", True)
+    monkeypatch.setattr(int8, "infer_load_file", lambda *a: "")
+    monkeypatch.setattr(int8, "convert_for_inference", lambda *a: None)
+    seen = []
+    monkeypatch.setattr(int8, "infer_blocks_fp16_", lambda _m, on: seen.append(on))
+    base = dict(stream="fp32", attn_mode="flash", easycontrol_weight=None)
+    args = gen_args(dit="/nowhere", lora_weight=None, int8=True, **(base | over))
+    out = load_dit_model(args, torch.device("cpu"), torch.bfloat16)
+    assert seen == called
+    assert not any(isinstance(m, Fp16Linear) for m in out.modules())
+
+
 def test_load_with_dy_exp_takes_the_training_form(monkeypatch):
     from library.inference import models as im
 

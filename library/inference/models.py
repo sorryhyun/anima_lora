@@ -388,7 +388,8 @@ def load_dit_model(
     if fp32_stream and getattr(args, "easycontrol_weight", None):
         logger.warning("EasyControl runs on the bf16 stream; ignoring --stream fp32")
         fp32_stream = False
-    block_fp16 = fp32_stream and not int8 and takes_fp16_blocks(attn_mode)
+    takes_fp16 = fp32_stream and takes_fp16_blocks(attn_mode)
+    block_fp16 = takes_fp16 and not int8
     dtype_fn = None
     if block_fp16:
         from library.anima.stream import fp16_block_dtype as dtype_fn
@@ -426,9 +427,11 @@ def load_dit_model(
     model.eval().requires_grad_(False)
 
     if int8:
-        from library.anima.int8 import convert_for_inference
+        from library.anima.int8 import convert_for_inference, infer_blocks_fp16_
 
         convert_for_inference(model, args)
+        if takes_fp16:
+            infer_blocks_fp16_(model, getattr(args, "int8_mean", "on") == "on")
 
     if fp32_stream:
         from library.anima.stream import (

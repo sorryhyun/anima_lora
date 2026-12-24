@@ -16,7 +16,9 @@ import torch.nn as nn
 from safetensors.torch import save_file
 
 from library import downloads
+from library.anima import int8 as anima_int8
 from library.anima.int8 import (
+    CONVERT_SUFFIXES,
     stream_blocks_,
     ROUND_TO_NEAREST,
     check_plan,
@@ -25,12 +27,15 @@ from library.anima.int8 import (
     convert_targets,
     dequantize_checkpoint_,
     forward_file,
+    infer_blocks_fp16_,
+    load_input_means,
 )
 from library.anima.models import Anima
-from library.anima.stream import stream_fp32_
+from library.anima.stream import Fp16Linear, stream_fp32_
 from library.anima.trainer.trainer import AnimaTrainer
 from library.anima.weights import is_int8_checkpoint
 from library.int8.linear import (
+    Int8Fp16Linear,
     _int8_flops,
     close_stream,
     convert_,
@@ -344,6 +349,68 @@ def test_targets_are_the_block_linears():
     dit.blocks = nn.ModuleList([Block()])
     dit.layer1 = nn.Linear(4, 4, bias=False)
     assert [n for n, _ in convert_targets(dit)] == ["blocks.0.mlp.layer1"]
+
+
+@pytest.mark.core
+def test_input_means_cover_the_28_blocks_or_none():
+    def names(blocks):
+        return [f"blocks.{i}.{s}" for i in range(blocks) for s in CONVERT_SUFFIXES]
+
+    means = load_input_means(names(28))
+    assert list(means) == names(28)
+    assert means["blocks.0.self_attn.qkv_proj"].shape == (2048,)
+    assert means["blocks.27.mlp.layer2"].shape == (8192,)
+    assert load_input_means(names(40)) == {}
+
+
+@pytest.mark.core
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a card")
+@pytest.mark.parametrize("centred", [False, True])
+def test_infer_blocks_fp16_keep_the_prediction_and_a_lora(centred, monkeypatch):
+    """Fp16 out of every block linear, on the fp32 stream; the mean taken off a kernel's
+    input comes back, whatever the mean is, and a zero LoRA hook changes nothing."""
+    dev = "cuda"
+
+    def model():
+        m = tiny_dit(2).eval().to(dev)
+        convert_dit_(m, "infer")
+        return m
+
+    def predict(m):
+        torch.manual_seed(1)
+        x, c = torch.randn(1, 16, 1, 8, 8), torch.randn(1, 8, 64)
+        with torch.no_grad():
+            return m(x.to(dev), torch.tensor([0.5], device=dev), c.to(dev))
+
+    old = model()
+    stream_fp32_(old)
+    want = predict(old)
+
+    def some_means(names):
+        gen = torch.Generator().manual_seed(2)
+        sizes = {n: 512 if n.endswith("layer2") else 256 for n in names}
+        return {n: 0.3 * torch.randn(k, generator=gen) for n, k in sizes.items()}
+
+    monkeypatch.setattr(anima_int8, "load_input_means", some_means)
+    new = model()
+    infer_blocks_fp16_(new, centred)
+    stream_fp32_(new)
+    block = new.blocks[0]
+    kinds = {n: type(m) for n, m in block.named_modules() if n.endswith("_proj")}
+    assert kinds.pop("cross_attn.kv_proj") is Fp16Linear
+    assert set(kinds.values()) == {Int8Fp16Linear}
+    assert (block.mlp.layer1.mean is not None) is centred
+    seen = []
+    for m in (block.self_attn.qkv_proj, block.mlp.layer2, block):
+        m.register_forward_hook(lambda _m, _i, out: seen.append(out.dtype))
+    got = predict(new)
+    assert seen == [torch.float16, torch.float16, torch.float32]
+    assert 0 < rel(got, want) < 0.05
+
+    lora = LoRAModule("lora_unet_o", block.self_attn.output_proj, 1.0, 4, 1)
+    lora.apply_to()
+    lora.to(dev, torch.bfloat16).eval()
+    assert torch.equal(predict(new), got)
 
 
 def stamp(**over):

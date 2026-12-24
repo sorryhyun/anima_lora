@@ -58,6 +58,9 @@ Prediction error over the bf16 blocks', 18 states, cond (private experiment):
 | a LoRA merged in fp32 | 0.36 |
 | a LoRA merged in bf16 | 0.62 |
 
+With `--int8` the same conditions put the int8 kernels' input and output, `kv_proj` and FA2's output in
+fp16: [input means](int8.md#fp16-and-input-means-in-generation).
+
 ### fp16 blocks in training (experimental)
 
 `make lora ARGS="--block_dtype fp16"` trains on the same fp16 blocks, off by default; trained LoRAs

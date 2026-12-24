@@ -402,6 +402,13 @@ def build_parser() -> argparse.ArgumentParser:
         "beside the DiT if present, else round to nearest; 'rtn' forces round to "
         "nearest.",
     )
+    parser.add_argument(
+        "--int8_mean",
+        choices=("on", "off"),
+        default="on",
+        help="With --int8: take a calibrated mean off each int8 kernel's input before it "
+        "rounds, and add W times it back. Runs with --stream fp32 on --attn_mode flash.",
+    )
 
     parser.add_argument(
         "--tiled_diffusion",
