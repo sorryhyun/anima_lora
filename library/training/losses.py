@@ -27,6 +27,8 @@ from typing import Callable, Optional
 
 import torch
 
+from library.training.palette_loss import damp_palette
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,6 +49,14 @@ def add_custom_train_arguments(
         "--debiased_estimation_loss",
         action="store_true",
         help="debiased estimation loss",
+    )
+    parser.add_argument(
+        "--palette_loss_weight",
+        type=float,
+        default=1.0,
+        help="[EXPERIMENTAL] Loss weight on the latent's four palette / light directions at "
+        "sigma >= 0.5; 1.0 = off, 0.3 is the tested value. "
+        "docs/anima/experimental/vae_calibrated_loss.md.",
     )
     if support_weighted_captions:
         parser.add_argument(
@@ -258,12 +268,22 @@ class LossContext:
 LossFn = Callable[[LossContext], torch.Tensor]
 
 
+def _palette_weight(ctx: LossContext) -> float:
+    """``--palette_loss_weight`` on a training step, 1.0 (off) in validation."""
+    weight = getattr(ctx.args, "palette_loss_weight", None)
+    return 1.0 if weight is None or not ctx.is_train else float(weight)
+
+
 def _flow_match_loss(ctx: LossContext) -> torch.Tensor:
     """Base rectified-flow MSE with weighting, masked loss, per-sample weight.
     Returns a [B] tensor."""
+    target = ctx.target.float()
+    pred = ctx.model_pred.float()
+    if (weight := _palette_weight(ctx)) != 1.0:
+        pred = target + damp_palette(pred - target, ctx.timesteps, weight)
     loss = _conditional_loss(
-        ctx.model_pred.float(),
-        ctx.target.float(),
+        pred,
+        target,
         ctx.args.loss_type,
         "none",
         ctx.huber_c,
@@ -321,6 +341,8 @@ def _flow_matching_vr_loss(ctx: LossContext) -> torch.Tensor:
         state["lambda_batch"] = lambda_batch
 
     diff = y + lambda_ema * z_f
+    if (palette := _palette_weight(ctx)) != 1.0:
+        diff = damp_palette(diff, ctx.timesteps, palette)
     loss = diff.pow(2)
     if ctx.weighting is not None:
         loss = loss * ctx.weighting

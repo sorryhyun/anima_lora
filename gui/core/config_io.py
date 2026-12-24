@@ -237,6 +237,7 @@ _GROUPS = {
         "timestep_sampling",
         "discrete_flow_shift",
         "masked_loss",
+        "palette_loss_weight",
         "use_valid",
         "validation_split_num",
         "repeat_by_folder_name",

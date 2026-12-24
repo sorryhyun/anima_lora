@@ -269,6 +269,8 @@ class AnimaTrainer:
             metadata["ss_stream"] = args.stream
         if getattr(args, "block_dtype", "bf16") != "bf16":
             metadata["ss_block_dtype"] = args.block_dtype
+        if getattr(args, "palette_loss_weight", 1.0) != 1.0:
+            metadata["ss_palette_loss_weight"] = args.palette_loss_weight
 
     def train(self, args):
         from library.runtime.backend import warn_if_cuda_unavailable
