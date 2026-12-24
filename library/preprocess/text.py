@@ -72,7 +72,9 @@ def _encode_batch(
                 source_attention_mask=attn_mask,
             )
             crossattn_emb[~t5_attn_mask.to(device).bool()] = 0
-            crossattn_emb = crossattn_emb.to(dtype=torch.bfloat16).cpu()
+            from library.anima.stream import CROSSATTN_CACHE_DTYPE
+
+            crossattn_emb = crossattn_emb.to(dtype=CROSSATTN_CACHE_DTYPE).cpu()
 
     return (
         prompt_embeds.to(dtype=torch.bfloat16).cpu(),

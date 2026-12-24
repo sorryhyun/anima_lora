@@ -1,7 +1,7 @@
 # fp32 residual stream
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`, the
-modulation, the q / k norms and RoPE, the embedder and the head, and in generation the `llm_adapter`.
+modulation, the q / k norms and RoPE, the embedder and the head, and the `llm_adapter`.
 The block linears and FA2 run in bf16 in training (or fp16, `--block_dtype fp16`), in fp16 in
 generation on FA2, or in int8. It is the default for generation and training.
 
@@ -29,10 +29,12 @@ bf16 autocast in `forward_mini_train_dit`, so a block linear's input rounds to b
 linear keeps its fp32 kernel input. The sampler state and σ follow the latent's dtype, which also
 removes the per-step rounding of the sampler state.
 
-In generation the `llm_adapter`, which turns the prompt into the cross-attention embedding once a
-prompt, computes in fp32 as well (`adapter_fp32_`): its weights stay bf16, its attention runs on
-SDPA, and the embedding stays fp32 up to each block's `kv_proj`. Training and the text-encoder cache
-keep the bf16 adapter.
+The `llm_adapter`, which turns the prompt into the cross-attention embedding once a prompt, computes
+in fp32 as well (`llm_adapter_fp32_`): its weights stay bf16, its attention runs on SDPA, and the
+embedding stays fp32 up to each block's `kv_proj`. `make preprocess-te` and the uncond sidecar write
+its output in fp16, which an fp16 `kv_proj` reads as it would the fp32 one, and training hands it to the
+DiT unrounded. Caches written before 2026-12-25 hold the bf16 adapter's output and still load; re-encode
+them with `make preprocess-te ARGS=--overwrite`. EasyControl's caches keep the bf16 adapter.
 
 ### fp16 blocks in generation
 

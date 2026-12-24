@@ -503,6 +503,7 @@ class AnimaTrainer:
         # (see AnimaTextEncodingStrategy.apply_caption_dropout_inplace).
         self.step.state.caption_dropout_enabled = ds.caption_dropout_enabled
         if ds.caption_dropout_enabled:
+            from library.anima.stream import training_input_dtype
             from library.preprocess.uncond import ensure_uncond_crossattn
 
             self.step.state.uncond_crossattn_1 = ensure_uncond_crossattn(
@@ -510,7 +511,7 @@ class AnimaTrainer:
                 dit_path=args.pretrained_model_name_or_path,
                 t5_tokenizer_path=getattr(args, "t5_tokenizer_path", None),
                 device=accelerator.device,
-                dtype=weight_dtype,
+                dtype=training_input_dtype(args, weight_dtype),
                 existing=self.step.state.uncond_crossattn_1,
             )
 

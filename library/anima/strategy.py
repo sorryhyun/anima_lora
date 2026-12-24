@@ -495,7 +495,9 @@ class AnimaTextEncoderOutputsCachingStrategy(TextEncoderOutputsCachingStrategy):
         t5_input_ids = t5_input_ids.to(dtype=torch.long).cpu()
         t5_attn_mask = t5_attn_mask.to(dtype=torch.int32).cpu()
         if crossattn_emb is not None:
-            crossattn_emb = crossattn_emb.to(dtype=torch.bfloat16).cpu()
+            from library.anima.stream import CROSSATTN_CACHE_DTYPE
+
+            crossattn_emb = crossattn_emb.to(dtype=CROSSATTN_CACHE_DTYPE).cpu()
 
         return prompt_embeds, attn_mask, t5_input_ids, t5_attn_mask, crossattn_emb
 

@@ -117,6 +117,15 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--force_recache_uncond",
+        action="store_true",
+        help=(
+            "Re-encode the shipped T5('') uncond sidecar "
+            "(library/anima/assets/_anima_uncond_te.safetensors) from --dit too. "
+            "--overwrite leaves it alone."
+        ),
+    )
+    parser.add_argument(
         "--match_images_from",
         type=str,
         default=None,
@@ -131,6 +140,7 @@ def main() -> None:
 
     from library.anima import weights as anima_utils
     from library.anima.strategy import AnimaTextEncodingStrategy
+    from library.anima.stream import llm_adapter_fp32_
 
     data_dir = Path(args.dir)
     cache_dir = Path(args.cache_dir) if args.cache_dir else None
@@ -164,7 +174,9 @@ def main() -> None:
         keep_rel_stems=keep_rel_stems,
         overwrite=args.overwrite,
     )
-    uncond_needed = bool(args.dit) and not default_uncond_path().exists()
+    uncond_needed = bool(args.dit) and (
+        args.force_recache_uncond or not default_uncond_path().exists()
+    )
     if pending == 0 and not uncond_needed:
         print(
             f"Text embedding caching: all {total} captions already cached "
@@ -198,6 +210,7 @@ def main() -> None:
         llm_adapter = anima_utils.load_llm_adapter(
             args.dit, dtype=torch.bfloat16, device=str(device), vocab_pack=vocab_pack
         )
+        llm_adapter_fp32_(llm_adapter)  # as generation computes it on the fp32 stream
 
     tokenize_strategy = make_tokenize_strategy(
         vocab_pack, qwen3_tokenizer=qwen3_tokenizer, t5_tokenizer=t5_tokenizer
@@ -220,7 +233,7 @@ def main() -> None:
             encoding_strategy,
             llm_adapter,
             device=device,
-            overwrite=bool(getattr(args, "force_recache_uncond", False)),
+            overwrite=args.force_recache_uncond,
         )
 
     tag_dropout_rate = float(args.caption_tag_dropout_rate)

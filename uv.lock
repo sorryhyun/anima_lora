@@ -646,7 +646,7 @@ requires-dist = [
     { name = "accelerate", specifier = ">=1.16.0" },
     { name = "aiohttp", specifier = ">=3.13.5" },
     { name = "alembic", specifier = ">=1.18.4" },
-    { name = "anime-tools", extras = ["all"], git = "https://github.com/sorryhyun/anime_tools?tag=v0.22.0" },
+    { name = "anime-tools", extras = ["all"], git = "https://github.com/sorryhyun/anime_tools?tag=v0.22.1" },
     { name = "av", specifier = ">=17.0.1" },
     { name = "blake3", specifier = ">=1.0.8" },
     { name = "chardet" },
@@ -850,8 +850,8 @@ torch-214 = [
 
 [[package]]
 name = "anime-tools"
-version = "0.22.0"
-source = { git = "https://github.com/sorryhyun/anime_tools?tag=v0.22.0#9ac53dab7a6e452f733c752cd4898492ca3b6c3e" }
+version = "0.22.1"
+source = { git = "https://github.com/sorryhyun/anime_tools?tag=v0.22.1#de3454c2416f6fbba62a5e8ee8815aae23a12c1d" }
 dependencies = [
     { name = "fastapi" },
     { name = "huggingface-hub" },
@@ -1555,12 +1555,11 @@ name = "cuda-bindings"
 version = "13.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "sys_platform == 'linux'" },
+    { name = "cuda-pathfinder" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/df/93/eef988860a3ca985f82c4f3174fc0cdd94e07331ba9a92e8e064c260337f/cuda_bindings-13.2.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6629ca2df6f795b784752409bcaedbd22a7a651b74b56a165ebc0c9dcbd504d0", size = 5614610, upload-time = "2026-03-11T00:12:50.337Z" },
     { url = "https://files.pythonhosted.org/packages/18/23/6db3aba46864aee357ab2415135b3fe3da7e9f1fa0221fa2a86a5968099c/cuda_bindings-13.2.0-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7dca0da053d3b4cc4869eff49c61c03f3c5dbaa0bcd712317a358d5b8f3f385d", size = 6149914, upload-time = "2026-03-11T00:12:52.374Z" },
-    { url = "https://files.pythonhosted.org/packages/c4/84/d3b6220b51cbc02ca14db7387e97445126b4ff5125aaa6c5dd7dcb75e679/cuda_bindings-13.2.0-cp313-cp313-win_amd64.whl", hash = "sha256:8cebe3ce4aeeca5af9c490e175f76c4b569bbf4a35a62294b777bc77bf7ac4d8", size = 5796512, upload-time = "2026-03-11T00:12:54.483Z" },
 ]
 
 [[package]]
@@ -3297,9 +3296,9 @@ name = "nvidia-cublas"
 version = "13.10.0.20"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux'",
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
     { name = "nvidia-cuda-nvrtc", version = "13.5.37", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux' and extra != 'group-10-anima-lora-fa2-sm120-215' and extra != 'group-10-anima-lora-fa2-sm120-fp32div-215' or sys_platform == 'linux' and (extra == 'group-10-anima-lora-fa2-sm120-216' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216') or extra == 'group-10-anima-lora-cuda-windows' and (extra == 'group-10-anima-lora-fa2-sm120' or extra == 'group-10-anima-lora-fa2-sm120-215' or extra == 'group-10-anima-lora-fa2-sm120-216' or extra == 'group-10-anima-lora-fa2-sm120-fp32div' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213') or extra == 'group-10-anima-lora-fa2-sm120' and (extra == 'group-10-anima-lora-fa2-sm120-215' or extra == 'group-10-anima-lora-fa2-sm120-216' or extra == 'group-10-anima-lora-fa2-sm120-fp32div' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm120-215' and (extra == 'group-10-anima-lora-fa2-sm120-216' or extra == 'group-10-anima-lora-fa2-sm120-fp32div' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm120-216' and (extra == 'group-10-anima-lora-fa2-sm120-fp32div' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm120-fp32div' and (extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm120-fp32div-215' and (extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' or extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm120-fp32div-216' and (extra == 'group-10-anima-lora-fa2-sm80' or extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-fa2-sm80' and (extra == 'group-10-anima-lora-rocm-windows' or extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-rocm-windows' and (extra == 'group-10-anima-lora-torch-212' or extra == 'group-10-anima-lora-torch-213') or extra == 'group-10-anima-lora-torch-212' and (extra == 'group-10-anima-lora-torch-213' or extra == 'group-10-anima-lora-torch-214') or extra == 'group-10-anima-lora-torch-213' and extra == 'group-10-anima-lora-torch-214'" },
@@ -3429,9 +3428,9 @@ name = "nvidia-cuda-nvrtc"
 version = "13.5.37"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux'",
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux'",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/54/db4e7f650746265f61c05cf1f8f556dd8c6739b58c823fbc9a7d6fda3247/nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc", size = 58185930, upload-time = "2026-11-04T23:23:57.537Z" },

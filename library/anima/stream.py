@@ -182,13 +182,25 @@ class Fp32LayerNorm(nn.LayerNorm):
         return F.layer_norm(x.float(), self.normalized_shape, w, b, self.eps)
 
 
+# The TE cache's and the uncond sidecar's embedding. An fp16 ``kv_proj`` reads the same value
+# from it as from fp32 (its values stay under 2), at bf16's file size.
+CROSSATTN_CACHE_DTYPE = torch.float16
+
+
 def adapter_fp32_(dit: Anima) -> None:
+    """:func:`llm_adapter_fp32_` on ``dit``'s own adapter, if it has one. ``load_dit_model``
+    runs it on the fp32 stream."""
+    adapter = getattr(dit, "llm_adapter", None)
+    if adapter is not None:
+        llm_adapter_fp32_(adapter)
+
+
+def llm_adapter_fp32_(adapter: nn.Module) -> None:
     """``llm_adapter`` computed in fp32 on its kept bf16 weights: the embed output, the
     norms, the linears and the attention (SDPA: the FA2 path takes bf16 only). Its output
-    reaches the blocks in fp32 and rounds at the cross-attn ``kv_proj``. ``load_dit_model``
-    runs it on the fp32 stream; training and the TE cache keep the bf16 adapter."""
-    adapter = getattr(dit, "llm_adapter", None)
-    if adapter is None or getattr(adapter, "fp32", False):
+    reaches the blocks unrounded and rounds at the cross-attn ``kv_proj``. The TE cache and
+    the uncond sidecar are written through it."""
+    if getattr(adapter, "fp32", False):
         return
     for m in adapter.modules():
         if type(m) is nn.Linear:
@@ -213,6 +225,12 @@ def adapter_fp32_(dit: Anima) -> None:
 
     adapter.forward = outside_autocast
     adapter.fp32 = True
+
+
+def training_input_dtype(args, narrow: torch.dtype) -> torch.dtype:
+    """The dtype training hands the DiT its noisy input, σ and text embedding in: fp32 on the
+    fp32 stream, as generation does; ``narrow`` off it."""
+    return torch.float32 if getattr(args, "stream", "bf16") == "fp32" else narrow
 
 
 def latent_dtype(dit: nn.Module, narrow: torch.dtype = torch.bfloat16) -> torch.dtype:

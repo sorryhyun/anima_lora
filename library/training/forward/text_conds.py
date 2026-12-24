@@ -37,9 +37,11 @@ def prepare_text_conds(
     text_encoding_strategy: Any,
     device: torch.device,
     weight_dtype: torch.dtype,
+    crossattn_dtype: Optional[torch.dtype] = None,
     uncond_crossattn_emb: Optional[torch.Tensor] = None,
 ) -> PreparedTextConds:
-    """Unpack the conds tuple, move to device, and apply caption dropout in-place."""
+    """Unpack the conds tuple, move to device, and apply caption dropout in-place.
+    ``crossattn_dtype``: the cached embedding's on the device, ``weight_dtype`` by default."""
     crossattn_emb: Optional[torch.Tensor] = None
     if len(text_encoder_conds) == 5:
         prompt_embeds, attn_mask, t5_input_ids, t5_attn_mask, crossattn_emb = (
@@ -54,7 +56,7 @@ def prepare_text_conds(
         t5_input_ids = t5_input_ids.to(device, dtype=torch.long)
         t5_attn_mask = t5_attn_mask.to(device)
     else:
-        crossattn_emb = crossattn_emb.to(device, dtype=weight_dtype)
+        crossattn_emb = crossattn_emb.to(device, dtype=crossattn_dtype or weight_dtype)
 
     # The fresh GPU copies are not aliased to the dataloader's CPU tensors, so
     # dropout can write in place.

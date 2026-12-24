@@ -52,7 +52,7 @@ def encode_uncond_with_models(
     prompt: str = "",
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Encode ``T5(prompt)`` (the empty prompt by default) using already-loaded models.
-    Returns ``(crossattn_emb (seq_len, 1024), pooled (1024,))`` as bf16 CPU tensors.
+    Returns ``(crossattn_emb (seq_len, 1024), pooled (1024,))`` as fp16 CPU tensors.
     A non-empty ``prompt`` gives a negative prompt as the CFG unconditional input.
     """
     with torch.no_grad():
@@ -77,7 +77,9 @@ def encode_uncond_with_models(
     elif cur_seq > seq_len:
         crossattn_emb = crossattn_emb[:, :seq_len, :]
 
-    crossattn_emb = crossattn_emb.squeeze(0).to(dtype=torch.bfloat16).cpu()
+    from library.anima.stream import CROSSATTN_CACHE_DTYPE
+
+    crossattn_emb = crossattn_emb.squeeze(0).to(dtype=CROSSATTN_CACHE_DTYPE).cpu()
     pooled = crossattn_emb.amax(dim=0)  # matches load_cached_text_features fallback
     return crossattn_emb, pooled
 
@@ -92,7 +94,7 @@ def encode_uncond_crossattn(
     prompt: str = "",
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Run ``T5(prompt)`` (``T5("")`` by default) through Qwen3 + LLM adapter, zero padding positions,
-    pad/truncate to ``seq_len``. Returns ``(crossattn_emb, pooled)``, both bf16
+    pad/truncate to ``seq_len``. Returns ``(crossattn_emb, pooled)``, both fp16
     on CPU. Shape: ``(seq_len, 1024)`` and ``(1024,)``.
 
     Mirrors the negative-prompt path in
@@ -104,6 +106,7 @@ def encode_uncond_crossattn(
 
     from library.anima import weights as anima_utils
     from library.anima.strategy import AnimaTextEncodingStrategy, AnimaTokenizeStrategy
+    from library.anima.stream import llm_adapter_fp32_
 
     logger.info(f"Loading Qwen3 text encoder from {qwen3_path} ...")
     text_encoder, qwen3_tokenizer = anima_utils.load_qwen3_text_encoder(
@@ -115,6 +118,7 @@ def encode_uncond_crossattn(
     llm_adapter = anima_utils.load_llm_adapter(
         dit_path, dtype=torch.bfloat16, device=str(device)
     )
+    llm_adapter_fp32_(llm_adapter)
 
     tokenize_strategy = AnimaTokenizeStrategy(
         qwen3_tokenizer=qwen3_tokenizer, t5_tokenizer=t5_tokenizer

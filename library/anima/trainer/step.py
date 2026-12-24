@@ -16,6 +16,7 @@ import torch
 
 from library.anima import models as anima_models
 from library.anima import training as anima_train_utils
+from library.anima.stream import training_input_dtype
 from library.anima.trainer.sigma_route import SigmaDemoter
 from library.training import (
     SAMPLER_REGISTRY,
@@ -202,10 +203,7 @@ class AnimaStep:
                 latents=latents,
                 noise=noise,
                 device=ctx.accelerator.device,
-                # the input and σ the DiT reads: generation's latent dtype
-                weight_dtype=torch.float32
-                if getattr(args, "stream", "bf16") == "fp32"
-                else ctx.weight_dtype,
+                weight_dtype=training_input_dtype(args, ctx.weight_dtype),
                 sigmas=sigmas,
             )
         )
@@ -245,6 +243,7 @@ class AnimaStep:
             text_encoding_strategy=ctx.text_encoding_strategy,
             device=ctx.accelerator.device,
             weight_dtype=ctx.weight_dtype,
+            crossattn_dtype=training_input_dtype(ctx.args, ctx.weight_dtype),
             uncond_crossattn_emb=self.state.uncond_crossattn_1,
         )
 
@@ -255,7 +254,7 @@ class AnimaStep:
             and tc.crossattn_emb is not None
             and hasattr(network, "set_crossattn_routing")
         ):
-            network.set_crossattn_routing(tc.crossattn_emb)
+            network.set_crossattn_routing(tc.crossattn_emb.to(ctx.weight_dtype))
 
         return tc
 

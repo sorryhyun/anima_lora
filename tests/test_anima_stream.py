@@ -4,6 +4,7 @@ bf16, and survives what generation and the trainer do around it."""
 
 from __future__ import annotations
 
+import argparse
 from types import SimpleNamespace
 
 import pytest
@@ -27,7 +28,9 @@ from library.anima.stream import (
     settle_block_dtype,
     settle_training_stream,
     stream_fp32_,
+    training_input_dtype,
 )
+from library.anima.strategy import AnimaTextEncodingStrategy
 from library.anima.trainer.cli import setup_parser
 from library.anima.trainer.step import AnimaStep
 from library.anima.trainer.trainer import AnimaTrainer
@@ -315,6 +318,30 @@ def test_generation_runs_the_adapter_in_fp32_up_to_kv_proj(monkeypatch):
         assert torch.equal(seen[stream][1], emb)
     assert off["fp32"] < 1e-5 < off["bf16"]
     adapter_fp32_(tiny())  # a DiT with no adapter is left as it is
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("stream", ["fp32", "bf16"])
+def test_training_reads_the_cached_embedding_unrounded(stream):
+    """An fp16 cache reaches kv_proj, and a dropped row the uncond, as written; bf16 stream: bf16."""
+    from library.training.forward import prepare_text_conds
+
+    torch.manual_seed(5)
+    cached, uncond = torch.randn(2, 8, 64).half(), torch.randn(1, 8, 64).half()
+    dtype = training_input_dtype(argparse.Namespace(stream=stream), torch.bfloat16)
+    tc = prepare_text_conds(
+        text_encoder_conds=[None, None, None, None, cached],
+        batch={"caption_dropout_rates": torch.tensor([0.0, 1.0])},
+        text_encoding_strategy=AnimaTextEncodingStrategy(),
+        device=torch.device("cpu"),
+        weight_dtype=torch.bfloat16,
+        crossattn_dtype=dtype,
+        uncond_crossattn_emb=uncond.to(dtype),
+    )
+    want = torch.stack([cached[0], uncond[0]])
+    assert tc.crossattn_emb.dtype == dtype
+    assert torch.equal(tc.crossattn_emb, want.to(dtype))
+    assert torch.equal(tc.crossattn_emb.half(), want) == (stream == "fp32")
 
 
 @pytest.mark.parametrize(
