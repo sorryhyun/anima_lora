@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build a frozen DiT + fresh adapter for a *training* run — the harness helpers.
+"""Build a frozen DiT + fresh adapter for a *training* run — the `dit_setup` helpers.
 
 `build_anima` loads an *existing* adapter checkpoint and applies it. A
 distillation / fine-tuning trainer instead attaches a *fresh, untrained* network
 and drives its own optimizer, using the three helpers in
-`library.runtime.harness`:
+`library.runtime.dit_setup`:
 
   - place_dit_for_training(model, device, blocks_to_swap=...)
         block-swap placement (or a plain .to(device)) with the *training* swap
@@ -33,7 +33,7 @@ import torch
 
 from library.anima import weights as anima_weights
 from library.env import default_checkpoints
-from library.runtime.harness import (
+from library.runtime.dit_setup import (
     compile_dit_blocks,
     enable_training_grad_ckpt,
     place_dit_for_training,

@@ -30,7 +30,7 @@ from library.runtime.dynamo import (
     pin_dynamo_limit,
     set_activation_memory_budget,
 )
-from library.runtime.harness import (
+from library.runtime.dit_setup import (
     _apply_partitioner_tuning,
     compile_dit_blocks,
     enable_training_grad_ckpt,

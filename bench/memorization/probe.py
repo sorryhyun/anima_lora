@@ -311,7 +311,7 @@ def generate_gen_pool(
     device = bundle.device
 
     if compile_budget is not None:
-        from library.runtime.harness import compile_blocks_for_training  # noqa: PLC0415
+        from library.runtime.dit_setup import compile_blocks_for_training  # noqa: PLC0415
 
         n_families, seq_range = compile_budget
         compile_blocks_for_training(

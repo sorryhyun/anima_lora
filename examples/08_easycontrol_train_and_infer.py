@@ -10,7 +10,7 @@ condition-LoRA on self-attn (q/k/v/o) + FFN, gated by a learned scalar `b_cond`
      an inline dataset blueprint (paired source→target — here ref==target, like
      IP-Adapter v1), and `_resolve_method_path` auto-discovers the per-method dir
      over the flat `configs/methods/`. It uses the same merge-chain +
-     `AnimaTrainer().train()` path as `examples/02_config_and_train.py`. Source
+     `anima_lora.training.main()` path as `examples/02_config_and_train.py`. Source
      images + `.txt` captions go in `easycontrol-dataset/`; caches are redirected to
      `post_image_dataset/i2i/` via the subset `cache_dir`.
 
@@ -87,35 +87,14 @@ def show_config(preset: str) -> dict:
 
 
 def run_training(preset: str, extra_argv: list[str]) -> None:
-    """Part 2 — reproduce train.py's __main__ block for `--method easycontrol`.
+    """Part 2 — `python train.py --method easycontrol …` in this process.
 
-    Same wiring as examples/02's run_training with the method fixed; the
-    frozen-DiT + cond-LoRA build happens inside AnimaTrainer from the resolved
-    config.
+    Same call as examples/02's run_training with the method fixed; the frozen-DiT +
+    cond-LoRA build happens inside the trainer from the resolved config.
     """
-    from library.config import schema as config_schema
+    from anima_lora.training import main as train_main
 
-    from anima_lora.config import read_config_from_file
-    from anima_lora.training import (
-        AnimaTrainer,
-        build_network_extras,
-        setup_parser,
-        verify_command_line_training_args,
-    )
-
-    argv = ["--method", "easycontrol", "--preset", preset, *extra_argv]
-
-    parser = setup_parser()
-    config_schema.populate_schema(parser, extras=build_network_extras())
-    args = parser.parse_args(argv)
-    verify_command_line_training_args(args)
-    # base→preset→method merge, then our CLI overrides on top (so e.g.
-    # --max_train_epochs wins). argv passed explicitly so the override layer is
-    # driven by our list, not the process sys.argv.
-    args = read_config_from_file(args, parser, argv=argv)
-    if args.attn_mode == "sdpa":
-        args.attn_mode = "torch"  # "sdpa" is an alias of "torch"
-    AnimaTrainer().train(args)
+    train_main(["--method", "easycontrol", "--preset", preset, *extra_argv])
 
 
 def _latest_easycontrol_weight() -> str:
@@ -214,7 +193,7 @@ def main() -> None:
         help="--easycontrol_scale (cond strength); omitted → parser default",
     )
     p.add_argument("--prompt", default="a girl in a coffee shop, detailed background")
-    p.add_argument("--save_path", default="output/tests/example_09.png")
+    p.add_argument("--save_path", default="output/tests/example_08.png")
     p.add_argument("--steps", type=int, default=30)
     p.add_argument("--cfg", type=float, default=3.5)
     p.add_argument(

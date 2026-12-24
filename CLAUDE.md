@@ -104,8 +104,9 @@ Invariants that differ from Anima:
 
 **Primitives** (`library/*` — load a model, encode a batch, resolve a cache path) →
 **façade** (`anima_lora/`, Anima embedder entry points; `embedder-api` skill) →
-**orchestration** (`library/preprocess/`, `library/runtime/harness.py`) → **entry
+**orchestration** (`library/preprocess/`, `library/harness.py`) → **entry
 points** (`scripts/**`, `bench/**/run_bench.py`, `tasks.py` — thin argparse wrappers).
+`library.runtime` is the bottom: it imports no other `library` package and not `networks`.
 `bench/` and `scripts/` are packages of the editable install: import them as
 `bench.<dir>.<mod>` / `scripts.<dir>.<mod>`, no `sys.path` bootstrap. Repo-root modules
 (`train.py`, `inference.py`, `tasks.py`) and `i2i_tasks/` are not installed.
@@ -213,7 +214,7 @@ routing axes: `lora-routing` skill).
   per edge tier); bands, the compile coupling and `--target_res`: **`bucketing` skill**.
 - **Lazy loading**: TE → cache → free → VAE → cache → free → DiT → adapter → train.
 - **compile after apply**: `compile_blocks()` runs after `network.apply_to` +
-  `load_weights`. Use `library/runtime/harness.py::build_anima` rather than open-coding
+  `load_weights`. Use `library/harness.py::build_anima` rather than open-coding
   load → apply → compile.
 - **Depth comes from the checkpoint** (`probe_dit_arch()` in `library/anima/weights.py`
   counts top-level `blocks.N.`). A LoRA is depth-specific: a 40-block adapter on the

@@ -74,7 +74,7 @@ def test_sigma_rule2_flags_are_statically_visible():
     ``sigma_route.rule_cfg`` deliberately spells each rule's flags out instead of
     building ``f"sigma_lowres_threshold{sfx}"``: the closure guard above
     AST-scans for literal names, so a computed name is invisible to it — the
-    flag could be renamed in cli_args.py and every read would silently fall
+    flag could be renamed in experimental_args.py and every read would silently fall
     back to its default. This pins the property the guard depends on.
     """
     reads = _trainer_getattr_reads()

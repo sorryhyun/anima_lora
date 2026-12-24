@@ -17,7 +17,8 @@ Canonical homes are unchanged — `library.inference`, `library.config.io`,
 grouped into namespaces `anima_lora.{models, inference, config, training, captioning}`.
 Pre-namespace flat names (`anima_lora.generate`) stay as aliases. `ROOT` is the repo root.
 `anima_lora.training` loads repo-root `train.py` **by path**, so `AnimaTrainer` etc. work
-from any CWD.
+from any CWD. To train, call `anima_lora.training.main(argv)` (`python train.py <argv>` in-process)
+rather than wiring the parser and `AnimaTrainer` by hand.
 
 ## Inference is request-driven
 

@@ -104,10 +104,11 @@ def iterate_cache(data_dir: str, device) -> None:
         print("  (empty — run `make preprocess` first)")
         return
 
-    idx, latent, crossattn_emb, pooled = dataset[0]
+    sample = dataset[0]
+    latent, crossattn_emb = sample["latents"], sample["crossattn_emb"]
     print(
         f"  sample 0: latent={tuple(latent.shape)}  "
-        f"crossattn_emb={tuple(crossattn_emb.shape)}  pooled={tuple(pooled.shape)}"
+        f"crossattn_emb={tuple(crossattn_emb.shape)}  pooled={tuple(sample['pooled_text'].shape)}"
     )
 
     # Decode the cached latent back to an image. decode_to_pil does VAE decode

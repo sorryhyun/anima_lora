@@ -85,7 +85,7 @@ find something the closed-form merge missed."
 
 | piece | where | state |
 |---|---|---|
-| load → apply → compile ordering | `library/runtime/harness.py::build_anima` | shipped; use it, don't open-code |
+| load → apply → compile ordering | `library/harness.py::build_anima` | shipped; use it, don't open-code |
 | view-toggled LoRA stacks on one frozen DiT, CFG'd teacher closure | `scripts/distill_turbo/setup.py` (`_forward`, `_teacher_cfg_velocity`), `steps.py::teacher_anchor` | shipped for DMD; the two-view forward is the reusable part |
 | exact N→1 concat merge (baseline + warm start) | `scripts/toolkits/merge_loras.py` | shipped; `--normalize global` is the strength baseline |
 | weight-space SVD soup (baseline + warm start) | `scripts/soup/build.py` | shipped |

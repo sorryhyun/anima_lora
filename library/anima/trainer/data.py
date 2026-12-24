@@ -30,6 +30,22 @@ from library.training import DatasetBundle
 logger = logging.getLogger(__name__)
 
 
+def _warn_ignored_dataset_flags(args, source: str) -> None:
+    """Name the dataset flags a TOML blueprint overrides: the run would otherwise
+    train on the blueprint's images with nothing in the log saying so."""
+    ignored = [
+        f"--{name}"
+        for name in ("train_data_dir", "reg_data_dir", "in_json")
+        if getattr(args, name, None) is not None
+    ]
+    if ignored:
+        logger.warning(
+            f"{', '.join(ignored)} ignored: the dataset comes from {source}. "
+            "Set resized_image_dir / lora_cache_dir or its [[datasets]] section "
+            "to train on other images."
+        )
+
+
 def build_datasets(args) -> DatasetBundle:
     """Build train/val dataset groups and the collator shared by both loaders."""
     from library.datasets.subsets import resolve_configured_mask_dir
@@ -48,13 +64,7 @@ def build_datasets(args) -> DatasetBundle:
         if use_user_config:
             logger.info(f"Loading dataset config from {args.dataset_config}")
             user_config = config_util.load_user_config(args.dataset_config)
-            ignored = ["train_data_dir", "reg_data_dir", "in_json"]
-            if any(getattr(args, attr) is not None for attr in ignored):
-                logger.warning(
-                    "ignoring the following options because config file is found: {0}".format(
-                        ", ".join(ignored)
-                    )
-                )
+            _warn_ignored_dataset_flags(args, args.dataset_config)
         else:
             base_ds = load_dataset_config_from_base(
                 overrides=vars(args),
@@ -70,9 +80,11 @@ def build_datasets(args) -> DatasetBundle:
                 if getattr(args, "method", None) is None and getattr(
                     args, "config_file", None
                 ):
-                    logger.info("Loading dataset config from config_file")
+                    source = "config_file"
                 else:
-                    logger.info("Loading dataset config from configs/base.toml")
+                    source = "configs/base.toml"
+                logger.info(f"Loading dataset config from {source}")
+                _warn_ignored_dataset_flags(args, source)
                 user_config = base_ds
                 use_user_config = True
             elif use_dreambooth_method:
@@ -283,7 +295,6 @@ def configure_dataset_features(
             f"REPA: PE feature loading enabled (encoder={repa_encoder}); "
             f"batches carry repa_pe_features ({present}/{total} cached)."
         )
-
 
 
 def derive_token_budget(args, train_group, val_group):

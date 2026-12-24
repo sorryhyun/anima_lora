@@ -11,7 +11,7 @@ Three parts; the config part runs by default, the GPU parts are opt-in:
   2. create_network()  (--build-network) — turn the resolved config into a live
      LoRA network bound to the DiT. Needs the DiT checkpoint.
 
-  3. AnimaTrainer().train()  (--train) — run the training loop in-process on a
+  3. anima_lora.training.main()  (--train) — run the training loop in-process on a
      single GPU, as `make lora` does by default. Multi-GPU runs need
      `accelerate launch` (`ANIMA_ACCELERATE_LAUNCH=1 make lora`).
 
@@ -60,45 +60,39 @@ def show_config(method: str, preset: str) -> dict:
 def build_network(merged: dict):
     """Part 2 — instantiate the network against the real DiT.
 
-    Mirrors how train.py wires the adapter: the resolved routing keys are
-    forwarded as **kwargs to the network module's create_network().
+    `resolve_network_kwargs` picks every network key out of the merged config, as
+    the trainer does, so this is the network `make lora` trains (`train_adaln`,
+    `down_init`, `channel_scaling_alpha`, … included).
     """
+    import importlib
+
     import torch
 
-    from library.anima import weights as anima_weights
-
-    from anima_lora.training import create_network
+    from anima_lora.models import default_checkpoints, load_anima_model
+    from anima_lora.training import resolve_network_kwargs
 
     # Only the raw DiT is needed (no adapter to attach), so use the
     # explicit-argument primitive, as examples/04_load_models.py does.
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    unet = anima_weights.load_anima_model(
+    unet = load_anima_model(
         device=device,
-        dit_path="models/diffusion_models/anima-base-v1.0.safetensors",
+        dit_path=default_checkpoints().dit,
         attn_mode="torch",
         loading_device=device,
         dit_weight_dtype=torch.bfloat16,
     )
 
-    # Forward the routing surface (skip None — let create_network use its own
-    # defaults) plus any other str-valued knobs the module reads from kwargs.
-    routing = {
-        k: merged[k]
-        for k in NETWORK_KEYS
-        if merged.get(k) is not None and k != "network_module"
-    }
-    network = create_network(
-        multiplier=1.0,
-        network_dim=merged.get("network_dim"),
-        network_alpha=merged.get("network_alpha"),
-        vae=None,
-        text_encoders=[],
-        unet=unet,
-        **{
-            k: v
-            for k, v in routing.items()
-            if k not in ("network_dim", "network_alpha")
-        },
+    net_kwargs = dict(resolve_network_kwargs(argparse.Namespace(**merged)))
+    net_kwargs.setdefault("dropout", merged.get("network_dropout"))
+    network = importlib.import_module(merged["network_module"]).create_network(
+        1.0,
+        merged.get("network_dim"),
+        merged.get("network_alpha"),
+        None,  # vae
+        [],  # text encoders: never trained
+        unet,
+        neuron_dropout=merged.get("network_dropout"),
+        **net_kwargs,
     )
     n_params = sum(p.numel() for p in network.parameters())
     print(f"built {type(network).__name__}: {n_params:,} trainable params")
@@ -106,39 +100,13 @@ def build_network(merged: dict):
 
 
 def run_training(method: str, preset: str, extra_argv: list[str]) -> None:
-    """Part 3 — reproduce train.py's __main__ block and run the trainer.
+    """Part 3 — `python train.py --method … --preset … <extra_argv>` in this process.
 
-    setup_parser() + populate_schema()  →  parse  →  read_config_from_file  →
-    AnimaTrainer().train(args)
+    `anima_lora.training` loads repo-root train.py by path (any CWD works).
     """
-    from library.config import schema as config_schema
+    from anima_lora.training import main as train_main
 
-    # `anima_lora.training` loads repo-root train.py by path (any CWD works).
-    from anima_lora.config import read_config_from_file
-    from anima_lora.training import (
-        AnimaTrainer,
-        build_network_extras,
-        setup_parser,
-        verify_command_line_training_args,
-    )
-
-    argv = ["--method", method, "--preset", preset, *extra_argv]
-
-    parser = setup_parser()
-    # populate_schema adds the config-driven flags, including the routing keys
-    # create_network reads.
-    config_schema.populate_schema(parser, extras=build_network_extras())
-
-    args = parser.parse_args(argv)
-    verify_command_line_training_args(args)
-    # base→preset→method merge, then CLI overrides on top. `argv` is passed
-    # explicitly so the override layer reads our list, not sys.argv.
-    args = read_config_from_file(args, parser, argv=argv)
-
-    if args.attn_mode == "sdpa":
-        args.attn_mode = "torch"  # "sdpa" is an alias of "torch"
-
-    AnimaTrainer().train(args)
+    train_main(["--method", method, "--preset", preset, *extra_argv])
 
 
 def main() -> None:

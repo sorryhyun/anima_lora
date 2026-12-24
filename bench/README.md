@@ -70,7 +70,7 @@ use this instead of hand-rolling paths and load order:
   --gradient_checkpointing/--compile/--compile_mode`. Every DiT-loading bench
   must expose `--compile` — this is how.
 - `build_anima(args, adapter=…, train_mode=…)` — the shared harness (re-exported
-  from `library/runtime/harness.py`) encoding the **compile-after-apply**
+  from `library/harness.py`) encoding the **compile-after-apply**
   invariant: `compile_blocks()` runs after `network.apply_to` + `load_weights`,
   or torch.compile traces the wrong forward.
 - `DEFAULT_PROMPT` / `DEFAULT_NEG` — the canonical `make test` prompt pair.

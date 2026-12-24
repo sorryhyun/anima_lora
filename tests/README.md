@@ -106,4 +106,4 @@ the `skipped` count.
 | GUI | The Preprocess tab's contract, byte for byte; cache-only; no preprocess key reaches training; saved forms build the request; `path_scope` applied once; no hardware baked into a variant; no torch at launch; mode switch | `test_gui_preprocess_characterization.py`, `test_gui_preprocess_tab.py`, `test_gui_snapshot_preprocess_keys.py`, `test_gui_stage_form.py`, `test_gui_submit.py`, `test_gui_variant_form.py`, `test_gui_launch_speed.py`, `test_gui_model_mode.py` (core marks) |
 | Curation | Trainer → `anime_tools`, never the reverse; every import and `-m` string the trainer spells exists at the pin | `test_curation_boundary.py`, `test_anime_tools_cli_contract.py` (core marks) |
 | Catalog | Rows land where the loaders and `base.toml` look; the first-run set is the mandatory set | `test_downloads.py` (core marks) |
-| Install | Tarballs extract, `uv sync` works, no silent demotion to ROCm or CPU torch | `test_repo_hygiene.py`, `test_rocm_backend.py` (core marks) |
+| Install | `uv sync` works, no silent demotion to ROCm or CPU torch | `test_repo_hygiene.py`, `test_rocm_backend.py` (core marks) |

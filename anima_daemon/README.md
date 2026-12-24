@@ -297,7 +297,8 @@ and re-enqueue.
 
 ## Python client (`anima_daemon.client`)
 
-`urllib`-based, no `library.*` / torch imports.
+`urllib`-based, no `library.*` / torch imports. Runnable version:
+[`examples/13_daemon_jobs.py`](../examples/13_daemon_jobs.py).
 
 ```python
 from anima_daemon.client import DaemonClient, ensure_daemon   # `Client` is an alias

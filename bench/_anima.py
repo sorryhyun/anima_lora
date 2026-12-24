@@ -4,7 +4,7 @@
 *bench-facing* CLI surface (`add_common_args`) and re-exports the run
 harness from `library/`:
 
-- ``build_anima`` / ``AnimaBundle`` → ``library.runtime.harness`` (the
+- ``build_anima`` / ``AnimaBundle`` → ``library.harness`` (the
   DiT + adapter loader with the compile-after-apply ordering).
 - ``discover_bucketed_samples`` → ``library.io.cache`` (next to the other
   cache-discovery helpers).
@@ -55,7 +55,7 @@ from library.io.cache import (  # noqa: F401
 )
 from library.runtime.argparse_groups import add_device_args
 from library.runtime.device import str_to_dtype
-from library.runtime.harness import AnimaBundle, build_anima  # noqa: F401
+from library.harness import AnimaBundle, build_anima  # noqa: F401
 
 __all__ = [
     "add_common_args",

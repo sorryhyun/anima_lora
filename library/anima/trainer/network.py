@@ -274,10 +274,10 @@ def create_and_apply_network(
         network.enable_gradient_checkpointing()  # may have no effect
 
     # COMPILE LAST: after apply_to + load_weights so dynamo traces the
-    # adapter's patched forwards, not the bare DiT (see harness.py).
+    # adapter's patched forwards, not the bare DiT (see dit_setup.py).
     if args.torch_compile:
         from library.int8.linear import int8_input_tag
-        from library.runtime.harness import compile_blocks_for_training
+        from library.runtime.dit_setup import compile_blocks_for_training
 
         n_token_families, seq_range, seq_bands = token_budget
         if not getattr(args, "compile_seq_bands", False):

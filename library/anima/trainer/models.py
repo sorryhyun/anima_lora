@@ -54,7 +54,7 @@ def load_dit(args, weight_dtype, accelerator, *, swapping: bool) -> nn.Module:
     """Load the DiT (frozen LoRA merged in, pooled_text_proj installed, block
     swap enabled). Not compiled here: ``compile_blocks`` must follow
     ``apply_to`` + ``load_weights`` (see ``network.create_and_apply_network``
-    and library/runtime/harness.py)."""
+    and library/runtime/dit_setup.py)."""
     loading_device = "cpu" if swapping else accelerator.device
 
     from library.runtime.backend import (
