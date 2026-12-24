@@ -432,6 +432,7 @@ def load_dit_model(
 
     if fp32_stream:
         from library.anima.stream import (
+            adapter_fp32_,
             block_fp16_,
             block_fp16_train_,
             stream_fp32_,
@@ -440,6 +441,7 @@ def load_dit_model(
         if block_fp16 and dy_exp is None:
             block_fp16_(model)
         stream_fp32_(model)
+        adapter_fp32_(model)
         if block_fp16 and dy_exp is not None:
             block_fp16_train_(model, dy_exp)
 

@@ -245,10 +245,10 @@ def generate_body_tiled(
     overlap = args.tile_overlap
     patch_spatial = anima.patch_spatial
 
-    embed = context["embed"][0].to(device, dtype=torch.bfloat16)
+    embed = context["embed"][0].to(device, dtype=latent_dtype(anima))
     if context_null is None:
         context_null = context
-    negative_embed = context_null["embed"][0].to(device, dtype=torch.bfloat16)
+    negative_embed = context_null["embed"][0].to(device, dtype=latent_dtype(anima))
 
     num_channels_latents = anima_models.Anima.LATENT_CHANNELS
     h_latent = height // 8
@@ -270,9 +270,6 @@ def generate_body_tiled(
         blend_weights[(y, x)] = create_tile_blend_weight(
             tile_h, tile_w, overlap, y, x, h_latent, w_latent, device, latents.dtype
         )
-
-    embed = embed.to(torch.bfloat16)
-    negative_embed = negative_embed.to(torch.bfloat16)
 
     timesteps, sigmas = inference_utils.get_timesteps_sigmas(
         args.infer_steps,
@@ -520,10 +517,10 @@ def generate_body(
 
     logger.info(f"Prompt: {context['prompt']}")
 
-    embed = context["embed"][0].to(device, dtype=torch.bfloat16)
+    embed = context["embed"][0].to(device, dtype=latent_dtype(anima))
     if context_null is None:
         context_null = context  # dummy for unconditional
-    negative_embed = context_null["embed"][0].to(device, dtype=torch.bfloat16)
+    negative_embed = context_null["embed"][0].to(device, dtype=latent_dtype(anima))
 
     # optional pooled-text override for modulation guidance
     _pooled_text_pos = None
@@ -542,24 +539,20 @@ def generate_body(
     if negative_embed.shape[0] < bs:
         negative_embed = negative_embed.expand(bs, -1, -1)
 
-    embed = embed.to(torch.bfloat16)
-    negative_embed = negative_embed.to(torch.bfloat16)
-
     # commitment-σ probe. TE outputs are max-padded, so embed_alt shares
     # embed's length (trimming would produce black images).
     embed_alt = None
     embed_boost = None
     if context_alt is not None and tag_drop_sigma is not None:
-        embed_alt = context_alt["embed"][0].to(device, dtype=torch.bfloat16)
+        embed_alt = context_alt["embed"][0].to(device, dtype=embed.dtype)
         if embed_alt.shape[0] < bs:
             embed_alt = embed_alt.expand(bs, -1, -1)
-        embed_alt = embed_alt.to(torch.bfloat16)
         if tag_boost_scale is not None:
             # fp32 to limit rounding at scale > 1
             embed_boost = (
                 embed_alt.float()
                 + float(tag_boost_scale) * (embed.float() - embed_alt.float())
-            ).to(torch.bfloat16)
+            ).to(embed.dtype)
 
     timesteps, sigmas = inference_utils.get_timesteps_sigmas(
         args.infer_steps,

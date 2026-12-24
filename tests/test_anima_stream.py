@@ -18,6 +18,7 @@ from library.anima.stream import (
     Fp16TrainLinear,
     Fp32Linear,
     Fp32RMSNorm,
+    adapter_fp32_,
     block_fp16_,
     block_fp16_train_,
     fp16_block_dtype,
@@ -39,7 +40,7 @@ from networks.lora_modules.hydra import HydraLoRAModule
 from networks.lora_modules.lora import LoRAModule
 
 
-def tiny(*, concat_padding_mask: bool = False) -> Anima:
+def tiny(*, concat_padding_mask: bool = False, llm_adapter: bool = False) -> Anima:
     torch.manual_seed(0)
     model = Anima(
         max_img_h=256,
@@ -54,10 +55,10 @@ def tiny(*, concat_padding_mask: bool = False) -> Anima:
         num_blocks=2,
         num_heads=4,
         mlp_ratio=2.0,
-        crossattn_emb_channels=64,
+        crossattn_emb_channels=1024 if llm_adapter else 64,
         use_adaln_lora=True,
         adaln_lora_dim=16,
-        use_llm_adapter=False,
+        use_llm_adapter=llm_adapter,
         attn_mode="torch",
     )
     for block in model.blocks:
@@ -264,6 +265,56 @@ def test_fp32_is_the_cli_default_and_a_namespace_without_it_is_bf16():
     assert "--stream" not in GenerationRequest().to_argv()
     argv = GenerationRequest(stream="bf16").to_argv()
     assert argv[argv.index("--stream") + 1] == "bf16"
+
+
+def adapter_inputs():
+    torch.manual_seed(4)
+    mask = torch.arange(8)[None] < 6
+    return (
+        torch.randn(1, 8, 1024).to(torch.bfloat16),
+        torch.randint(0, 100, (1, 8)),
+        mask,
+        mask,
+    )
+
+
+@pytest.mark.core
+def test_generation_runs_the_adapter_in_fp32_up_to_kv_proj(monkeypatch):
+    """Its bf16 weights stay, and the embedding is not rounded on the way to the blocks."""
+    from library.inference import models as im
+
+    monkeypatch.setattr(
+        im.anima_utils, "load_anima_model", lambda *a, **k: tiny(llm_adapter=True)
+    )
+    monkeypatch.setattr(im, "attach_adapters", lambda *a, **k: None)
+    monkeypatch.setattr(im, "clean_memory_on_device", lambda *a: None)
+    # the bf16 adapter's FA2 has no CPU kernel; it falls back to SDPA
+    monkeypatch.setattr(attention_dispatch, "flash_attn_varlen_func", None)
+    ref = tiny(llm_adapter=True).float()
+    with torch.no_grad():
+        want, _ = ref._preprocess_text_embeds(
+            *(v.float() if v.is_floating_point() else v for v in adapter_inputs())
+        )
+    off, seen = {}, {}
+    for stream in ("bf16", "fp32"):
+        args = gen_args(
+            dit="/nowhere", lora_weight=None, stream=stream, attn_mode="torch"
+        )
+        dit = load_dit_model(args, torch.device("cpu"), torch.bfloat16)
+        assert {p.dtype for p in dit.llm_adapter.parameters()} == {torch.bfloat16}
+        with torch.no_grad():
+            emb, _ = dit._preprocess_text_embeds(*adapter_inputs())
+        off[stream] = (emb.float() - want).norm() / want.norm()
+        dit.concat_padding_mask = False
+        dit.blocks[0].cross_attn.kv_proj.register_forward_pre_hook(
+            lambda _m, a, s=stream: seen.update({s: (a[0].dtype, a[0].clone())})
+        )
+        ctx = {"embed": [emb], "prompt": "x"}
+        generation.generate_body(args, dit, ctx, None, torch.device("cpu"), 3)
+        assert seen[stream][0] == latent_dtype(dit) == emb.dtype
+        assert torch.equal(seen[stream][1], emb)
+    assert off["fp32"] < 1e-5 < off["bf16"]
+    adapter_fp32_(tiny())  # a DiT with no adapter is left as it is
 
 
 @pytest.mark.parametrize(

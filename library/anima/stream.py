@@ -184,10 +184,10 @@ class Fp32LayerNorm(nn.LayerNorm):
 def adapter_fp32_(dit: Anima) -> None:
     """``llm_adapter`` computed in fp32 on its kept bf16 weights: the embed output, the
     norms, the linears and the attention (SDPA: the FA2 path takes bf16 only). Its output
-    reaches the blocks in fp32 and rounds at the cross-attn ``kv_proj`` under autocast.
-    Opt-in."""
-    adapter = dit.llm_adapter
-    if getattr(adapter, "fp32", False):
+    reaches the blocks in fp32 and rounds at the cross-attn ``kv_proj``. ``load_dit_model``
+    runs it on the fp32 stream; training and the TE cache keep the bf16 adapter."""
+    adapter = getattr(dit, "llm_adapter", None)
+    if adapter is None or getattr(adapter, "fp32", False):
         return
     for m in adapter.modules():
         if type(m) is nn.Linear:

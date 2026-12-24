@@ -1,8 +1,9 @@
 # fp32 residual stream
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`, the
-modulation, the q / k norms and RoPE, the embedder and the head. The block linears and FA2 run in
-bf16 in training (or fp16, `--block_dtype fp16`), in fp16 in generation on FA2, or in int8. It is the default for generation and training.
+modulation, the q / k norms and RoPE, the embedder and the head, and in generation the `llm_adapter`.
+The block linears and FA2 run in bf16 in training (or fp16, `--block_dtype fp16`), in fp16 in
+generation on FA2, or in int8. It is the default for generation and training.
 
 ```bash
 make test                # fp32
@@ -27,6 +28,11 @@ the weight for the call and leaves autocast, swaps the q / k norms to `Fp32RMSNo
 bf16 autocast in `forward_mini_train_dit`, so a block linear's input rounds to bf16 and an int8
 linear keeps its fp32 kernel input. The sampler state and σ follow the latent's dtype, which also
 removes the per-step rounding of the sampler state.
+
+In generation the `llm_adapter`, which turns the prompt into the cross-attention embedding once a
+prompt, computes in fp32 as well (`adapter_fp32_`): its weights stay bf16, its attention runs on
+SDPA, and the embedding stays fp32 up to each block's `kv_proj`. Training and the text-encoder cache
+keep the bf16 adapter.
 
 ### fp16 blocks in generation
 
