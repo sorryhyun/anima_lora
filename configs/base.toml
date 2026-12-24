@@ -64,13 +64,12 @@ stream = "fp32"
 # stream = "fp32" and our FlashAttention wheel; otherwise it falls back to bf16 with a warning.
 # docs/anima/experimental/fp16_training.md.
 # block_dtype = "fp16"
-# VAE-calibrated loss: a loss weight of 0.3 on the latent's four palette / light directions at
-# sigma >= 0.5, rising to 1.0 (the plain loss) over the run on a half cosine ("constant" keeps it at
-# 0.3). It evens out a loss those four directions fill; blind A/B read level with the plain loss.
-# 1.0 = off. EasyControl turns it off in its own config.
+# VAE-calibrated loss, for whoever wants it: a loss weight of 0.3 on the latent's four palette / light
+# directions at sigma >= 0.5, kept for the run ("constant") or rising to 1.0, the plain loss, by its
+# last step ("cosine"). Blind A/B read level with the plain loss, so it is off by default (1.0).
 # docs/anima/experimental/vae_calibrated_loss.md.
-palette_loss_weight = 0.3
-palette_loss_schedule = "cosine"
+# palette_loss_weight = 0.3
+# palette_loss_schedule = "cosine"
 log_every_n_steps=2
 dataloader_pin_memory = true
 persistent_data_loader_workers= true

@@ -106,8 +106,8 @@ disk; training reads only the caches.
 | Key | Default | What it controls |
 |---|---|---|
 | `masked_loss` | `false` | Zero the loss outside mask regions (e.g. exclude speech bubbles). **Off by default since v2** — run `make mask` and set this key; masks on disk are ignored (one log line) until it is set. Images without a mask are treated as all-ones. |
-| `palette_loss_weight` | `0.3` | Loss weight on the latent's four palette / light directions at σ ≥ 0.5; `1.0` is off, `0.3` is the tested value. A LoRA's gradient through them is mostly noise at high σ. Blind pairs read level with the plain loss. EasyControl's config sets it to `1.0`. See `docs/anima/experimental/vae_calibrated_loss.md`. |
-| `palette_loss_schedule` | `"cosine"` | `cosine` raises `palette_loss_weight` to `1.0` over the run on a half cosine; `constant` keeps it. |
+| `palette_loss_weight` | `1.0` | Experimental, commented out in `base.toml`. Loss weight on the latent's four palette / light directions at σ ≥ 0.5; `1.0` is off, `0.3` is the tested value. A LoRA's gradient through them is mostly noise at high σ. Off by default: blind pairs read level with the plain loss. See `docs/anima/experimental/vae_calibrated_loss.md`. |
+| `palette_loss_schedule` | `"constant"` | Experimental, commented out in `base.toml`. `cosine` raises `palette_loss_weight` to `1.0` over the run on a half cosine; `constant` keeps it. |
 | `use_cmmd` | `false` | Validation signal. Validation is off by default (`validation_split_num = 0`, see blueprint below). When on, `use_cmmd = true` uses paired CMMD² (PE-Core MMD; needs `make preprocess-pe`), which tracks sample quality; `false` falls back to per-σ FM-MSE, which hasn't correlated with sample quality on Anima — prefer CMMD unless VRAM forces the fallback. |
 
 ## Compile, attention, precision

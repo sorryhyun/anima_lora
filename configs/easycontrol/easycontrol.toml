@@ -28,9 +28,6 @@ caption_dropout_rate = 0.1
 
 easycontrol_cond_noise_max = 0.3
 
-# base.toml's VAE-calibrated loss is for LoRAs and is untested on condition training.
-palette_loss_weight = 1.0
-
 activation_memory_budget = 0.3
 
 [general]

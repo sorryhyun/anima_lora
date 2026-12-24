@@ -1,28 +1,28 @@
 # VAE-calibrated loss
 
 `palette_loss_weight` lowers the flow-matching loss on the few directions of the VAE latent that
-hold palette and light, at high noise only, so a LoRA spends less of its gradient on them. LoRA
-training has it on by default: it evens out a loss those directions fill, and blind picks read level
-with the plain loss.
+hold palette and light, at high noise only, so a LoRA spends less of its gradient on them. It
+evens out a loss those directions fill. It is off by default: blind picks read level with the plain
+loss.
 
 ```toml
-# configs/base.toml
+# configs/base.toml, or a method file
 palette_loss_weight = 0.3
 palette_loss_schedule = "cosine"   # 0.3 at the first step, 1.0 at the last | "constant"
 ```
 
 ```bash
-make lora ARGS="--palette_loss_weight 1.0"                # off
-make lora ARGS="--palette_loss_schedule constant"         # 0.3 for the whole run
+make lora ARGS="--palette_loss_weight 0.3 --palette_loss_schedule cosine"
 ```
 
 `1.0` is off and `0.3` is the only value tested. The weight applies at σ ≥ 0.5 on training steps;
-validation loss is unchanged. On `cosine` it rises to 1.0 on a half cosine, so the run ends on the
-plain loss; a resumed run goes on from its own step. The LoRA records `ss_palette_loss_weight` and
-`ss_palette_loss_schedule` and loads like any other. It costs one small projection a step.
+validation loss is unchanged. The default schedule, `constant`, keeps it for the run. On `cosine` it
+rises to 1.0 on a half cosine, so the run ends on the plain loss; a resumed run goes on from its own
+step. The LoRA records `ss_palette_loss_weight` and `ss_palette_loss_schedule` and loads like any
+other. It costs one small projection a step.
 
-EasyControl turns it off in its own config: the loss is untested on condition training, where a task
-can be about colour. `train.py` reads the keys; turbo has its own loop and does not.
+`train.py` reads the keys; turbo has its own loop and does not. The loss is untested on EasyControl,
+where a task can be about colour.
 
 ## Why
 
@@ -112,9 +112,9 @@ Every pair of the beach prompt. Three of the four have more cloud with 0.3; the 
 
 ![Beach under a blue sky, plain loss on the left and 0.3 on the right](assets/vae_calibrated_loss_sky.jpg)
 
-## When to change it
+## When to try it
 
-- Turn it off when a set's look is mainly its palette. That case is untested at σ ≥ 0.5; with the
+- A longer run on one artist: that is where 0.3 leaned ahead (15 : 8), though with the weight at every σ.
+- Night or low-key sets where blacks come out washed.
+- Leave it off when a set's look is mainly its palette. That case is untested at σ ≥ 0.5; with the
   weight at every σ, the painterly set learnt directions 1 – 4 about a tenth less.
-- Turn it off if night scenes come out too dark.
-- `constant` is the form the error table was measured on.

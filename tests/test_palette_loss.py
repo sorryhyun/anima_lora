@@ -105,21 +105,9 @@ def test_the_cosine_schedule_ends_on_the_plain_loss():
     )
 
 
-def test_the_flag_alone_is_off_and_lora_configs_turn_it_on():
+def test_it_is_off_by_default():
     parser = argparse.ArgumentParser()
     add_experimental_arguments(parser)
     args = parser.parse_args([])
     assert (args.palette_loss_weight, args.palette_loss_schedule) == (1.0, "constant")
-    for method, subdir in [
-        ("lora", "methods"),
-        ("soup", "methods"),
-        ("lora", "gui-methods"),
-    ]:
-        cfg = load_method_preset(method, "default", methods_subdir=subdir)
-        assert (cfg["palette_loss_weight"], cfg["palette_loss_schedule"]) == (
-            0.3,
-            "cosine",
-        )
-    for subdir in ("methods", "gui-methods"):  # its tasks can be about colour
-        cfg = load_method_preset("easycontrol", "default", methods_subdir=subdir)
-        assert cfg["palette_loss_weight"] == 1.0
+    assert "palette_loss_weight" not in load_method_preset("lora", "default")
