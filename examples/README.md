@@ -20,20 +20,21 @@ in `anima_lora/__init__.py`. Repo-relative model/config paths resolve against
 the repo home, not the CWD; set `ANIMA_HOME` for a relocated checkout.
 
 The high-level flows (`01`–`03`, `08`, `09`, `11`) import from `anima_lora`; `10`
-drives diffusers; `12` (MOSS-Image) and the building blocks (`04`–`06`) import the
-`library.*` primitives directly. None needs a `sys.path` bootstrap.
+drives diffusers; `13` uses the daemon client (`anima_daemon`); `12` (MOSS-Image) and the
+building blocks (`04`–`06`, `14`, `15`) import the `library.*` primitives directly. None needs a `sys.path` bootstrap.
 
 **High-level flows** — the supported entry points:
 
 | Script | Shows | Needs |
 |---|---|---|
 | [`01_generate.py`](01_generate.py) | Text-to-image: `get_generation_settings` → `generate` → `save_output`, optionally with one or more LoRA adapters attached at DiT load | DiT + VAE + text encoder (+ adapter `.safetensors` for LoRA) |
-| [`02_config_and_train.py`](02_config_and_train.py) | `load_method_preset` merge chain + `create_network` (three-axis routing) + in-process training via `AnimaTrainer().train(args)` | config part: nothing; `--build-network`: DiT; `--train`: preprocessed cache |
+| [`02_config_and_train.py`](02_config_and_train.py) | `load_method_preset` merge chain + `create_network` (three-axis routing) + in-process training via `anima_lora.training.main(argv)` | config part: nothing; `--build-network`: DiT; `--train`: preprocessed cache |
 | [`03_generate_with_correction.py`](03_generate_with_correction.py) | Training-free sampler correction (SMC-CFG / Spectrum) via the `GenerationRequest.extra_argv` escape hatch for long-tail method flags | DiT + VAE + text encoder |
-| [`08_easycontrol_train_and_infer.py`](08_easycontrol_train_and_infer.py) | **Image-conditioned** end-to-end: `--method easycontrol` training (same merge-chain + `AnimaTrainer().train()` as `02`) and image-conditioned inference via the typed `easycontrol_weight` / `easycontrol_image` request fields | config: nothing; `--train`: paired cache in `easycontrol-dataset/`; `--infer`: adapter + ref image |
+| [`08_easycontrol_train_and_infer.py`](08_easycontrol_train_and_infer.py) | **Image-conditioned** end-to-end: `--method easycontrol` training (same `anima_lora.training.main()` call as `02`) and image-conditioned inference via the typed `easycontrol_weight` / `easycontrol_image` request fields | config: nothing; `--train`: paired cache in `easycontrol-dataset/`; `--infer`: adapter + ref image |
 | [`09_cjk_vocab_pack.py`](09_cjk_vocab_pack.py) | **Prompt in JA / KO / ZH** through the [CJK vocab pack](https://huggingface.co/sorryhyun/anima-vocab-pack-cjk) (not a LoRA) on the front door: `GenerationRequest(vocab_pack=…)` — `generate()` installs the pack-routing tokenizer and `load_dit_model` hooks the rows onto `llm_adapter.embed` (state dict untouched). Default follows base.toml `vocab_pack` (`make download-vocab-pack`); `no_vocab_pack=True` forces the stock tokenizer. `--dry_run` reports the routed id stream with no weights | DiT + VAE + text encoder + the downloaded pack; `--dry_run`: text-encoder tokenizer only |
 | [`11_pixel_decoder.py`](11_pixel_decoder.py) | Decode with the **pixel head** instead of the VAE: `GenerationRequest(decoder="pixel_head", pixel_scale=…)` → `generate(args, settings, shared)` → `pixel_decode(args, shared["model"])` → `save_decoded`. `--scale 2` takes the ×2 head, `--turbo_lora` the 4-step point, `--sampler er_sde [--cns]` the ER-SDE sampler, `--compare_vae` also VAE-decodes the same latent | DiT + text encoder (head fetched on first use); VAE only for `--compare_vae` |
-| [`12_moss_lora.py`](12_moss_lora.py) | **MOSS-Image** (a separate line, not on `anima_lora`): `CacheRequest` / `TrainRequest` / `GenerateRequest` from `library.moss.requests`, layered on `configs/moss/{cache,lora}.toml`; no flag prints them as argv, `--submit` queues cache → train → generate on the daemon, `--run <stage>` runs one stage in-process | print: nothing; otherwise `make download-model ARGS=moss-base` + images with `.txt` captions |
+| [`12_moss_lora.py`](12_moss_lora.py) | **MOSS-Image** (a separate line, not on `anima_lora`): `CacheRequest` / `TrainRequest` / `GenerateRequest` from `library.moss.requests`, layered on `configs/moss/{cache,lora}.toml`; no flag prints them as argv, `--submit` runs cache → train → generate on the daemon and stops at the first failure, `--run <stage>` runs one stage in-process | print: nothing; otherwise `make download-model ARGS=moss-base` + images with `.txt` captions |
+| [`13_daemon_jobs.py`](13_daemon_jobs.py) | The **GPU daemon** from Python: submit a training run, follow its steps, take the checkpoint it saved, submit a generation with it, read the image paths off the job record; `--command <script.py> …` does the same for any script. No flag prints the payloads | print: nothing; `--submit`: preprocessed cache + the models |
 | [`10_cjk_vocab_pack_diffusers.py`](10_cjk_vocab_pack_diffusers.py) | The same pack on the **diffusers** Anima `ModularPipeline` (≥ 0.39, `circlestone-labs/Anima-Base-v1.0-Diffusers`): swap the `text_encoder` block for a subclass whose T5 ids come from `HybridT5Encoder`, widen `pipe.text_conditioner.embed` once — nothing else from this repo's engine. `--dry_run` checks both patch points on CPU | diffusers pipeline weights (auto-fetched, ~5.6 GB); `--dry_run`: text side only |
 
 **Building blocks** — the raw primitives for writing your own `scripts/` tool:
@@ -43,6 +44,8 @@ drives diffusers; `12` (MOSS-Image) and the building blocks (`04`–`06`) import
 | [`04_load_models.py`](04_load_models.py) | Load DiT / VAE / text encoder directly; encode a prompt to the DiT-ready cross-attn embedding | DiT + VAE + text encoder |
 | [`05_vae_and_dataset.py`](05_vae_and_dataset.py) | VAE pixel↔latent round-trip; iterate the on-disk training cache (`CachedDataset`) | VAE (+ cache for part B) |
 | [`06_frozen_dit_training_build.py`](06_frozen_dit_training_build.py) | Frozen DiT + fresh adapter build for *training* via the `harness` helpers (`place_dit_for_training` / `compile_dit_blocks` / `enable_training_grad_ckpt`) — the `scripts/distill_turbo` (and private mod-guidance distillation) model-build sequence | DiT |
+| [`14_minimal_train_loop.py`](14_minimal_train_loop.py) | **A whole LoRA training loop in one file**: `06`'s build + the cached dataset, loss, optimizer and save. For an idea that changes the loop itself; edit `training_loss` | DiT + preprocessed cache |
+| [`15_custom_loss_adapter.py`](15_custom_loss_adapter.py) | **Your own loss term on a normal `make lora` run**: a `MethodAdapter` subclass named by the `method_adapters` network arg, no trainer edit | DiT + preprocessed cache |
 
 ## Setup
 
@@ -50,7 +53,7 @@ drives diffusers; `12` (MOSS-Image) and the building blocks (`04`–`06`) import
 make sync
 hf auth login
 make download-models      # DiT, text encoder, VAE, …
-# `02 --train` also needs the training cache:
+# `02 --train`, `13 --submit`, `14` and `15` also need the training cache:
 make preprocess
 ```
 
@@ -86,12 +89,15 @@ python examples/06_frozen_dit_training_build.py             # build a trainable 
 python examples/11_pixel_decoder.py --compare_vae          # pixel head vs VAE on one latent
 python examples/12_moss_lora.py                             # MOSS requests as argv
 python examples/12_moss_lora.py --submit --src post_image_dataset/resized/my_set
+python examples/13_daemon_jobs.py --submit --max_train_epochs 8       # train, then render with it
+python examples/13_daemon_jobs.py --command examples/14_minimal_train_loop.py --steps 200
+python examples/15_custom_loss_adapter.py --weight 0.1 --max_train_epochs 8
 ```
 
 ## Notes for embedders
 
 - **`anima_lora` is the stable API; `library.*` / `networks.*` / `scripts.*` are internal.**
-  The underlying trees are importable (`04`–`06` and `12` use `library.*`), but may move
+  The underlying trees are importable (`04`–`06`, `12`, `14` and `15` use `library.*`), but may move
   or change signature without a deprecation cycle — pin a tag (`ANIMA_VERSION`)
   if you depend on them.
 - **Inference is request-driven.** `01`/`03` build a typed
@@ -108,7 +114,7 @@ python examples/12_moss_lora.py --submit --src post_image_dataset/resized/my_set
   fields — only the leftover scalar knobs (`--easycontrol_scale`,
   `--easycontrol_image_match_size`) ride `extra_argv`. Training is *not* special:
   EasyControl is a plain `--method easycontrol` over the same merge-chain +
-  `AnimaTrainer` as `02`, with an inline paired-dataset blueprint in
+  trainer entry point as `02`, with an inline paired-dataset blueprint in
   `configs/easycontrol/easycontrol.toml`.
 - **Variant stacking is kwargs, not config.** The toggle flags in
   `configs/methods/lora.toml` are just one way to pick variants — the same keys

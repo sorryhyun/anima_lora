@@ -1,11 +1,11 @@
 """In-process training — ``anima_lora.training``.
 
-The exports ``examples/02_config_and_train.py`` uses to reproduce
-``train.py``'s ``__main__`` block from Python:
+``main(argv)`` is ``python train.py <argv>`` in this process, and what the examples
+call. The rest are its parts, for a caller that builds the args itself:
 
 | export | canonical home |
 |--------|----------------|
-| ``AnimaTrainer`` / ``setup_parser`` / ``build_network_extras`` / ``verify_command_line_training_args`` | ``library.anima.trainer`` (re-exported by repo-root ``train.py``) |
+| ``main`` / ``AnimaTrainer`` / ``setup_parser`` / ``build_network_extras`` / ``resolve_network_kwargs`` / ``verify_command_line_training_args`` | ``library.anima.trainer`` (re-exported by repo-root ``train.py``) |
 | ``create_network`` | ``networks.lora_anima`` |
 | ``resolve_network_spec`` | ``networks`` |
 
@@ -56,9 +56,11 @@ def _train_module():
 attach(
     globals(),
     {
+        "main": _train_module,
         "AnimaTrainer": _train_module,
         "setup_parser": _train_module,
         "build_network_extras": _train_module,
+        "resolve_network_kwargs": _train_module,
         "verify_command_line_training_args": _train_module,
         "create_network": "networks.lora_anima",
         "resolve_network_spec": "networks",

@@ -21,7 +21,7 @@ Run from the repo root (anima_lora/) after `make download-model ARGS=moss-base`:
     # print the three requests as CLI argv (no torch, no GPU)
     python examples/12_moss_lora.py
 
-    # queue all three on the GPU daemon; they run in order
+    # run all three on the GPU daemon, each queued once the one before it succeeded
     python examples/12_moss_lora.py --submit --src post_image_dataset/resized/my_set
 
     # or run one stage in this process
@@ -93,12 +93,18 @@ def print_requests(reqs) -> None:
         print(shlex.join(["python", req.SCRIPT, *req.to_argv()]) + "\n")
 
 
-def submit(reqs) -> None:
-    """Queue each request as a daemon command job, the way the GUI does."""
-    from anima_daemon.client import ensure_daemon
+def submit(reqs, client=None) -> None:
+    """Run each request as a daemon command job, submitting the next only after the
+    one before it succeeded.
 
-    client = ensure_daemon()
-    for req in reqs:
+    The queue is FIFO with no dependencies: submitted together, a failed cache would
+    still be followed by training on whatever the cache folder already held.
+    """
+    if client is None:
+        from anima_daemon.client import ensure_daemon
+
+        client = ensure_daemon()
+    for i, req in enumerate(reqs):
         label = f"moss {req.SCRIPT.rsplit('/', 1)[-1].removesuffix('.py')}"
         job = client.submit_command(
             label=label,
@@ -106,8 +112,18 @@ def submit(reqs) -> None:
             stall_timeout=STALL_TIMEOUT,
             start=True,
         )
-        print(f"queued {label}: job {job.get('job_id')}")
-    print("follow with: make run-status  /  make daemon-wait JOB=<id>")
+        job_id = job["job_id"]
+        print(
+            f"queued {label}: job {job_id}  (follow: make daemon-attach JOB={job_id})"
+        )
+        record = client.wait(job_id)
+        if record["state"] != "done":
+            skipped = ", ".join(type(r).__name__ for r in reqs[i + 1 :]) or "nothing"
+            raise SystemExit(
+                f"{label} ended {record['state']}: {record.get('error')}\n"
+                f"not submitted: {skipped}. Log: make daemon-log JOB={job_id}"
+            )
+        print(f"{label}: done")
 
 
 def run_inline(stage: str, cache, train, generate) -> None:
@@ -139,7 +155,7 @@ def main() -> None:
     mode.add_argument(
         "--submit",
         action="store_true",
-        help="queue cache → train → generate on the GPU daemon",
+        help="run cache → train → generate on the GPU daemon, stopping at a failure",
     )
     mode.add_argument(
         "--run",
