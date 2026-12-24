@@ -54,16 +54,9 @@ Prediction error over the bf16 blocks', 18 states, cond (private experiment):
 
 ### fp16 blocks in training (experimental)
 
-`make lora ARGS="--block_dtype fp16"` trains on the same fp16 blocks, with `--int8 off`, the fp32
-stream and `--attn_mode flash` on the same wheel; elsewhere the blocks stay bf16, with a warning. bf16
-is the default. No trained LoRA has been compared yet. Turbo does not take the flag.
-
-Autograd hands the backward a gradient in its output's dtype, and in fp16 a small one is zero. So
-`block_fp16_train_` swaps in autograd Functions (`library/anima/fp16_linear.py`, the q / k norm in
-`stream.py`, `_FlashAttn16` in `networks/attention_dispatch.py`) that round a value to fp16, hand it
-on in fp32 and keep the fp16 copy. The input gradient is an fp16 GEMM on the output gradient times
-2^16, a constant that assumes a loss that is a mean. A LoRA's down reads the linear's fp16 input,
-its up runs in bf16, and the sum is rounded to fp16. The LoRA records `ss_block_dtype`.
+`make lora ARGS="--block_dtype fp16"` trains on the same fp16 blocks, off by default; trained LoRAs
+read level with bf16 in a blind A/B. Requirements, the backward and the numbers:
+[`fp16_training.md`](../experimental/fp16_training.md).
 
 Training converts at the same point, after int8 and before `apply_to`. The noisy input and σ stay
 fp32 and previews sample in fp32. A LoRA on an fp32 output keeps bf16 weights and records

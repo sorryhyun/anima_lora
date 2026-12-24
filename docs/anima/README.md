@@ -28,6 +28,8 @@ Wired and runnable, but not part of the default stack — may break or change.
 |-----|-------------|
 | [experimental/easycontrol.md](experimental/easycontrol.md) | EasyControl — extended self-attn image conditioning; frozen DiT, per-block cond LoRA + scalar gate |
 | [experimental/vr_loss.md](experimental/vr_loss.md) | Variance-reduced FM loss — AsymFlow §5.2 control-variate correction at the loss level |
+| [experimental/vae_calibrated_loss.md](experimental/vae_calibrated_loss.md) | VAE-calibrated loss — `palette_loss_weight`: a lower loss on the latent's four palette / light directions at σ ≥ 0.5 |
+| [experimental/fp16_training.md](experimental/fp16_training.md) | fp16 LoRA training — `block_dtype = "fp16"`: the frozen blocks in fp16 with fp32 accumulation, its cost and what it changes |
 | [experimental/pixel_decoder.md](experimental/pixel_decoder.md) | Pixel decoder — 25M ConvNeXt head on the DiT's last features in place of the VAE: structure, training, phases, the ×2 output in progress |
 | [experimental/easycontrol_region.md](experimental/easycontrol_region.md) | EasyControl · Region — paint-to-character inpainting task on the EasyControl stack |
 | [experimental/soup.md](experimental/soup.md) | Soup — uncond-init ΔW LoRA soup (`make soup`) |

@@ -871,7 +871,7 @@ def add_dit_training_arguments(parser: argparse.ArgumentParser):
         help="[EXPERIMENTAL] What the frozen block linears and FlashAttention's output compute in. "
         "fp16 keeps 3 more bits, for about 0.5 GB and 2%% of the step; it needs --int8 off, "
         "--stream fp32 and FlashAttention, else the blocks stay bf16. "
-        "docs/anima/optimizations/fp32_stream.md.",
+        "docs/anima/experimental/fp16_training.md.",
     )
 
 

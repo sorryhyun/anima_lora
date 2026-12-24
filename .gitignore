@@ -15,6 +15,8 @@ output/
 !networks/calibration/channel_stats.safetensors
 !networks/calibration/cond_channel_stats.safetensors
 !networks/calibration/channel_mean.safetensors
+# The first four principal directions of the latents' 2 x 2 patches (--palette_loss_weight).
+!networks/calibration/latent_dirs.safetensors
 # MOSS-Image's (calibration/moss_channel_stats.py, private), same role.
 !library/moss/calibration/channel_stats.safetensors
 !library/moss/calibration/channel_mean.safetensors

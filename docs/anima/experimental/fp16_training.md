@@ -1,0 +1,79 @@
+# fp16 LoRA training
+
+`block_dtype = "fp16"` trains a LoRA with the frozen block linears and FlashAttention's output in fp16
+instead of bf16. fp16 keeps 3 more bits at the same size, so the LoRA's gradient lands closer to what
+fp32 would give. It is off by default: blind picks between trained LoRAs read level with bf16.
+
+```toml
+# configs/base.toml, or a method file
+block_dtype = "fp16"
+```
+
+```bash
+make lora ARGS="--block_dtype fp16"
+```
+
+| needs | why |
+|---|---|
+| `int8 = "off"` | an int8 block has no fp16 weight to use |
+| `stream = "fp32"` (default) | fp16 values are handed on in fp32 around the blocks |
+| `attn_mode = "flash"` on our FlashAttention wheel | the wheel can write its output in fp16; `make sync` installs it on RTX 30 to 50 |
+
+If one is missing, the blocks stay bf16 with a warning. Turbo does not take the flag. The LoRA records
+`ss_block_dtype` and loads anywhere a bf16 one does. Generation already runs fp16 blocks by default
+([fp32_stream.md](../optimizations/fp32_stream.md)); this page is about training only.
+
+## How it works
+
+fp16 has more precision than bf16 and far less range. The forward is safe: the largest value in a
+block is under 750, against fp16's 65,504. The backward is not, because autograd hands a gradient back
+in its output's dtype and a small one becomes zero in fp16.
+
+So each fp16 value is rounded, handed on in fp32 so that its gradient arrives in fp32, and kept for
+the backward in fp16:
+
+| part | in fp16 | where |
+|---|---|---|
+| block linears | the weight, input and output; sums accumulate in fp32 | `library/anima/fp16_linear.py` |
+| their input gradient | an fp16 GEMM on the output gradient times 2^16 | same file |
+| LoRA down | reads the linear's fp16 input | `networks/lora_modules/base.py` |
+| LoRA up | stays bf16; base plus LoRA is rounded to fp16 once | `networks/lora_modules/base.py` |
+| q / k norms | keep their input in fp16 | `library/anima/stream.py` |
+| FlashAttention | the output; its backward still reads bf16 | `networks/attention_dispatch.py` |
+
+The constant 2^16 assumes a loss that is a mean over the latent, as the trainer's is. A summed loss
+would overflow it and show as NaN.
+
+## Results
+
+**Cost**, RTX 5070 Ti, plain LoRA at the default recipe:
+
+| | bf16 | fp16 |
+|---|--:|--:|
+| step | 509 ms | 518 ms |
+| peak VRAM | 13.4 GB | 13.9 GB |
+
+**Gradient.** Distance of the LoRA gradient at the first step from fp32's, median of 18 states:
+
+| | all blocks | 0 – 6 | 7 – 13 | 14 – 20 | 21 – 27 |
+|---|--:|--:|--:|--:|--:|
+| bf16 | 0.341 | 0.813 | 0.558 | 0.036 | 0.021 |
+| fp16 | 0.232 | 0.516 | 0.317 | 0.016 | 0.009 |
+
+fp16 is nearer on 13 of the 18. In blocks 0 – 13 one sample's gradient is partly rounding noise in
+either dtype; in 14 – 27 fp16 has less than half of bf16's error. Over repeated draws of 12 states,
+fp16's error is 0.63 of bf16's.
+
+**Trained LoRAs.** One artist, six training seeds an arm, at matched LoRA strength:
+
+- Blind picks over 36 pairs: bf16 21, fp16 14, 1 tie. Over the six seeds that is p 0.19 towards bf16, so level.
+- PSNR of the one-step x̂₀ on 44 training images: fp16 0.015 ± 0.004 dB higher, on all six seeds. Both
+  arms were read with fp16 inference, which may favour the arm trained on it.
+
+The arithmetic error does fall, and it does not show in the pictures.
+
+## When to use it
+
+It does no harm we could measure, for about 2 % of the step time and 0.5 GB. Use it when you want the
+numerics as close to fp32 as this card allows. For speed or VRAM, bf16 or
+[int8](../optimizations/int8.md) is the better choice.
