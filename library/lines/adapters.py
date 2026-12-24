@@ -187,7 +187,7 @@ PROJ_DTYPE = torch.bfloat16
 
 def int8_proj_ok(module: nn.Module) -> bool:
     """``module`` is an int8 base linear that can hand a LoRA its ``down(x)``."""
-    if not hasattr(module, "forward_proj"):
+    if getattr(module, "forward_proj", None) is None:
         return False
     from library.int8.linear import proj_available
 
@@ -313,11 +313,14 @@ class LoHaAdapter(nn.Module):
         if self.multiplier == 0.0:
             return base(module, x)
         weight = module.weight
+        work = weight.dtype
+        # the product of the two halves falls under fp16's range
+        delta_dtype = torch.bfloat16 if work == torch.float16 else work
+        delta_w = self.delta_weight(delta_dtype)
         if self.row_mask is not None:
-            delta = F.linear(x.to(weight.dtype), self.delta_weight(weight.dtype))
+            delta = F.linear(x.to(delta_dtype), delta_w).to(work)
             return base(module, x) + _masked(delta, self.row_mask)
-        merged = weight + self.delta_weight(weight.dtype)
-        return F.linear(x.to(weight.dtype), merged, module.bias)
+        return F.linear(x.to(work), (weight + delta_w).to(work), module.bias)
 
 
 class LoRANetwork(nn.Module):

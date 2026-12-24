@@ -35,6 +35,8 @@ DEFAULT_UNCOND_SKIP = (22,)
 DEFAULT_SHIFT = 5.0
 # Qwen3.5-9B weights for the text pass (``library/moss/loader.py::TE_PRECISIONS``).
 DEFAULT_TEXT_ENCODER = "int8"
+# per-target signed token mean of Base's block linear inputs
+CHANNEL_MEAN = "library/moss/calibration/channel_mean.safetensors"
 TEXT_ENCODERS = ("int8", "fp8", "bf16")
 # library/moss/token_split.py
 TOKEN_SPLITS = ("off", "syllable")
@@ -488,11 +490,21 @@ class GenerateRequest(Request):
         "rtn = round to nearest",
         advanced=True,
     )
+    int8_mean: str = _f(
+        "off",
+        "on takes a calibrated per-channel mean off each int8 kernel's input before it "
+        "rounds, and adds W times it back: 0.81-0.86 of the prediction error on t2i and "
+        "i2i, at level time, 2-3%% more with a LoRA. Runs with stream fp32. The means are Base's "
+        "(library/moss/calibration/channel_mean.safetensors); on SFT not measured",
+        choices=("off", "on"),
+        advanced=True,
+    )
     stream: str = _f(
         "fp32",
         "residual stream precision: fp32 (default) runs the stream, modulation, norms, "
-        "embedders and head in fp32 around the bf16 block GEMMs (+1.5%% time, "
-        "+0.6 GB; renders move a few /255 in detail, text and fingers come out better)",
+        "embedders and head in fp32 around the block GEMMs, which then take and give fp16 "
+        "on the int8 base and off it (+1.5%% time, +0.6 GB; renders move a few /255 in "
+        "detail, text and fingers come out better). bf16 = bf16 throughout",
         choices=("bf16", "fp32"),
         advanced=True,
     )
@@ -701,7 +713,7 @@ class TrainRequest(Request):
         advanced=True,
     )
     channel_mean: str = _f(
-        "library/moss/calibration/channel_mean.safetensors",
+        CHANNEL_MEAN,
         "per-target signed token-mean x̄ for down_init weight_svd_nodc (from "
         "calibration/moss_channel_stats.py on Base, private checkout)",
         advanced=True,

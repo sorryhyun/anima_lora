@@ -1,8 +1,9 @@
 # fp32 residual stream
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`,
-modulation, gates, norms, embedders and head. The GEMMs themselves, FA2 and the LoRA stay as
-they were. On the int8 base it is what brings prediction error below bf16.
+modulation, gates, norms, embedders and head. In training the GEMMs themselves, FA2 and the LoRA
+stay as they were; in generation they run in fp16 ([below](#fp16-blocks-in-generation)).
+On the int8 base it is what brings prediction error below bf16.
 
 **Status:** on by default in training (`TrainRequest.stream`) and generation
 (`GenerateRequest.stream`, with `int8 on`). `configs/moss/lora_bf16.toml` and the i2i train
@@ -23,8 +24,8 @@ adds, norms and modulation.
 
 `loader.stream_fp32_` casts every parameter except the 252 block linears' weights to fp32,
 before `compile_blocks`. Nothing else changes: the block forward casts to the linears' dtype
-on the way in (`y.to(self.proj["q"].weight.dtype)`), and their bf16 output promotes back to
-fp32 at the add. An int8 base keeps an empty bf16 `weight` buffer for that read.
+on the way in (`y.to(self.proj["q"].weight.dtype)`), and their bf16 or fp16 output promotes
+back to fp32 at the add. An int8 base keeps an empty `weight` buffer of that dtype for the read.
 
 ```bash
 # training: already the default
@@ -36,6 +37,26 @@ make daemon-run ARGS="scripts/moss/generate.py --lora <path> --stream fp32 …"
 
 `--stream` in training is stamped in the LoRA as `stream`, as a record: `generate` does not read
 it, and a LoRA loads under either stream. The ComfyUI MOSS Toolkit loader has the same knob.
+
+## fp16 blocks in generation
+
+With the stream in fp32, what the block GEMMs, FA2 and the LoRA round to is the next error in line.
+Generation runs them in fp16, 3 mantissa bits more than bf16 at the same speed: the largest input or
+output of a block linear is near 1,300, against fp16's 65,504 (the stream, at 61,000, would not fit).
+On the int8 base the kernels take and give fp16 (`dit_int8.base.blocks_fp16_`), off it the weights are
+cast (`loader.block_fp16_`). There is no flag; `--stream bf16` keeps bf16 throughout. Training stays on
+bf16, where a gradient that came back in fp16 would lose its small values.
+
+Prediction error against fp32, over the same blocks in bf16 (CFG velocity, σ 0.1 – 0.9, private
+experiment; one LoRA each for t2i and i2i):
+
+| | t2i | i2i | t2i, LoRA | i2i, LoRA |
+|---|---|---|---|---|
+| int8 off | 0.30 | 0.35 | 0.30 | 0.30 |
+| int8 | 0.95 | 0.94 | 0.97 | 0.93 |
+| int8, `--int8_mean on` | 0.84 | 0.84 | 0.86 | 0.81 |
+
+`--int8_mean on` (off by default): [int8.md](../optimization/int8.md#input-means).
 
 ## Accuracy
 

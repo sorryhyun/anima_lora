@@ -75,6 +75,12 @@ try:
 except ImportError:
     flash_attn_f16in_func = flash_attn_f16in_takes = None
 
+# Wheel 261222 on: the kernel writes O in the dtype asked for.
+_F16IN_OUT_DTYPE = (
+    flash_attn_f16in_func is not None
+    and "out_dtype" in inspect.signature(flash_attn_f16in_func).parameters
+)
+
 # Blocks whose S = QKᵀ stays on fp32 accumulation, by depth. The raw logits grow with depth:
 # two fp16 accumulators read 1.2x stock FlashAttention's error on the output and 1.3 to 1.5x on
 # dK in blocks 25–39, and 4 to 7x on dK in blocks 40 and 41 (logits to 4,000 and 6,800), on t2i
@@ -172,7 +178,7 @@ def _attention(
     queries ``rows`` read only the reference keys ``keep`` (``_gate_rows``). Unmasked
     CUDA half-precision calls run FA2, the rest SDPA (the ref-only call is unmasked:
     its keys are all reference tokens), with the running block's ``_S_ACC`` on the sm_120
-    build's fp16-input call."""
+    build's fp16-input call. O comes back in ``v``'s dtype."""
     shape = (*q.shape[:2], heads, q.shape[-1] // heads)
     q = rotate(q.reshape(shape), rope).to(v.dtype)
     k = rotate(k.reshape(shape), rope).to(v.dtype)
@@ -191,9 +197,11 @@ def _attention(
     def attend(q, k, v, mask=None):
         if mask is None and flash:
             if flash_attn_f16in_func is not None and flash_attn_f16in_takes(q, k, v):
-                if _S_ACC is None:
-                    return flash_attn_f16in_func(q, k, v)
-                return flash_attn_f16in_func(q, k, v, s_acc=_S_ACC)
+                extra = {} if _S_ACC is None else {"s_acc": _S_ACC}
+                if v.dtype == torch.float16 and _F16IN_OUT_DTYPE:
+                    extra["out_dtype"] = torch.float16
+                # bf16 where the wheel has no out_dtype
+                return flash_attn_f16in_func(q, k, v, **extra).to(v.dtype)
             return flash_attn_func(q, k, v)
         return _sdpa(q, k, v, mask)
 

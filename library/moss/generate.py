@@ -49,6 +49,7 @@ from library.moss.loader import (
     load_vae,
     pad_embeds,
     stream_fp32_,
+    block_fp16_,
 )
 from library.moss.model import RefCache, TextCache, decode, snapped_sigmas
 from library.moss.prompt_tail import resolve_prompt_tail
@@ -368,6 +369,8 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
         convert_int8(transformer)
     if req.stream == "fp32":
         stream_fp32_(transformer)
+        if convert_int8 is None:
+            block_fp16_(transformer)
     attached = None
     if swap:
         from library.runtime.blockswap import place

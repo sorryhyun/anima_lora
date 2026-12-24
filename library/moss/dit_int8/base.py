@@ -24,12 +24,14 @@ from dataclasses import dataclass
 import torch
 import torch.nn as nn
 from safetensors import safe_open
+from safetensors.torch import load_file
 
 from library.env import resolve_under_home
 from library.int8.linear import (
     base_fingerprint,
     close_stream,
     convert_,
+    infer_fp16_,
     load_int8_file,
     proj_available,
     stream_compacted_,
@@ -43,7 +45,7 @@ from library.int8.qkv_save import (  # noqa: F401
     qkv_save_on,
 )
 from library.int8.stream import WqtStream
-from library.moss.requests import GenerateRequest, TrainRequest
+from library.moss.requests import CHANNEL_MEAN, GenerateRequest, TrainRequest
 
 ROUND_TO_NEAREST = "rtn"  # the requests' int8_file, and int8_base_id on a LoRA
 QKV = ("q", "k", "v")
@@ -78,10 +80,10 @@ def check_base(meta: dict, by_name: dict) -> None:
         raise SystemExit(f"int8 base: the file was made from {meta.get('source')}")
 
 
-def _empty_weight(mod) -> None:
+def _empty_weight(mod, dtype: torch.dtype = torch.bfloat16) -> None:
     mod.register_buffer(
         "weight",
-        torch.empty(0, dtype=torch.bfloat16, device=torch.device("cuda")),
+        torch.empty(0, dtype=dtype, device=torch.device("cuda")),
         persistent=False,
     )
 
@@ -128,6 +130,36 @@ def convert_blocks_(transformer, mode: str, copies: dict) -> None:
         fuse_qkv_(block, mode, copies, f"layers.{i}")
         for p in REST:
             convert_moss_(block.proj[p], mode, copies.get(f"layers.{i}.proj.{p}"))
+
+
+def load_input_means(targets) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+    """``{module name: (mean, W · mean)}`` for :func:`blocks_fp16_`, from the calibrated
+    input means. Reads the float weights, so before :func:`convert_blocks_`."""
+    means = load_file(str(resolve_under_home(CHANNEL_MEAN)))
+    out = {}
+    for name, m in targets:
+        w = m.weight.detach()
+        mean = means[name].to(w.device, torch.float32)
+        out[name] = mean, w.float() @ mean
+    return out
+
+
+def blocks_fp16_(transformer, means: dict) -> None:
+    """The converted blocks (mode ``infer``) to fp16 in and out, and ``means``
+    (:func:`load_input_means`, or empty) taken off the kernels' inputs."""
+    # the dtype the block casts its stream to: the mean is taken off in fp32
+    dtype = torch.float32 if means else torch.float16
+    for i, block in enumerate(transformer.layers):
+        name = f"layers.{i}.proj"
+        kernels = [(block.qkv, QKV)] + [(block.proj[p], (p,)) for p in REST]
+        for mod, parts in kernels:
+            mean = mean_out = None
+            if means:
+                mean = means[f"{name}.{parts[0]}"][0]  # q, k and v read one input
+                mean_out = torch.cat([means[f"{name}.{p}"][1] for p in parts])
+            infer_fp16_(mod, mean, mean_out)
+        for mod in (block.qkv, *block.proj.values()):
+            _empty_weight(mod, dtype)
 
 
 def stream_targets(transformer) -> WqtStream:
@@ -236,11 +268,17 @@ def generate_base(req: GenerateRequest) -> Callable[[torch.nn.Module], None]:
         targets = moss_targets(transformer)
         if copies:
             check_base(meta, dict(targets))
+        centred = req.stream == "fp32" and req.int8_mean == "on"
+        means = load_input_means(targets) if centred else {}
         convert_blocks_(transformer, "infer", copies)
+        if req.stream == "fp32":
+            blocks_fp16_(transformer, means)
         proj_available()  # outside the block trace, as in convert_for_training
         torch.cuda.empty_cache()
         print(
-            f"int8 infer: converted {len(targets)} linears, base {base_id[:16]}",
+            f"int8 infer: converted {len(targets)} linears, base {base_id[:16]}, "
+            f"{'fp16' if req.stream == 'fp32' else 'bf16'} in and out"
+            f"{', inputs centred on the calibrated means' if centred else ''}",
             flush=True,
         )
 

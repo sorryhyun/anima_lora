@@ -13,6 +13,7 @@ from torch.utils.flop_counter import flop_registry
 from library import downloads
 from library.lines.adapters import LoRAAdapter, _patched_forward
 from library.moss.dit_int8.base import (
+    blocks_fp16_,
     QKVPart,
     QKVSave,
     check_plan,
@@ -25,6 +26,7 @@ from library.int8.linear import (
     close_stream,
     convert_,
     int8_mm,
+    int8_mm16,
     kernel_divides_fp32,
     quantize,
     stream_wqt_,
@@ -665,3 +667,58 @@ def test_generate_refuses_swap_and_stamps_the_fingerprint():
     assert "int8" not in fingerprint(bf16, job)
     on = GenerateRequest(prompt="x", prompt_format="text")
     assert fingerprint(on, job)["int8"] == "on"
+
+
+@pytest.mark.core
+@needs_cuda
+@pytest.mark.parametrize("centred", [False, True])
+def test_fp16_blocks_give_the_float_rows_and_keep_adapters(centred):
+    """``blocks_fp16_``: every kernel gives fp16, the mean taken off comes back, and an
+    adapter adds what it adds on the bf16 base."""
+    block = fuse_block()
+    weights = {p: block.proj[p].weight.detach().float() for p in block.proj}
+    y = fuse_input().float() * 0.1
+    y = y + 5.0 * torch.randn(TOY_DIM, device=DEV)  # a loud shared vector
+    mean = y.mean((0, 1))
+    means = {}
+    if centred:
+        for p, w in weights.items():
+            m = mean if w.shape[1] == TOY_DIM else torch.zeros(w.shape[1], device=DEV)
+            means[f"layers.0.proj.{p}"] = m, w @ m
+    fuse_qkv_(block, "infer", {}, "layers.0")
+    for p in ("o", "ffn_up_gate", "ffn_down"):
+        convert_(block.proj[p], "infer")
+    old = block._qkv(y)
+    blocks_fp16_(nn.ModuleDict({"layers": nn.ModuleList([block])}), means)
+
+    x = y.to(block.proj["q"].weight.dtype)
+    assert x.dtype == (torch.float32 if centred else torch.float16)
+    ref = [y @ weights[p].T for p in "qkv"]
+    err = [
+        [(a.float() - r).norm() / r.norm() for a, r in zip(t, ref)]
+        for t in (old, block._qkv(x))
+    ]
+    assert all(a.dtype == torch.float16 for a in block._qkv(x))
+    assert all(new < was * (0.7 if centred else 1.05) for was, new in zip(*err))
+    assert block.proj["o"](x).dtype == torch.float16
+
+    base = block._qkv(x)[0]
+    adapter = LoRAAdapter(TOY_DIM, TOY_DIM, 4, 4.0, torch.float32).to(DEV)
+    nn.init.normal_(adapter.up.weight, std=1e-2)
+    block.proj["q"].forward = _patched_forward(block.proj["q"], adapter)
+    got = block._qkv(x)[0].float() - base.float()
+    want = y @ adapter.down.weight.T @ adapter.up.weight.T
+    # fp16 rounds the sum; bf16 would leave 8x this
+    assert (got - want).norm() < 0.05 * want.norm()
+
+
+@needs_cuda
+def test_int8_mm16_is_the_kernel_with_an_fp16_output():
+    lin = nn.Linear(K, N, bias=False, device=DEV, dtype=torch.bfloat16)
+    convert_(lin, "infer")
+    x = torch.randn(2, M, K, device=DEV)
+    y = int8_mm16(x, lin.wq, lin.s, None)
+    assert y.dtype == torch.float16
+    assert torch.equal(y.bfloat16(), int8_mm(x, lin.wq, lin.s)) or (
+        (y.float() - int8_mm(x, lin.wq, lin.s).float()).norm() < 4e-3 * y.float().norm()
+    )

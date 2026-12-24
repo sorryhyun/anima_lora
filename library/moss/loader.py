@@ -233,6 +233,16 @@ def stream_fp32_(tr) -> None:
             p.data = p.data.float()
 
 
+def block_fp16_(tr) -> None:
+    """The block linears' weights to fp16: with ``stream_fp32_`` the blocks then compute in
+    fp16 (the GEMMs on fp32 accumulation, FA2's output, the LoRA) at the same speed, with
+    3 bits more than bf16. Generation only: a gradient would come back through fp16
+    outputs, where a small one rounds to zero. The int8 base: ``dit_int8.base.infer_fp16``."""
+    for n, m in tr.named_modules():
+        if BLOCK_LINEAR.fullmatch(n):
+            m.weight.data = m.weight.data.to(torch.float16)
+
+
 def compile_blocks(blocks, seq_range=None, ref_range=None) -> None:
     """``torch.compile`` on each block's ``forward`` (instance attribute, so swap
     hooks stay outside the graph). One graph for every joint length; must run

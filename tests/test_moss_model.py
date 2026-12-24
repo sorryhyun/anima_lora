@@ -441,3 +441,27 @@ def test_each_block_calls_fa2_with_its_s_acc(monkeypatch):
     # the text embedder's two blocks pass no mode, then the four blocks pass theirs
     assert calls == ["unset", "unset", 1, 1, 1, 0]
     assert moss_model._S_ACC is None
+
+
+@torch.no_grad()
+def test_o_follows_an_fp16_v_on_any_wheel(monkeypatch):
+    seen = []
+
+    def with_out(q, k, v, softmax_scale=None, s_acc=None, out_dtype=None):
+        seen.append(out_dtype)
+        return moss_model._sdpa(q, k, v).to(out_dtype or torch.bfloat16)
+
+    def without_out(q, k, v, softmax_scale=None, s_acc=None):
+        return moss_model._sdpa(q, k, v).bfloat16()
+
+    monkeypatch.setattr(moss_model, "flash_attn_f16in_takes", lambda q, k, v: True)
+    monkeypatch.setattr(moss_model, "_flash_ok", lambda x: True)
+    q = torch.randn(1, 5, 64)
+    rope = torch.zeros(1, 5, 16)
+    for fn, has in ((with_out, True), (without_out, False)):
+        monkeypatch.setattr(moss_model, "flash_attn_f16in_func", fn)
+        monkeypatch.setattr(moss_model, "_F16IN_OUT_DTYPE", has)
+        for dtype in (torch.float16, torch.bfloat16):
+            out = moss_model._attention(q, q, q.to(dtype), rope, 4)
+            assert out.dtype == dtype
+    assert seen == [torch.float16, None]

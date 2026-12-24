@@ -112,6 +112,28 @@ def _(x, wq, s):
     return x.new_empty((*x.shape[:-1], wq.shape[0]), dtype=torch.bfloat16)
 
 
+@torch.library.custom_op("int8_train::mm16", mutates_args=())
+def int8_mm16(
+    x: torch.Tensor, wq: torch.Tensor, s: torch.Tensor, bias: torch.Tensor | None
+) -> torch.Tensor:
+    """:func:`int8_mm` with an fp16 output, plus ``bias`` (N). Inference only."""
+    y = comfy_kitchen.int8_linear(
+        x.reshape(-1, x.shape[-1]),
+        wq,
+        s,
+        bias=bias,
+        out_dtype=torch.float16,
+        convrot=True,
+        convrot_groupsize=GROUP,
+    )
+    return y.reshape(*x.shape[:-1], wq.shape[0])
+
+
+@int8_mm16.register_fake
+def _(x, wq, s, bias):
+    return x.new_empty((*x.shape[:-1], wq.shape[0]), dtype=torch.float16)
+
+
 @torch.library.custom_op("int8_train::linear_full", mutates_args=())
 def linear_full(
     x: torch.Tensor,
@@ -445,6 +467,40 @@ class Int8TrainLinear(nn.Linear):
         elif mode == "fwd":
             bwd = self.weight
         return proj_op(x, self.wq, self.s, p, bwd, bwd_s, sid, _PROJ_MODES[mode])
+
+
+class Int8Fp16Linear(Int8TrainLinear):
+    """Mode ``infer`` with the kernel's input and output in fp16, made by
+    :func:`infer_fp16_`. With ``mean`` (K) the kernel rounds ``x − mean`` and adds
+    ``mean_out = W · mean`` back: the input's amax, and with it the int8 step, is smaller."""
+
+    # no shared read of x with a LoRA down: the adapter runs its own, in fp16
+    forward_proj = None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.mean is not None:
+            x = x.float() - self.mean
+        # a stock kernel rounds a 16-bit input around its division (kernel_divides_fp32)
+        x = x.to(torch.float16) if _fp32_division else x.float()
+        return int8_mm16(x, self.wq, self.s, self.mean_out)
+
+
+def infer_fp16_(
+    module: Int8TrainLinear,
+    mean: torch.Tensor | None = None,
+    mean_out: torch.Tensor | None = None,
+) -> None:
+    """A mode ``infer`` linear to :class:`Int8Fp16Linear`. ``mean`` (K) is taken off its
+    input, ``mean_out`` (N) is the float weight's product with it."""
+    if module.int8_mode != "infer" or (mean is None) != (mean_out is None):
+        raise ValueError("infer_fp16_: a mode infer linear, mean and mean_out together")
+    device = module.wq.device
+    if mean is not None:
+        mean = mean.to(device, torch.float32)
+        mean_out = mean_out.to(device, torch.float16)
+    module.register_buffer("mean", mean, persistent=False)
+    module.register_buffer("mean_out", mean_out, persistent=False)
+    module.__class__ = Int8Fp16Linear
 
 
 def load_int8_file(path: str, name_keys) -> tuple[dict, dict]:

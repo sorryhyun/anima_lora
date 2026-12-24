@@ -549,3 +549,21 @@ def test_row_mask_confines_delta():
         assert torch.allclose(masked[0, 2:4], dense[0, 2:4], atol=1e-5)
         assert torch.allclose(masked[0, :2], out[0, :2], atol=1e-6)
         assert torch.allclose(masked[0, 4:], out[0, 4:], atol=1e-6)
+
+
+@torch.no_grad()
+def test_loha_on_an_fp16_linear_keeps_a_small_delta():
+    """The product of the two halves is under fp16's smallest value before its scale."""
+    from library.lines.adapters import LoHaAdapter
+
+    torch.manual_seed(0)
+    base = torch.nn.Linear(64, 64, bias=False)
+    adapter = LoHaAdapter(base, 4, 4e6, torch.float32)
+    for p in adapter.parameters():
+        torch.nn.init.normal_(p, std=5e-3)
+    x = torch.randn(3, 64)
+    want = x @ adapter.delta_weight(torch.float32).T
+    base.weight.data.zero_()
+    got = adapter.patched(base.half(), torch.nn.Linear.forward, x)
+    assert got.dtype == torch.float16 and want.abs().max() > 0
+    assert (got.float() - want).norm() < 0.2 * want.norm()

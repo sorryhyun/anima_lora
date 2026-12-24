@@ -153,6 +153,15 @@ Generation: all arms render cleanly. On the i2i page, mean |Δ| from bf16 is 0.7
 (GPTQ) and 0.68/255 (with an fp32 stream). One t2i seed is chaotic (12.4–13.9/255 against
 11.7 between bf16 and its own fp32 stream), so it orders nothing.
 
+## Input means
+
+The int8 kernel rounds each token at its largest value over 127, and a good part of a linear's input is
+one vector every token shares. `--int8_mean on` (generation, off by default) subtracts a fixed mean `μ`
+per linear before the rounding and adds `W μ`, computed from the float weight at load, back: `W x =
+W (x − μ) + W μ` for any `μ`. The means are `library/moss/calibration/channel_mean.safetensors`, measured
+on Base. The prediction error is 0.81 – 0.86 of the bf16 kernels' on t2i and i2i, with a LoRA and
+without, least gained at σ 0.9, at level time a forward (2 – 3 % more with a LoRA). It runs with `--stream fp32`; on SFT it has not been measured.
+
 ## Kernel input
 
 On a bf16 input, `comfy_kitchen` 0.2.40's `int8_linear` quantizer (`quant_div_to_float` and
@@ -165,9 +174,9 @@ activation division; the rotation itself runs in fp32.
 - The quotient is rounded to bf16 before `nearbyintf`, so values of 64 and above are on a 0.5
   step when they reach the int8 rounding.
 
-An fp32 input skips all three, so `Int8TrainLinear.forward` passes one in training and
-generation. The backward's `dY` stays bf16, and `wq` is unchanged, so `int8_id` and LoRAs are not
-affected.
+An fp32 input skips all three, so `Int8TrainLinear.forward` passes one on a stock kernel. Our build,
+pinned for every card, divides a 16-bit input in fp32 too, and generation gives it fp16. The
+backward's `dY` stays bf16, and `wq` is unchanged, so `int8_id` and LoRAs are not affected.
 
 Prediction error on the fp32 stream, %, GPTQ, the same held-out images and seeds, 18 of 18
 (image, σ) pairs better on the six-image rows:
