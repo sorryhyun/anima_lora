@@ -1,6 +1,6 @@
 # Curated facade over the training package's public surface. Import these by
 # submodule path instead:
-#   - the argparse / CLI surface: `library.config.cli_args`
+#   - the argparse / CLI surface: `library.config.{cli_args,experimental_args}`
 #   - loop-internal machinery only `train.py`/`loop.py` compose:
 #       library.training.loop          (build_loop_state, run_training_loop)
 #       library.training.validation    (run_validation)

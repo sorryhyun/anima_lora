@@ -85,8 +85,8 @@ code for those.
 ## How to verify, per claim type
 
 - **make target** → `.venv/bin/python tasks.py --help`, or the `COMMANDS` dict.
-- **CLI flag** → the `add_argument` that defines it (`library/config/cli_args.py`
-  for training), not a doc that mentions it.
+- **CLI flag** → the `add_argument` that defines it (`library/config/cli_args.py`,
+  `library/config/experimental_args.py` and `library/anima/training.py` for training), not a doc that mentions it.
 - **config key / preset / method** → read the TOML.
 - **symbol, caller, "the only place that…"** → `git grep`, and count the hits
   before writing "only".

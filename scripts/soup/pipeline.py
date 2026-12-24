@@ -60,7 +60,7 @@ UNCOND_SEED = 1000  # fixed: the uncond init is a shared, reusable artifact
 
 _DEFAULT_CONFIG = ROOT / "configs" / "soup" / "soup.toml"
 
-# The σ-demote routing surface (library/config/cli_args.py). These change what
+# The σ-demote routing surface (library/config/experimental_args.py). These change what
 # the uncond weights become, so they are both forwarded to Phase 1 and folded
 # into its checkpoint name — see sigma_settings() / sigma_argv() / uncond_name().
 _SIGMA_FLOAT_KEYS = (

@@ -23,6 +23,7 @@ from library.config.cli_args import (
     add_validation_arguments,
     verify_command_line_training_args,
 )
+from library.config.experimental_args import add_experimental_arguments
 from library.config.io import read_config_from_file
 from library.datasets import base as _datasets_base
 from library.log import add_logging_arguments
@@ -52,6 +53,7 @@ def setup_parser() -> argparse.ArgumentParser:
     add_network_arguments(parser)
     add_validation_arguments(parser)
     add_train_misc_arguments(parser)
+    add_experimental_arguments(parser)
     return parser
 
 

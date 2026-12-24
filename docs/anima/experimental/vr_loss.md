@@ -255,7 +255,7 @@ but they are consumed before the VR block runs — see the order in
 
 | Layer | File | Role |
 |---|---|---|
-| CLI args | `library/anima/training.py` | `--vr_loss_weight`, `--vr_fei_sigma_low_div`, `--vr_lambda_beta` |
+| CLI args | `library/config/experimental_args.py` | `--vr_loss_weight`, `--vr_fei_sigma_low_div`, `--vr_lambda_beta` |
 | Config gate | method TOML / CLI | `vr_loss_weight > 0` enables (default `0.0`) |
 | Forward + stash | `AnimaStep.get_noise_pred_and_target` (`library/anima/trainer/step.py`) | Builds `x_0^L`, `x_t^L`, calls `network.set_multiplier(0)` + no-grad `anima(...)` + restore, stashes `ctx.aux['vr'] = {'z': ..., 'state': ...}` |
 | Loss handler | `library/training/losses.py::_flow_matching_vr_loss` | Computes `(y + λ·z)²`, updates `state['lambda_ema']` in place |
