@@ -255,7 +255,7 @@ but they are consumed before the VR block runs — see the order in
 
 | Layer | File | Role |
 |---|---|---|
-| CLI args | `library/anima/training.py` | `--vr_loss_weight`, `--vr_fei_sigma_low_div`, `--vr_sigma_min`, `--vr_lambda_beta` |
+| CLI args | `library/anima/training.py` | `--vr_loss_weight`, `--vr_fei_sigma_low_div`, `--vr_lambda_beta` |
 | Config gate | method TOML / CLI | `vr_loss_weight > 0` enables (default `0.0`) |
 | Forward + stash | `AnimaStep.get_noise_pred_and_target` (`library/anima/trainer/step.py`) | Builds `x_0^L`, `x_t^L`, calls `network.set_multiplier(0)` + no-grad `anima(...)` + restore, stashes `ctx.aux['vr'] = {'z': ..., 'state': ...}` |
 | Loss handler | `library/training/losses.py::_flow_matching_vr_loss` | Computes `(y + λ·z)²`, updates `state['lambda_ema']` in place |
@@ -317,7 +317,6 @@ can run VR — they just pay the ~+40% compute.
 |---|---|---|
 | `vr_loss_weight` | `0.0` | Gate and overall scale on the VR loss term. `0.0` disables (standard FM); `1.0` matches the paper recipe; smaller values let other losses contribute relatively more. |
 | `vr_fei_sigma_low_div` | `4.0` | Divisor for `σ_low = min(H_lat, W_lat) / div`. Matches the live FEI default. |
-| `vr_sigma_min` | `1e-3` | Defensive floor on `σ_t` in the `1/σ_t` factor (AsymFlow §6.1). Not consumed by the shipped loss handler — we work in velocity-target form so `σ_t` cancels algebraically. The parser flag is kept as a no-op for compatibility; the per-element-λ extension it was reserved for was falsified on the headroom rig (scalar λ already at the asymptote). |
 | `vr_lambda_beta` | `0.01` | EMA rate on `λ`. `λ_ema ← (1−β)·λ_ema + β·λ_batch`. |
 
 ## Open questions

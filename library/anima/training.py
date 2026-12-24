@@ -14,11 +14,7 @@ from PIL import Image
 from library.runtime.device import clean_memory_on_device, synchronize_device
 from library import train_util
 from library.datasets.buckets import snap_sample_size
-from library.training.checkpoints import (
-    save_sd_model_on_epoch_end_or_stepwise_common,
-    save_sd_model_on_train_end_common,
-)
-from library.anima import models as anima_models, weights as anima_utils
+from library.anima import models as anima_models
 from library.anima.stream import latent_dtype
 from library.models import qwen_vae as qwen_image_autoencoder_kl
 
@@ -58,42 +54,6 @@ def add_anima_training_arguments(parser: argparse.ArgumentParser):
         type=str,
         default=None,
         help="Path to Qwen3-0.6B model (safetensors file or directory)",
-    )
-    parser.add_argument(
-        "--llm_adapter_path",
-        type=str,
-        default=None,
-        help="Path to separate LLM adapter weights. If None, adapter is loaded from DiT file if present",
-    )
-    parser.add_argument(
-        "--llm_adapter_lr",
-        type=float,
-        default=None,
-        help="Learning rate for LLM adapter. None=same as base LR, 0=freeze adapter",
-    )
-    parser.add_argument(
-        "--self_attn_lr",
-        type=float,
-        default=None,
-        help="Learning rate for self-attention layers. None=same as base LR, 0=freeze",
-    )
-    parser.add_argument(
-        "--cross_attn_lr",
-        type=float,
-        default=None,
-        help="Learning rate for cross-attention layers. None=same as base LR, 0=freeze",
-    )
-    parser.add_argument(
-        "--mlp_lr",
-        type=float,
-        default=None,
-        help="Learning rate for MLP layers. None=same as base LR, 0=freeze",
-    )
-    parser.add_argument(
-        "--mod_lr",
-        type=float,
-        default=None,
-        help="Learning rate for AdaLN modulation layers. None=same as base LR, 0=freeze. Note: mod layers are not included in LoRA by default.",
     )
     parser.add_argument(
         "--pooled_text_proj",
@@ -358,13 +318,6 @@ def add_anima_training_arguments(parser: argparse.ArgumentParser):
         "(σ_low = min(H_lat, W_lat) / div). Matches live FEI default (4.0).",
     )
     parser.add_argument(
-        "--vr_sigma_min",
-        type=float,
-        default=1e-3,
-        help="Floor on σ_t in the VR loss denominator (AsymFlow §6.1). "
-        "Defensive against low-σ instability in the 1/σ_t factor. 0 disables.",
-    )
-    parser.add_argument(
         "--vr_lambda_beta",
         type=float,
         default=0.01,
@@ -591,188 +544,6 @@ def compute_loss_weighting_for_anima(
     else:
         weighting = torch.ones_like(sigmas)
     return weighting
-
-
-def get_anima_param_groups(
-    dit,
-    base_lr: float,
-    self_attn_lr: Optional[float] = None,
-    cross_attn_lr: Optional[float] = None,
-    mlp_lr: Optional[float] = None,
-    mod_lr: Optional[float] = None,
-    llm_adapter_lr: Optional[float] = None,
-):
-    """Create parameter groups for Anima training with separate learning rates.
-
-    Args:
-        dit: Anima model
-        base_lr: Base learning rate
-        self_attn_lr: LR for self-attention layers (None = base_lr, 0 = freeze)
-        cross_attn_lr: LR for cross-attention layers
-        mlp_lr: LR for MLP layers
-        mod_lr: LR for AdaLN modulation layers
-        llm_adapter_lr: LR for LLM adapter
-
-    Returns:
-        List of parameter group dicts for optimizer
-    """
-    if self_attn_lr is None:
-        self_attn_lr = base_lr
-    if cross_attn_lr is None:
-        cross_attn_lr = base_lr
-    if mlp_lr is None:
-        mlp_lr = base_lr
-    if mod_lr is None:
-        mod_lr = base_lr
-    if llm_adapter_lr is None:
-        llm_adapter_lr = base_lr
-
-    base_params = []
-    self_attn_params = []
-    cross_attn_params = []
-    mlp_params = []
-    mod_params = []
-    llm_adapter_params = []
-
-    for name, p in dit.named_parameters():
-        p.original_name = name
-
-        if "llm_adapter" in name:
-            llm_adapter_params.append(p)
-        elif ".self_attn" in name:
-            self_attn_params.append(p)
-        elif ".cross_attn" in name:
-            cross_attn_params.append(p)
-        elif ".mlp" in name:
-            mlp_params.append(p)
-        elif ".adaln_modulation" in name:
-            mod_params.append(p)
-        else:
-            base_params.append(p)
-
-    logger.info("Parameter groups:")
-    logger.info(f"  base_params: {len(base_params)} (lr={base_lr})")
-    logger.info(f"  self_attn_params: {len(self_attn_params)} (lr={self_attn_lr})")
-    logger.info(f"  cross_attn_params: {len(cross_attn_params)} (lr={cross_attn_lr})")
-    logger.info(f"  mlp_params: {len(mlp_params)} (lr={mlp_lr})")
-    logger.info(f"  mod_params: {len(mod_params)} (lr={mod_lr})")
-    logger.info(
-        f"  llm_adapter_params: {len(llm_adapter_params)} (lr={llm_adapter_lr})"
-    )
-
-    param_groups = []
-    for lr, params, name in [
-        (base_lr, base_params, "base"),
-        (self_attn_lr, self_attn_params, "self_attn"),
-        (cross_attn_lr, cross_attn_params, "cross_attn"),
-        (mlp_lr, mlp_params, "mlp"),
-        (mod_lr, mod_params, "mod"),
-        (llm_adapter_lr, llm_adapter_params, "llm_adapter"),
-    ]:
-        if lr == 0:
-            for p in params:
-                p.requires_grad_(False)
-            logger.info(f"  Frozen {name} params ({len(params)} parameters)")
-        elif len(params) > 0:
-            param_groups.append({"params": params, "lr": lr})
-
-    total_trainable = sum(
-        p.numel() for group in param_groups for p in group["params"] if p.requires_grad
-    )
-    logger.info(f"Total trainable parameters: {total_trainable:,}")
-
-    return param_groups
-
-
-def _get_ema_filename(ckpt_file):
-    """Get EMA filename by adding ema_ prefix to the basename of a checkpoint file."""
-    dirpath = os.path.dirname(ckpt_file)
-    basename = os.path.basename(ckpt_file)
-    return os.path.join(dirpath, f"ema_{basename}")
-
-
-def _save_ema_model(ema, dit, ckpt_file, sai_metadata, save_dtype):
-    """Save EMA model as standard format with ema_ prefix, built from the shadow
-    params without mutating the live model.
-    """
-    if ema.shadow_params is None:
-        logger.warning("EMA shadow_params is None (worker process?), skipping EMA save")
-        return
-
-    ema_file = _get_ema_filename(ckpt_file)
-
-    dit_sd = dit.state_dict()
-    trainable_idx = 0
-    for name, p in dit.named_parameters():
-        if p.requires_grad:
-            dit_sd[name] = ema.shadow_params[trainable_idx].data.to(p.device)
-            trainable_idx += 1
-
-    anima_utils.save_anima_model(ema_file, dit_sd, sai_metadata, save_dtype)
-    logger.info(f"EMA model saved: {ema_file}")
-    del dit_sd
-
-
-def save_anima_model_on_train_end(
-    args: argparse.Namespace,
-    save_dtype: torch.dtype,
-    epoch: int,
-    global_step: int,
-    dit: anima_models.Anima,
-    ema=None,
-):
-    """Save Anima model at the end of training."""
-
-    def sd_saver(ckpt_file, epoch_no, global_step):
-        sai_metadata = train_util.get_sai_model_spec_dataclass(
-            args, lora=False
-        ).to_metadata_dict()
-        dit_sd = dit.state_dict()
-        # Save with 'net.' prefix for ComfyUI compatibility
-        anima_utils.save_anima_model(ckpt_file, dit_sd, sai_metadata, save_dtype)
-        if ema is not None:
-            _save_ema_model(ema, dit, ckpt_file, sai_metadata, save_dtype)
-
-    save_sd_model_on_train_end_common(
-        args, True, True, epoch, global_step, sd_saver, None
-    )
-
-
-def save_anima_model_on_epoch_end_or_stepwise(
-    args: argparse.Namespace,
-    on_epoch_end: bool,
-    accelerator: Accelerator,
-    save_dtype: torch.dtype,
-    epoch: int,
-    num_train_epochs: int,
-    global_step: int,
-    dit: anima_models.Anima,
-    ema=None,
-):
-    """Save Anima model at epoch end or specific steps."""
-
-    def sd_saver(ckpt_file, epoch_no, global_step):
-        sai_metadata = train_util.get_sai_model_spec_dataclass(
-            args, lora=False
-        ).to_metadata_dict()
-        dit_sd = dit.state_dict()
-        anima_utils.save_anima_model(ckpt_file, dit_sd, sai_metadata, save_dtype)
-
-        if ema is not None:
-            _save_ema_model(ema, dit, ckpt_file, sai_metadata, save_dtype)
-
-    save_sd_model_on_epoch_end_or_stepwise_common(
-        args,
-        on_epoch_end,
-        accelerator,
-        True,
-        True,
-        epoch,
-        num_train_epochs,
-        global_step,
-        sd_saver,
-        None,
-    )
 
 
 def do_sample(
