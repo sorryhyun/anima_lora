@@ -40,7 +40,7 @@ Rank 32 at 1024² on an RTX 5070 Ti:
 | | Speed | Peak VRAM | Prediction error vs. full bf16 |
 |---|---|---|---|
 | **Anima** (bf16 blocks, fp32 stream) | 0.52 s/image | 14.7 GB | [3–5× lower](docs/anima/optimizations/fp32_stream.md) |
-| **MOSS-Image** (int8 blocks, fp32 stream) | [1.05 s/step](docs/moss/optimization/training_step.md) | 12.9 GB | [up to 1.7× lower](docs/moss/optimization/int8.md#accuracy) |
+| **MOSS-Image** (int8 blocks, fp32 stream) | [0.86 s/step](docs/moss/optimization/training_step.md) | 12.8 GB | [up to 1.7× lower](docs/moss/optimization/int8.md#accuracy) |
 
 **Why it is accurate.** Rounding error builds up in the residual stream, so the stream, modulation, q / k norms, RoPE, embedder and head run in fp32. Only the heavy block linears and attention run in bf16 or int8.
 

@@ -1,8 +1,12 @@
 # What makes the MOSS training step fast
 
-The default plan runs 1.05 s/step at a 12.88 GB peak on a 16 GB card, against 1.59 s/step at
-12.92 GB for the bf16 plan (`hews_layout`, rank 32, stock FlashAttention). The sm_120
-FlashAttention build takes the default plan to 1.02 s/step: [fa2_sm120.md](fa2_sm120.md).
+The default plan (`configs/moss/lora.toml`: swap 20, budget 0.4, rank 32) runs 0.86 s/step at a
+12.8 GB peak on an RTX 5070 Ti with the [sm_120 FlashAttention build](fa2_sm120.md): 0.85 and
+0.87 in two 848-step runs of December 2026, on about 4.2k joint tokens (image and text).
+
+Measured earlier on `hews_layout` (rank 32, stock FlashAttention), swap 0 at budget
+0.3 ran 1.05 s/step at 12.88 GB against 1.59 s/step at 12.92 GB for the bf16 plan, and 1.02 with the
+sm_120 build. The effects below are from that time.
 Numerics stay close to bf16's or better: [int8.md](int8.md#accuracy).
 
 A LoRA freezes the base: nothing computes the base weights' gradient, so the base only has to
