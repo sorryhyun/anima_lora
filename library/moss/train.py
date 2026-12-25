@@ -92,6 +92,7 @@ from library.moss.training.data import (  # noqa: F401  (this module is their im
 from library.moss.training.ema import ema_decay, ema_step, ema_step_card  # noqa: F401
 from library.moss.training.losses import (  # noqa: F401
     edit_region,
+    outline_weight,
     preserve_loss,
     region_mse,
     tone_loss,
@@ -789,6 +790,11 @@ def train(
                         tuple(latent.shape[-2:]),
                     )
                 parts, state = {}, {}
+                outline = outline_weight(
+                    req.outline_loss_weight,
+                    req.outline_loss_schedule,
+                    step / max(total - 1, 1),
+                )
                 tone = None
                 if s.stem in rests:
                     rest = rests[s.stem].to(device)
@@ -827,6 +833,7 @@ def train(
                         teacher_add=teach_add,
                         teacher_balance=req.distill_balance,
                         teacher_gate=req.distill_gate,
+                        outline=outline,
                     )
                 else:
                     loss = training_loss(
@@ -841,6 +848,7 @@ def train(
                         teacher_add=teach_add,
                         teacher_balance=req.distill_balance,
                         teacher_gate=req.distill_gate,
+                        outline=outline,
                     )
                 kinds["distill_open"] += int(parts.get("gate", 0.0))
                 align = repa.loss() if repa is not None else None

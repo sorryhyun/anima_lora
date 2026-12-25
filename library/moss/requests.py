@@ -1092,6 +1092,20 @@ class TrainRequest(Request):
         "fraction of all steps before which tone_b_weight is 1",
         advanced=True,
     )
+    outline_loss_weight: float = _f(
+        1.0,
+        "[EXPERIMENTAL] loss weight of the latent's four largest principal directions "
+        "(outline and shading; colour lies outside them), at every sigma. 0.3 is the "
+        "tested value, 1 = off. docs/moss/experimental/outline_loss.md",
+        advanced=True,
+    )
+    outline_loss_schedule: str = _f(
+        "cosine",
+        "cosine = outline_loss_weight rises to 1 (the plain loss) over the run on a "
+        "half cosine; constant = held",
+        choices=("cosine", "constant"),
+        advanced=True,
+    )
     repa_weight: float = _f(
         0.0,
         "relational REPA (Anima's DoG-Gram term): weight of "

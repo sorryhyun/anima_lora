@@ -568,4 +568,9 @@ def run_metadata(
             meta.update(tone_b_weight=req.tone_b_weight, tone_b_start=req.tone_b_start)
         if req.tone_start:
             meta.update(tone_start=req.tone_start)
+    if req.outline_loss_weight != 1:
+        meta.update(
+            outline_loss_weight=req.outline_loss_weight,
+            outline_loss_schedule=req.outline_loss_schedule,
+        )
     return meta

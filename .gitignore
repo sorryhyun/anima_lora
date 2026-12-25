@@ -21,6 +21,8 @@ output/
 !library/moss/calibration/channel_stats.safetensors
 !library/moss/calibration/channel_mean.safetensors
 !library/moss/calibration/tone_dirs.safetensors
+# The first four principal directions of the packed latent (--outline_loss_weight).
+!library/moss/calibration/outline_dirs.safetensors
 # The empty prompt's MOSS TE embedding (caption dropout's uncond); train.py re-encodes it if missing.
 !library/moss/asset/empty_prompt.safetensors
 *.ckpt

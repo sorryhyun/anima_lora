@@ -58,6 +58,11 @@ repa_weight = 0.0              # 0 = off
 # repa_layer = 11
 # repa_pe_root = "post_image_dataset/lora"
 
+# Experimental: a lower loss weight on the latent's outline directions, rising to 1 over the run.
+# docs/moss/experimental/outline_loss.md
+# outline_loss_weight = 0.3
+# outline_loss_schedule = "cosine"
+
 # Noise sampling (report App. A.2).
 # sigma_mu = -1.09
 # sigma_s = 0.95

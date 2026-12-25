@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import math
+from functools import lru_cache
+from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 
 from library.moss.training.data import NUM_TRAIN_TIMESTEPS
+
+OUTLINE_DIRS = (
+    Path(__file__).resolve().parents[1] / "calibration" / "outline_dirs.safetensors"
+)
 
 
 def preserve_loss(
@@ -105,6 +113,33 @@ def tone_loss(
     return (proj.to(cells) @ cells).pow(2).sum(0).mean()
 
 
+@lru_cache(maxsize=2)
+def outline_dirs(device: torch.device) -> torch.Tensor:
+    """``(128, 4)``: the packed latent's four largest principal directions, orthonormal columns."""
+    from safetensors.torch import load_file
+
+    return load_file(str(OUTLINE_DIRS))["dirs"].to(device)
+
+
+def outline_weight(weight: float, schedule: str, progress: float) -> float:
+    """``outline_loss_weight`` at ``progress`` (0 at the first step, 1 at the last)."""
+    if schedule == "constant":
+        return weight
+    progress = min(max(progress, 0.0), 1.0)
+    return weight + (1.0 - weight) * 0.5 * (1.0 - math.cos(math.pi * progress))
+
+
+def damp_outline(error: torch.Tensor, weight: float) -> torch.Tensor:
+    """``error (1,128,h,w)`` with its part along :func:`outline_dirs` scaled by
+    ``sqrt(weight)``, so that squaring it weights that part by ``weight``."""
+    dirs = outline_dirs(error.device)
+    error = error.float()
+    part = torch.einsum(
+        "cd,bdhw->bchw", dirs, torch.einsum("cd,bchw->bdhw", dirs, error)
+    )
+    return error - (1.0 - weight**0.5) * part
+
+
 def training_loss(
     transformer,
     latent,
@@ -122,6 +157,7 @@ def training_loss(
     teacher_add: float = 0.0,
     teacher_balance: bool = False,
     teacher_gate: bool = False,
+    outline: float = 1.0,
 ):
     """``latent (1,128,h,w)`` fp32, ``embeds (1,S,4096)`` at true length,
     ``ref (1,128,h',w')`` an optional clean reference latent (never noised),
@@ -141,7 +177,9 @@ def training_loss(
     term) only when its own flow MSE is below the prediction's on this sample, a
     plain flow step otherwise (the teacher step then
     has a positive inner product with the flow step on the prediction); logged in
-    ``parts`` as ``fm_t`` and ``gate`` (1 = teacher)."""
+    ``parts`` as ``fm_t`` and ``gate`` (1 = teacher). ``outline`` below 1: every MSE to a
+    target weights its error along :func:`outline_dirs` by it (the tone term does not);
+    the plain flow MSE is then logged in ``parts`` as ``fm``."""
     noise = torch.randn(
         latent.shape, generator=gen, device=latent.device, dtype=latent.dtype
     )
@@ -154,7 +192,7 @@ def training_loss(
     if teacher is not None:
         target = teacher(noisy, timestep, flow, ref)
     pred = transformer(noisy, timestep, embeds, return_dict=False, ref=ref)[0]
-    if teacher is not None and parts is not None:
+    if (teacher is not None or outline != 1.0) and parts is not None:
         parts["fm"] = F.mse_loss(pred.detach().float(), flow.float()).item()
     if teacher is not None and teacher_gate:
         fm_t = F.mse_loss(target.float(), flow.float())
@@ -165,6 +203,12 @@ def training_loss(
             teacher, target = None, flow
 
     def mse(t):
+        if outline != 1.0:
+            error = damp_outline(pred.float() - t.float(), outline)
+            if region is None:
+                return error.pow(2).mean()
+            zero = torch.zeros_like(error)
+            return region_mse(error, zero, region, region_weight, rest_weight, parts)
         if region is not None:
             return region_mse(pred, t, region, region_weight, rest_weight, parts)
         return F.mse_loss(pred.float(), t.float())

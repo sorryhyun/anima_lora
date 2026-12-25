@@ -148,6 +148,38 @@ def test_tone_loss_skips_cells_under_half_coverage():
     assert tone_loss(err, torch.zeros(16, 16, dtype=torch.bool), 8) == 0
 
 
+def test_outline_loss_weights_the_error_along_its_directions():
+    from library.moss.training.losses import (
+        outline_dirs,
+        outline_weight,
+        training_loss,
+    )
+
+    dirs = outline_dirs(torch.device("cpu"))
+    gen = torch.Generator().manual_seed(0)
+    latent = torch.randn(1, 128, 6, 5, generator=gen)
+    pred = torch.randn(1, 128, 6, 5, generator=gen)
+
+    def loss(outline, **kw):
+        g = torch.Generator().manual_seed(1)
+        return training_loss(
+            lambda *a, **k: (pred,), latent, None, 0.7, gen=g, outline=outline, **kw
+        )
+
+    noise = torch.randn(latent.shape, generator=torch.Generator().manual_seed(1))
+    error = (pred - (noise - latent))[0].flatten(1).T
+    along = (error @ dirs).pow(2).sum() / error.numel()
+    parts = {}
+    torch.testing.assert_close(loss(0.3, parts=parts), loss(1.0) - 0.7 * along)
+    assert abs(parts["fm"] - loss(1.0).item()) < 1e-6
+    everywhere = torch.ones(6, 5, dtype=torch.bool)
+    torch.testing.assert_close(loss(0.3, region=everywhere), loss(0.3))
+
+    assert outline_weight(0.3, "constant", 1.0) == 0.3
+    at = [outline_weight(0.3, "cosine", x) for x in (0.0, 0.5, 1.0)]
+    torch.testing.assert_close(torch.tensor(at), torch.tensor([0.3, 0.65, 1.0]))
+
+
 def test_ema_step_seeds_then_lerps():
     p = torch.full((2, 3), 1.0)
     shadows, staging = [[], []], [torch.empty(2, 3)]
