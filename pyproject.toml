@@ -211,7 +211,7 @@ provides-extras = ["device-gfx1200", "device-gfx1201"]
 # lock would then reference ../anime_tools, and a flagless `uv sync` fails on
 # every machine without one. Test an unreleased change with
 # PYTHONPATH=../anime_tools instead.
-anime-tools = { git = "https://github.com/sorryhyun/anime_tools", tag = "v0.25.0" }
+anime-tools = { git = "https://github.com/sorryhyun/anime_tools", tag = "v0.26.0" }
 # Our comfy-kitchen build (sorryhyun/comfy-kitchen, branch anima) in every stack: the int8
 # activation division in fp32 (comfy-kitchen#289; library/int8/linear.py probes it), and on
 # RTX 50 the fast ConvRot quantizer with the same codes. Kernels for sm_75 to sm_120, HIP
