@@ -51,6 +51,15 @@ def _easyadapter() -> str:
 
 
 def cmd_lora(extra):
+    """Train a LoRA from configs/methods/lora.toml, on the GPU queue.
+
+      make lora PRESET=low_vram          a section of configs/presets.toml
+      make lora ARGS="--network_dim 32 --max_train_epochs 64"
+
+    Flags in ARGS win over the config. The variants (tlora, hydralora, …) are
+    toggle blocks in that file. ``--queue`` detaches, ``--inline`` stays in this
+    terminal.
+    """
     train("lora", extra)
 
 
@@ -68,7 +77,7 @@ def cmd_turbo(extra):
 
     The output is a normal LoRA — a distilled student ships at
     https://huggingface.co/sorryhyun/anima-turbo-4step (infer with
-    ``make test-turbo`` / ``--infer_steps 4 --cfg 1.0``).
+    ``make test TURBO=1`` / ``--infer_steps 4 --cfg 1.0``).
 
     Honors ``PRESET`` (default ``default``) — translates ``blocks_to_swap`` and
     ``gradient_checkpointing`` into CLI flags (``PRESET=low_vram`` enables
@@ -403,7 +412,7 @@ def _resize_tree(
     freefit_max_ratio=None,
 ) -> None:
     """Resize a staged tree into buckets — the ``anime_tools`` resize stage as
-    a ``ResizeRequest`` (the same one ``make preprocess-resize`` runs), for the
+    a ``ResizeRequest`` (the same one ``make preprocess`` runs), for the
     EasyControl pair trees whose knobs come from a descriptor TOML rather than
     the config chain. Captions are never copied: TE reads the source tree."""
     from anime_tools.stages.requests import ResizeRequest
@@ -524,7 +533,7 @@ def _near_twins_build_cond(pp: dict, base: str) -> None:
     if not cache_dir.is_dir():
         raise SystemExit(
             f"{cache_dir} not found — run the VAE/TE caching pass first "
-            "(`make easycontrol-preprocess EASYADAPTER=near_twin`)."
+            "(`make i2i-preprocess TASK=near_twin`)."
         )
     if cond_dir.exists():
         shutil.rmtree(cond_dir)
@@ -1300,25 +1309,9 @@ def _easy_preprocess(task: str, extra) -> None:
     body(task, cfg, base, extra)
 
 
-def cmd_easycontrol_preprocess(extra):
-    """Full EasyControl preprocess: VAE latents + text-encoder outputs.
-
-    Source: ``easycontrol-dataset/``  Caches: ``post_image_dataset/i2i/``.
-
-    ``EASYADAPTER=<task>`` instead runs the task's descriptor-driven
-    preprocess (every knob from the ``[preprocess]`` table of
-    ``configs/easycontrol/<task>.toml``):
-      • ``colorize`` caches the synthetic-manga *condition* latents, the
-        white-balanced *target* latents, and color-only text over the
-        already-staged tree; target TE/PE are reused from the LoRA cache.
-      • ``near_twins`` resizes + VAE/TE-caches the mined pair tree and
-        symlinks the ``cond/`` reference latents.
-    """
-    adapter = _easyadapter()
-    if adapter:
-        _easy_preprocess(adapter, extra)
-        return
-
+def _easycontrol_dataset_preprocess() -> None:
+    """VAE latents and text embeddings of ``easycontrol-dataset/``, the default
+    (reference = target) source of ``make easycontrol``."""
     src = "easycontrol-dataset"
     dst = "post_image_dataset/i2i"
     run(
@@ -1364,7 +1357,7 @@ def cmd_i2i_stage(extra):
     task: any ``i2i_tasks/configs/<task>.toml``. Staging is model-agnostic: the
     file's ``stage`` kind materializes the condition / pair tree under
     ``post_image_dataset/i2i/<name>/``, which the EasyControl encode
-    (``easycontrol-preprocess``) and the MOSS i2i cache
+    (``make i2i-preprocess``) and the MOSS i2i cache
     (``make i2i-preprocess MODEL=moss``) both read. Knobs come from the file's
     ``[staging]`` table; extra CLI args override them, e.g.::
 
@@ -1391,10 +1384,16 @@ def _i2i_task(target: str) -> str:
 
 
 def cmd_i2i_preprocess(extra):
-    """Cache a staged i2i task for one model line: ``TASK=<task> MODEL=anima|moss``.
+    """Cache an i2i task for one model line: ``TASK=<task> MODEL=anima|moss``.
 
-    ``MODEL=anima`` (default) is the EasyControl encode
-    (``easycontrol-preprocess EASYADAPTER=<task>``). ``MODEL=moss`` submits the
+    ``MODEL=anima`` (default) is the EasyControl encode, every knob from the
+    ``[preprocess]`` table of ``configs/easycontrol/<task>.toml``: ``colorize``
+    caches the synthetic-manga condition latents, the white-balanced target
+    latents and color-only text; ``near_twins`` resizes and caches the mined pair
+    tree and links the ``cond/`` latents. With no ``TASK`` it encodes
+    ``easycontrol-dataset/``, the source of a plain ``make easycontrol``.
+
+    ``MODEL=moss`` submits the
     task's cache sidecar (``library.moss.requests.I2I_CACHE``) with
     ``--config configs/moss/i2i/<task>/cache.toml`` as a daemon command job:
     target latents + TE + ``{stem}.moss_ref`` (``scripts/moss/cache.py`` over the
@@ -1402,8 +1401,12 @@ def cmd_i2i_preprocess(extra):
     ``--queue`` detaches, ``--inline`` bypasses the daemon; other ARGS reach the
     request.
     """
-    task = _i2i_task("i2i-preprocess")
     model = (os.environ.get("MODEL") or "anima").strip()
+    if model == "anima" and not (os.environ.get("TASK") or "").strip():
+        if not _easyadapter():
+            _easycontrol_dataset_preprocess()
+            return
+    task = _i2i_task("i2i-preprocess")
     if model == "anima":
         _easy_preprocess(task, extra)
         return
@@ -1421,8 +1424,3 @@ def cmd_i2i_preprocess(extra):
         mode=mode,
         stall_timeout=1800,
     )
-
-
-def cmd_easycontrol_staging(extra):
-    """Alias of :func:`cmd_i2i_stage` (``EASYADAPTER=<task>``)."""
-    cmd_i2i_stage(extra)

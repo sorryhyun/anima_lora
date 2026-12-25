@@ -14,7 +14,7 @@ QA `i2i_tasks/region/contact_sheet.py`.
 ```
 make i2i-stage TASK=region   # select · SAM · cond · captions  (GPU: SAM3)
 python i2i_tasks/region/contact_sheet.py   # → {base}/contact_sheets/index.html
-make easycontrol-preprocess EASYADAPTER=region   # VAE cond latents + TE variants
+make i2i-preprocess TASK=region   # VAE cond latents + TE variants
 make easycontrol            EASYADAPTER=region ARGS=--queue
 make daemon-run ARGS="--label region-bench _archive/bench/region/run_bench.py --label v5"
 ```
@@ -143,7 +143,7 @@ flips on skirt/legs renders, not nsfw content.
 
 ## Gotchas
 
-- **`make easycontrol-preprocess EASYADAPTER=region ARGS="--cond_overwrite"` after
+- **`make i2i-preprocess TASK=region ARGS="--cond_overwrite"` after
   any repaint** — the cond cache is keyed `{stem}_{WxH}` and silently keeps a
   same-stem latent from an older paint recipe (bit us 2026-08-25: v4 solo
   latents survived the v5 repaint).

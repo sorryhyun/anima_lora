@@ -24,7 +24,7 @@ python inference.py --spd \
     ...  # other inference args
 ```
 
-`SPD=1` composes into every `test-*` target the way `SPECTRUM=1` does, but the two are mutually exclusive (both replace the denoise loop) — `SPECTRUM=1 SPD=1` raises.
+`SPD=1` works on `make test` and `make gen` the way `SPECTRUM=1` does, but the two are mutually exclusive (both replace the denoise loop) — `SPECTRUM=1 SPD=1` raises.
 
 ### Schedule flags
 

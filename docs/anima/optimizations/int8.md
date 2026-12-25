@@ -21,7 +21,7 @@ Train through the usual targets, with `--int8` on the CLI or in a method TOML:
 | `full` | int8 | int8, second copy of `Wᵀ` | dropped |
 | `stream` | int8 | as `full`, the copy on the host and streamed per block | dropped |
 
-Generate with `inference.py --int8`, or `INT8=1` on any `make test-*`. LoRAs then attach as
+Generate with `inference.py --int8`, or `INT8=1` on `make test` / `make gen`. LoRAs then attach as
 P-GRAFT hooks whatever `--pgraft` says, because a static merge would fold them into the bf16
 weight the conversion drops. The base runs `int8(x, W_q) + B·A·x`, the function the trainer
 trained. Each LoRA's `ss_int8_base` / `ss_int8_base_id` are logged against the base in use.

@@ -39,7 +39,7 @@ Via the task runner the stages are split across two targets (knobs come from the
 table of ``configs/easycontrol/inpaint.toml``)::
 
     make i2i-stage TASK=inpaint   # stage 1 (mask)
-    make easycontrol-preprocess EASYADAPTER=inpaint   # stages 2-3 (encode + text)
+    make i2i-preprocess TASK=inpaint   # stages 2-3 (encode + text)
 """
 
 from __future__ import annotations

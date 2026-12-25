@@ -39,12 +39,12 @@ rows; rendering them is not trained.
 
 ```bash
 make download-models              # first-run set — includes the pack (→ models/vocab_packs/anima_cjk_vocab_pack_jp_v2.{safetensors,json})
-make download-vocab-pack          # re-fetch just the pack
+make download-model ARGS=vocab-pack   # re-fetch just the pack
 # configs/base.toml (the shipped default)
 vocab_pack = "models/vocab_packs/anima_cjk_vocab_pack_jp_v2"
 # off: stock tokenizer
 vocab_pack = ""
-make preprocess-te ARGS=--overwrite   # after any change, only if a caption carries CJK (see below)
+make preprocess-te ARGS="--only te"   # after any change, only if a caption carries CJK (see below); re-encodes the captions as they are
 ```
 
 If the configured prefix is the shipped default and the pair is not on disk, the
@@ -56,7 +56,7 @@ line. A custom `vocab_pack` path is never auto-fetched: a missing pair there is 
 |---|---|---|
 | `configs/base.toml` `vocab_pack` | path prefix of the pair (shipped default: the CJK pack); `""` = off | The one key every surface below defaults to. `ANIMA_VOCAB_PACK` env overrides it (like `ANIMA_DIT`). |
 | `train.py` | `--vocab_pack` (config chain fills it; `--ext_pack` is an alias) | Routes inline TE caching + sample prompts, hooks the rows for sampling. Training steps read only the caches. |
-| `make preprocess-te` | forwarded automatically when the key is set | Caches are encoded through the pack (T5 ids and `crossattn_emb`) and stamped with its digest. |
+| `make preprocess` / `make preprocess-te` | forwarded automatically when the key is set | Caches are encoded through the pack (T5 ids and `crossattn_emb`) and stamped with its digest. |
 | `inference.py` / `make test` / `make gen` | `--vocab_pack PREFIX` overrides, `--no_vocab_pack` forces off, default = the key | Tokenizer + `llm_adapter.embed` hook, same table as the caches. |
 | `GenerationRequest` | `vocab_pack=…` / `no_vocab_pack=True` | `examples/09_cjk_vocab_pack.py`; the diffusers variant is `examples/10_cjk_vocab_pack_diffusers.py`. |
 | ComfyUI | `AnimaVocabPackLoader` (Adapter node ≥ 3.9; `_jp_v1` needs ≥ 3.14, `_jp_v2` ≥ 3.18) | Same hook design. `AnimaMergedLoader` (≥ 3.15) loads a DiT with the pack merged in (see below). |
@@ -92,7 +92,7 @@ in its safetensors metadata. At train start the cache check compares the
 stamp with the active pack and warns once per mismatch kind per run (pack
 → none, none → pack, pack A → pack B) — one line, not one per file; caches with
 no stamp log a single `none → pack` line. The fix is `make preprocess-te
-ARGS=--overwrite`; for EN-only captions the line is informational.
+ARGS="--only te"`; for EN-only captions the line is informational.
 
 EN-only datasets are unaffected either way (identical ids, identical caches).
 
@@ -106,7 +106,7 @@ caption files and inference prompts are not):
   `japanese text` / `chinese text` instead. A pack that trains those rows keeps the line.
 
 Caches written before this rule (2026-12-22) carry no mark of it: re-encode them with
-`make preprocess-te ARGS=--overwrite`.
+`make preprocess-te ARGS="--only te"`.
 
 ## What works / what does not
 
@@ -157,7 +157,7 @@ rarely. Trained glyph list: `anima_cjk_vocab_pack_jp_v2_trained.json` on the
 Hub; what changed against the preview is on the model card. Needs this repo's
 `ext_vocab.py` from v2.8.0 or the ComfyUI node ≥ 3.18.0: an older encoder loads
 it without error but ignores the two keys. Moving caches from `_jp_v1`: `make
-preprocess-te ARGS=--overwrite` for CJK captions.
+preprocess-te ARGS="--only te"` for CJK captions.
 
 ## The previous pack: `_jp_v1`
 
@@ -180,7 +180,7 @@ private experiments:
 Against `_preview51` (pres's read, `progress.md` § 4): glyph F1 +0.029
 (p 0.0035), the page up (en_match +0.097, p 5e-8), cer n.s.; it draws text
 about a third smaller. Moving caches from `_preview51`: `make preprocess-te
-ARGS=--overwrite` for CJK captions.
+ARGS="--only te"` for CJK captions.
 
 **ComfyUI without a pack loader:** `sorryhyun/anima-jp-extended` is the base
 DiT with a pack merged in (`anima_jp_extended_v2.safetensors`: `_jp_v2`, node
@@ -311,7 +311,7 @@ wake-line delta (`scripts/toolkits/bake_vocab_pack.py`), not a re-distill.
 Manga pages can train with text masks off when the in-image text is OCR'd into
 the caption and encoded through the pack (`masked_loss=false` + OCR captions +
 `vocab_pack`). Unmasking without the captions reproduces the text spam, so the
-three go together. OCR text clauses come from the caption stages (`make
-caption-full`, attached by the export stage's `--combine_ocr`). Configs:
+three go together. OCR text clauses come from the `ocr` and `combine`
+steps of `make preprocess`. Configs:
 `cjk_unmask_*` under `configs/gui-methods/custom/`; evidence:
 `_archive/cjk_aware_anima/reports/0901_unmask_ab.md`.

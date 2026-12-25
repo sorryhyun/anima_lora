@@ -32,7 +32,7 @@ Training state dict (runtime form, used inside the trainer):
 
 Static merge and router-live are mutually exclusive: mixing hydra moe files with regular LoRA files in one `--lora_weight` list is refused. P-GRAFT composes cleanly — the cutoff step toggles `network.enabled` for both, and `HydraLoRAModule` honors the flag.
 
-Use `make test-hydra` (or `python tasks.py test-hydra`) to run inference against the latest moe output.
+Use `make test HYDRA=1` to run inference against the latest moe output.
 
 ### ComfyUI (live routing)
 

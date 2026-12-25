@@ -1,11 +1,12 @@
-"""PreprocessingTab — the cache builder. Composes the knob sections (image
-prep / text caching / caption mirror) over the Qt-free knob table, and owns
+"""PreprocessingTab — runs ``tasks.py preprocess``. Composes the knob sections
+(image prep / caption steps / text caching / caption mirror) over the Qt-free knob table, and owns
 what isn't a knob: the method/variant bar, Save + the Run split buttons, the
 status row, the explanation panel, the log, and the daemon job observer.
 
-Curation (autotag, position clauses, SAM masks) is the ``anime_tools``
-panel's; this tab never runs it — ``knobs.CURATION_GATES_OFF`` rides in every
-env it builds, the Train auto-chain's included.
+Autotag, position clauses and OCR run with the chain unless their box is off;
+the boxes ride in every env it builds, the Train auto-chain's included. SAM
+masks and rewriting existing captions with the tagger are the ``anime_tools``
+panel's.
 
 Settings persist to the selected ``configs/gui-methods/<variant>.toml``
 ``[variant]`` table: the trainer-native knobs as flat keys, each
@@ -62,6 +63,7 @@ from gui.explanations import preprocess_guide
 from gui.i18n import t
 from gui.jobs.progress import TqdmProgressTracker, make_progress_bar
 from gui.core import submit
+from gui.tabs.preprocess.caption_steps import CaptionStepsSection
 from gui.tabs.preprocess.captions import CaptionEditingSection
 from gui.tabs.preprocess.image_prep import ImagePrepSection
 from gui.tabs.preprocess.knobs import (
@@ -296,6 +298,9 @@ class PreprocessingTab(DaemonJobMixin, DirtyTrackingMixin, LazyTabMixin, QWidget
             pp_cfg=pp_cfg,
             defaults=stage_defaults["resize"],
         )
+        self.steps_section = CaptionStepsSection(
+            help_cb, defaults=resolved_defaults(pp_cfg, settings)
+        )
         self.text_section = TextCachingSection(help_cb, settings=settings)
         self.caption_section = CaptionEditingSection(
             self._schemas["correct"],
@@ -304,6 +309,7 @@ class PreprocessingTab(DaemonJobMixin, DirtyTrackingMixin, LazyTabMixin, QWidget
         )
         self.sections = (
             self.image_section,
+            self.steps_section,
             self.text_section,
             self.caption_section,
         )
@@ -815,7 +821,7 @@ class PreprocessingTab(DaemonJobMixin, DirtyTrackingMixin, LazyTabMixin, QWidget
         return btn
 
     def _run_te(self, *, queue: bool = False) -> None:
-        # `tasks.py preprocess` chains resize → VAE-latent cache → text-embedding cache.
+        # The whole chain: resize, caption steps, VAE and text caches, index, PE.
         if not self._save_all():
             return
         self._submit(
@@ -835,10 +841,9 @@ class PreprocessingTab(DaemonJobMixin, DirtyTrackingMixin, LazyTabMixin, QWidget
         encoder = (
             str(merged.get("repa_encoder") or "pe_spatial").strip() or "pe_spatial"
         )
-        task = "preprocess-pe-spatial" if encoder == "pe_spatial" else "preprocess-pe"
         self._submit(
             label="preprocess-pe",
-            argv=["tasks.py", task],
+            argv=["tasks.py", "preprocess", "--only", "pe", "--encoder", encoder],
             extra_env=self.preprocess_env(),
             config_snapshot=self.preprocess_config_snapshot(),
             attach=not queue,
@@ -880,6 +885,7 @@ class PreprocessingTab(DaemonJobMixin, DirtyTrackingMixin, LazyTabMixin, QWidget
                 extra_env=extra_env,
                 config_snapshot=config_snapshot,
                 start=attach,
+                stall_timeout=0,  # a first-use model download prints nothing
             ),
             on_fail=(self._restore_idle_ui if attach else None),
         )

@@ -111,7 +111,7 @@ def _missing_halves(prefix: Path) -> list[str]:
 def _missing_message(prefix: Path, missing: list[str]) -> str:
     return (
         f"vocab pack {prefix} is missing {', '.join(missing)}. Fetch the shipped "
-        f"pack with `make download-vocab-pack` (→ {DEFAULT_PACK_PREFIX}) or "
+        f"pack with `make download-model ARGS=vocab-pack` (→ {DEFAULT_PACK_PREFIX}) or "
         "point vocab_pack at a local build's path prefix."
     )
 
@@ -454,7 +454,7 @@ def check_cache_stamp(
 
     TE caches skip on existence only, so a cache encoded through another pack
     (or none) would silently train against the active one. Fix:
-    ``make preprocess-te ARGS=--overwrite``.
+    ``make preprocess-te ARGS='--only te'``.
     """
     md = metadata or {}
     cached_sha = str(md.get(CACHE_META_SHA, "") or "")
@@ -476,7 +476,7 @@ def check_cache_stamp(
         )
     logger.warning(
         "TE cache %s %s — the cached T5 ids / crossattn no longer match the "
-        "tokenizer. Re-run `make preprocess-te ARGS=--overwrite` (EN-only "
+        "tokenizer. Run `make preprocess-te ARGS='--only te'` (EN-only "
         "captions are unaffected). Further mismatches of this kind are not repeated.",
         cache_path,
         what,

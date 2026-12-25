@@ -1,5 +1,8 @@
 {
   "source_image_dir": "存放原始训练图像的文件夹 — 每张图像均有对应的 .txt 标注附属文件。缓存步骤会将这些图像调整大小后写入 post_image_dataset/resized/，并将 VAE/文本/PE 缓存写入 post_image_dataset/lora/ 下。此项为仅预处理使用的设置：训练不读取该值（训练读取调整后的缓存输出）。保存至 configs/preprocess.toml；预设/方法文件仍可在每次运行时覆盖，base.toml 中遗留的副本优先（向后兼容）。",
+  "caption_autotag": "用 Anima Tagger 为没有标注的图像打标。已有标注的图像不受影响。结果写入 post_image_dataset/resized/，不改动源文件夹。首次运行会下载标注器（约 2 GB）。",
+  "caption_position_clauses": "用 SAM3 找出每个角色，并在多人标注中加入 'On the left, <标签>.' 这样的位置子句。结果写入 post_image_dataset/resized/，不改动源文件夹。重新运行时只处理新增或有改动的图像和标注，并保留您自己写的位置子句。SAM3（约 3.4 GB）需要申请访问权限：请在 Hugging Face 接受条款，并在「模型」窗口保存令牌。无法获取时只跳过此步骤，其余照常运行。",
+  "caption_ocr": "读取每张图像中的文字，并作为带引号的文本子句加入标注。读取结果保存在 post_image_dataset/ocr/。您自己写的或改过的文本子句会保留。重新运行时只读取新增或有改动的图像。首次运行会下载阅读器（约 1.7 GB）。",
   "caption_shuffle_variants": "文本编码器缓存时每张图像生成的字幕变体数。v0为原始字幕；v1..v(N-1)为智能洗牌（@artist前缀和'On the …'/'In the …'节锚保留）。当use_shuffled_caption_variants=true时，数据加载器以20%概率选v0，其余均匀选v1..v(N-1)。设为0则只缓存单一原始字幕。",
   "caption_tag_dropout_rate": "仅应用于v1..v(N-1)洗牌变体的逐标签丢弃概率。第一个@artist标记之前的标签不会被丢弃 — 作者标签结构上重要，评级/角色/系列前缀对顺序敏感。洗牌变体≤0时忽略。典型值：0.05–0.15。越高LoRA对缺失标签越鲁棒，但可能稀释信号。"
 }

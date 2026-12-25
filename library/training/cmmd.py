@@ -139,12 +139,12 @@ def load_reference_features(
     if not pooled:
         raise RuntimeError(
             f"CMMD: no PE feature sidecars found for {len(sidecar_paths)} val "
-            "images. Run `make preprocess-pe` first."
+            "images. Run `make preprocess ARGS='--only pe --encoder pe'` first."
         )
     if missing:
         logger.warning(
             f"CMMD: {missing}/{len(sidecar_paths)} val items had no PE "
-            "sidecar; skipped. Run `make preprocess-pe` to fill the cache."
+            "sidecar; skipped. Run `make preprocess ARGS='--only pe --encoder pe'` to fill the cache."
         )
     return torch.stack(pooled, dim=0)
 

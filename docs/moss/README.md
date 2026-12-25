@@ -23,7 +23,7 @@ Weights land in `models/moss_image/MOSS-Image-{Base,SFT}/` (elsewhere:
 embeddings and latents for a folder of images with `.txt` captions (default
 `post_image_dataset/resized`, the Anima resized tree; point `src` at one subfolder to train
 on one set), trains a LoRA on the cache, and renders a prompt with and without the LoRA at
-the same seed. It shares its code with `make gui-qwen` (`gui/lines/`).
+the same seed. It shares its code with `make gui LINE=qwen` (`gui/lines/`).
 
 The same jobs from the CLI, through the daemon:
 

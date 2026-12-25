@@ -7,7 +7,7 @@ Recomputes each image's correct bucket from its native size + the requested
 or dropping a ``target_res`` tier. Dry-run by default; pass ``--delete`` to act.
 
 The scan/delete logic lives in ``library/preprocess/reconcile.py``; this file is
-argparse only. Driven from ``make preprocess-reconcile`` (paths + target_res
+argparse only. Driven from ``make preprocess ARGS=--reconcile`` (paths + target_res
 resolved from the config chain).
 """
 

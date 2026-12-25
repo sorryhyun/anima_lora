@@ -45,8 +45,8 @@ the dataset in a descriptor, and register the task name.**
 |---|-------|------------------|---------------|
 | 1 | `i2i_tasks/<task>/` | `colorization/` (`mangafy*.py`, `wb.py`, `prep.py`) | builds and caches the reference (and optionally a task-specific text cache) |
 | 2 | `i2i_tasks/configs/<task>.toml` + `configs/easycontrol/<task>.toml` | `i2i_tasks/configs/colorize.toml` + `configs/easycontrol/colorize.toml` | the task file (`name` slug, optional `stage`, `[staging]`) and the EasyControl descriptor (`[preprocess]` / `[training]` tables, `[[datasets]]` blueprint, optional `[variant]`) |
-| 3 | `_I2I_STAGES` in `scripts/tasks/training.py` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | makes `TASK=<task>` work for `make i2i-stage` and `EASYADAPTER=<task>` for `easycontrol-preprocess` / `easycontrol` |
-| 4 | `_ADAPTERS` in `cmd_test_easycontrol` (`scripts/tasks/inference.py`) | the `"colorize"` row | checkpoint prefix, output folder, reference fallback folder, empty-prompt default for `make test-easycontrol` |
+| 3 | `_I2I_STAGES` in `scripts/tasks/training.py` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | makes `TASK=<task>` work for `make i2i-stage` / `make i2i-preprocess` and `EASYADAPTER=<task>` for `make easycontrol` |
+| 4 | `_ADAPTERS` in `_test_easycontrol` (`scripts/tasks/inference.py`) | the `"colorize"` row | checkpoint prefix, output folder, reference fallback folder, empty-prompt default for `make test EASYCONTROL=1` |
 
 ---
 
@@ -234,7 +234,7 @@ slug-derived paths (`_colorize_prep_paths(base)`), the table knobs, and `extra`
 last so user `ARGS` win. `_easyadapter()` rejects tasks with no `i2i_tasks/configs/<task>.toml`, and a task file whose `stage` is missing from this dict fails at stage time.
 `make easycontrol EASYADAPTER=<task>` needs no further edit.
 
-**`scripts/tasks/inference.py`** (`cmd_test_easycontrol`): add a row to
+**`scripts/tasks/inference.py`** (`_test_easycontrol`): add a row to
 `_ADAPTERS`:
 
 ```python
@@ -260,13 +260,13 @@ make i2i-stage TASK=<task> ARGS="--limit 8"
 make i2i-stage TASK=<task>
 
 # 2. Encode the caches. Idempotent.
-make easycontrol-preprocess EASYADAPTER=<task>
+make i2i-preprocess TASK=<task>
 
 # 3. Train (DiT frozen, adapter only).
 make easycontrol EASYADAPTER=<task>
 
 # 4. Inference — give it a real, in-distribution reference image.
-REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
+REF_IMAGE=path/to/condition.png make test EASYADAPTER=<task>
 #    Steer with text:  ... ARGS='--prompt "..."'
 ```
 
@@ -275,7 +275,7 @@ REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
 - The reference is VAE-encoded as-is at inference; there is no build step. Feed
   what your builder was imitating (colorize: a real screentoned page, not a
   grayscale photo).
-- `make test-easycontrol` always passes `--easycontrol_image_match_size`, which
+- `make test EASYCONTROL=1` always passes `--easycontrol_image_match_size`, which
   picks the token bucket matching the reference's aspect ratio.
 - `--easycontrol_scale` (`EC_SCALE=`) sets how closely output follows the
   reference; `1.0` is the trained default.

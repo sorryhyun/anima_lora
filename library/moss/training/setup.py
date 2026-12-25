@@ -412,7 +412,7 @@ def repa_setup(
     if not targets:
         raise SystemExit(
             f"repa_weight {req.repa_weight} but no sample has a PE-Spatial sidecar "
-            f"under {pe_root} (make preprocess-pe-spatial)"
+            f"under {pe_root} (make preprocess ARGS='--only pe --encoder pe_spatial')"
         )
     repa = REPATerm(transformer, req.repa_layer)
     print(

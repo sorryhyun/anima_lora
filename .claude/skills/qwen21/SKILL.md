@@ -1,6 +1,6 @@
 ---
 name: qwen21
-description: Qwen-Image-2.1 LoRA line (NOT Anima) — running cache/train through the daemon, `make gui-qwen`, the CacheRequest/TrainRequest flag surface and how to add a field, model-dir resolution, cache layout, swap sizing, and the gotchas (flat stem-keyed cache, --no-x flag spelling, stall budget, GUI-side chain, Test A/B generation). Load before running, changing, or debugging anything under library/qwen21/, scripts/qwen21/ or gui/qwen21/.
+description: Qwen-Image-2.1 LoRA line (NOT Anima) — running cache/train through the daemon, `make gui LINE=qwen`, the CacheRequest/TrainRequest flag surface and how to add a field, model-dir resolution, cache layout, swap sizing, and the gotchas (flat stem-keyed cache, --no-x flag spelling, stall budget, GUI-side chain, Test A/B generation). Load before running, changing, or debugging anything under library/qwen21/, scripts/qwen21/ or gui/qwen21/.
 ---
 
 # Qwen-Image-2.1 LoRA (`library/qwen21/`)
@@ -15,7 +15,7 @@ Code map, the import boundary and the invariants that differ from Anima: `librar
 |---|---|
 | `library/qwen21/` | core (module table: `library/qwen21/CLAUDE.md`) |
 | `scripts/qwen21/{cache,train,generate}.py` | sidecar CLIs: `Request.from_argv()` → `run_*` |
-| `gui/qwen21/` | `make gui-qwen` window (en/cn): the `LineSpec` + strings over the shared `gui/lines/window.py` (also used by `make gui-moss`) |
+| `gui/qwen21/` | `make gui LINE=qwen` window (en/cn): the `LineSpec` + strings over the shared `gui/lines/window.py` (also used by `make gui LINE=moss`) |
 
 ## Running
 
@@ -23,7 +23,7 @@ Code map, the import boundary and the invariants that differ from Anima: `librar
 make daemon-run ARGS="--stall-timeout 900 scripts/qwen21/cache.py --src 'post_image_dataset/resized/channel_(caststation)'"
 make daemon-run ARGS="--stall-timeout 900 scripts/qwen21/train.py --epochs 8 --save_every_epochs 4"
 make daemon-run ARGS="--stall-timeout 900 scripts/qwen21/generate.py --lora output/qwen21/qwen21_lora.safetensors"
-make gui-qwen   # the same jobs from a window
+make gui LINE=qwen   # the same jobs from a window
 ```
 
 **Test / A-B generation** (`GenerateRequest`, the Train tab's Test button): renders each

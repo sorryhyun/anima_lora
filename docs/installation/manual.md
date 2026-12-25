@@ -17,7 +17,8 @@ winget install ezwinports.make                          # 3) (Optional) make
 make sync                                               # 4) Install dependencies (torch stack picked from the GPU)
 hf auth login                                           # 5) Or sign in from the GUI
 make download-models                                    # 6) Anima set: DiT, TE, VAE, PE-Spatial, CJK vocab pack, tagger, tag DB → models/
-make download-list                                      #    installed vs missing; SAM3 and OCR are opt-in
+make download-model                                     #    installed vs missing (the first `make preprocess` fetches the tagger backbone and the OCR reader)
+make download-model ARGS=sam3                           #    position clauses and masks; request access at https://huggingface.co/facebook/sam3 first
 ```
 
 `make sync` syncs the torch stack saved in `.anima_torch`; with no file yet it picks one from the hardware ([installation guide §5](README.md#5-rtx-50-series-patched-flashattention-optional)) and saves it. `ANIMA_TORCH=2.13 make sync` picks one by hand. A plain `uv sync` installs the default stack; other stacks by hand:

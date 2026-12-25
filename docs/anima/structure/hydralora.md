@@ -126,7 +126,7 @@ The paper-faithful HydraLoRA described in this doc is the cell `("shared_A", tru
 
 ### CLI — router-live
 
-`inference.py` auto-detects moe files by a safetensors-header sniff. When detected, static merge is skipped and the network attaches as dynamic forward hooks — the training-time `HydraLoRAModule.forward` runs on every adapted layer on every denoising step, reproducing the trained per-sample, per-layer routing. Mixing an moe file with regular LoRA files in one `--lora_weight` list is refused (static merge and router-live are mutually exclusive). `make test-hydra` runs inference against the latest moe output.
+`inference.py` auto-detects moe files by a safetensors-header sniff. When detected, static merge is skipped and the network attaches as dynamic forward hooks — the training-time `HydraLoRAModule.forward` runs on every adapted layer on every denoising step, reproducing the trained per-sample, per-layer routing. Mixing an moe file with regular LoRA files in one `--lora_weight` list is refused (static merge and router-live are mutually exclusive). `make test HYDRA=1` runs inference against the latest moe output.
 
 ### ComfyUI — the custom node
 

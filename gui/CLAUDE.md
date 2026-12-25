@@ -35,7 +35,7 @@ must not appear.
 - `app.py::main`: `load_language()` → build + show `MainWindow` →
   `ensure_daemon_quietly()` (deferred via `QTimer.singleShot(0, ...)` so a cold daemon
   boot doesn't block the window) → Qt loop.
-- `make gui-qwen` → `python -m gui.qwen21`, `make gui-moss` → `python -m gui.moss` —
+- `make gui LINE=qwen` → `python -m gui.qwen21`, `make gui LINE=moss` → `python -m gui.moss` —
   separate windows for the non-Anima lines (Qwen en/cn, MOSS en/ko/ja/cn).
   Both are `gui/lines/window.py::LineWindow` (a window around one `LinePanel`) over a
   `LineSpec` built in `gui/<line>/app.py` (request classes, scan helpers, test passes,
@@ -104,10 +104,11 @@ must not appear.
   every merge/save/submit by `ConfigTab._current_preset()`. Variant files must not pin
   hardware keys (method beats preset).
 - **`tabs/preprocess/`** — `tab.py` =
-  `PreprocessingTab`, the **cache builder** (resize → VAE → caption mirror → TE, plus
-  PE). Every env the tab builds, the Train auto-chain's included, pins `CAPTION_AUTOTAG` /
-  `CAPTION_POSITION_CLAUSES` to `0` (`knobs.CURATION_GATES_OFF`), so a
-  `preprocess.toml` that turns one on never starts it from the GUI. The status line flags a
+  `PreprocessingTab`: runs `tasks.py preprocess` (every step), and its `pe` step alone from
+  its own button. The three GPU caption steps have a checkbox each (`caption_steps.py`:
+  `caption_autotag`, `caption_position_clauses`, `caption_ocr`; on unless `preprocess.toml` or
+  the variant says off), exported in every env the tab builds, the Train auto-chain's
+  included. The status line flags a
   workspace caption/mask newer than the last applied Export. **Resize preview**
   (`resize_preview.py`, a non-modal dialog) lists each source image's bucket / tier /
   kept share under the tab's live resize widgets and draws the crop. Method/variant bar,
@@ -155,8 +156,8 @@ must not appear.
 - **`tabs/preprocess/knobs.py`** — the **trainer-native knob table** (`KNOBS:
   tuple[Knob]`: kind / default / `default_from` (const · `preprocess.toml` ·
   `gui_settings.json`) / env name / `persist` elision rule / snapshot flag). Only what is
-  *not* a stage-request field: dataset roots + scope and the TE-cache variant knobs. The
-  former curation gates are `RETIRED_KEYS`: dropped on save, but kept in
+  *not* a stage-request field: dataset roots + scope, the caption-step switches and the TE-cache
+  variant knobs. `RETIRED_KEYS` are dropped on save, but kept in
   `PREPROCESS_ONLY_KEYS` so an old variant's copy never reaches `train.py`. Pure
   functions:
   `resolved_defaults` → `load_values` (`set_variant`), `to_env` (`preprocess_env`),

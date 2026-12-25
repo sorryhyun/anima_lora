@@ -43,6 +43,10 @@ STRINGS: dict[str, str] = {
         "기본값 4.0은 기존 버킷 테이블의 가장 긴 종횡비와 일치하며 "
         "1:5 / 1:6 같은 극단적인 입력을 차단합니다."
     ),
+    "preprocess_caption_steps": "캡션 단계",
+    "preprocess_caption_autotag": "캡션 없는 이미지 태깅",
+    "preprocess_caption_position_clauses": "위치 절 추가 (SAM3)",
+    "preprocess_caption_ocr": "이미지 속 글자 읽기 (OCR)",
     "preprocess_text_caching": "캐싱 (VAE + 텍스트)",
     "preprocess_caption_shuffle_variants": "캡션당 셔플 변형 수 (N):",
     "preprocess_caption_shuffle_variants_tip": (
@@ -83,7 +87,7 @@ STRINGS: dict[str, str] = {
         "@no-artist 삽입이 기존 작가 태그 유무와 no-artist 옵션에 따라 "
         "별도로 동작합니다."
     ),
-    "preprocess_run_te": "캐싱 실행 (VAE + 텍스트)",
+    "preprocess_run_te": "전처리 실행",
     "preprocess_run_pe": "PE 캐싱 실행",
     "preprocess_add_to_queue": "큐에 추가",
     "preprocess_queued": "{label} 큐에 추가됨 (작업 {job_id}) — 큐 탭에서 확인하세요.",
@@ -435,7 +439,7 @@ STRINGS: dict[str, str] = {
     "visit_github": "GitHub 페이지 방문",
     # Models dialog
     "models_title": "모델 다운로드",
-    "models_intro": "학습 / 추론 실행에 필요한 가중치를 팩 단위로 묶어 보여줍니다. '첫 실행 세트 다운로드'는 Anima 가중치 3종, PE-Spatial(REPA), CJK 어휘 팩(v2부터 기본 활성), 태거 체크포인트, 태그 DB를 받습니다. SAM3(마스킹)와 OCR은 '큐레이션' 탭의 선택 팩입니다. 파일은 models/ 아래에 저장됩니다.",
+    "models_intro": "학습 / 추론 실행에 필요한 가중치를 팩 단위로 묶어 보여줍니다. '첫 실행 세트 다운로드'는 Anima 가중치 3종, PE-Spatial(REPA), CJK 어휘 팩(v2부터 기본 활성), 태거 체크포인트, 태그 DB를 받습니다. SAM3와 OCR 리더는 '큐레이션' 탭에 있습니다. 둘 다 전처리에서 쓰며, OCR은 처음 실행할 때 자동으로 받고 SAM3(접근 승인 필요)가 없으면 위치 절만 건너뜁니다. 파일은 models/ 아래에 저장됩니다.",
     "models_download_all": "첫 실행 세트 다운로드",
     "models_download": "다운로드",
     "models_redownload": "재다운로드",
@@ -455,7 +459,7 @@ STRINGS: dict[str, str] = {
     "moss_models_intro": "MOSS-Image 라인의 가중치를 팩 단위로 묶어 보여줍니다. '첫 실행 세트 다운로드'는 기본 설정이 불러오는 것 중 없는 것만 받습니다: Base 팩, INT8 텍스트 인코더, INT8 DiT (전부 약 41 GB). SFT와 fp8 텍스트 인코더는 선택입니다. 파일은 models/moss_image/ 아래에 저장됩니다.",
     "models_first_run_installed": "✓ 첫 실행 세트 설치됨",
     "models_tab_curation": "큐레이션 (anime_tools)",
-    "curation_models_intro": "큐레이션 단계용 가중치를 팩 단위로 보여줍니다 — 태거, 태그 DB, 마스킹(SAM3, 선택), OCR(선택), 그룹화. anime_tools 카탈로그를 그대로 읽습니다. 각 단계는 첫 실행 시 직접 받기도 하므로, 여기서는 대기 시간을 옮길 뿐입니다.",
+    "curation_models_intro": "큐레이션 단계용 가중치를 팩 단위로 보여줍니다 — 태거, 태그 DB, SAM3(위치 절·마스킹), OCR, 그룹화. anime_tools 카탈로그를 그대로 읽습니다. 각 단계는 첫 실행 시 직접 받기도 하므로, 여기서는 대기 시간을 옮길 뿐입니다.",
     "models_download_missing": "누락된 항목 전체 다운로드 ({n}개)",
     "models_all_installed": "✓ 모두 설치됨",
     "models_download_pack": "팩 다운로드",
@@ -485,11 +489,11 @@ STRINGS: dict[str, str] = {
     "models_pack_tags": "Danbooru 태그 DB",
     "models_pack_tags_desc": "캡션 교정이 참조하는 약 114k행 태그 테이블과 그 영어 설명.",
     "models_pack_masking": "마스킹",
-    "models_pack_masking_desc": "SAM3 피사체 마스크(접근 승인 필요; v2부터 마스킹은 선택)와 위치 단계가 감지에 쓰는 피사체 소프트 프롬프트.",
+    "models_pack_masking_desc": "SAM3(접근 승인 필요). 전처리가 기본으로 붙이는 위치 절의 피사체를 찾고, 마스크 손실용 마스크를 만듭니다. 위치 단계가 감지에 쓰는 피사체 소프트 프롬프트도 들어 있습니다.",
     "models_pack_ocr": "OCR",
-    "models_pack_ocr_desc": "AnimeText 텍스트 블록 검출기와 만화 VL 리더(PaddleOCR-VL-1.6 베이스 + SFX 파인튠). 선택 사항.",
+    "models_pack_ocr_desc": "AnimeText 텍스트 블록 검출기와 만화 VL 리더(PaddleOCR-VL-1.6 베이스 + SFX 파인튠). 전처리가 이미지 속 글자를 읽을 때 쓰며, 필요한 것은 자동으로 받습니다.",
     "models_pack_grouping": "그룹화",
-    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA 특징 캐시 (preprocess-pe)와 유사 이미지 그룹화 타워.",
+    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA 특징 캐시 ('PE 캐싱 실행')와 유사 이미지 그룹화 타워.",
     "model_danbooru_tags": "Danbooru 태그 DB — 캡션 순서 교정",
     "model_tagger": "Anima Tagger — pixai-tagger-v1.0 백본",
     # HuggingFace 인증 (모델 다이얼로그)

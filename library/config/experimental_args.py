@@ -22,7 +22,7 @@ def _add_sigma_lowres_arguments(parser: argparse.ArgumentParser) -> None:
         help="σ-conditional low-res training (sigma_lowres Phase 1b): when a "
         "step's σ draw exceeds --sigma_lowres_threshold, train on the 896-tier "
         "sibling latent (the demoted_* npz key emitted by `make "
-        "preprocess-demote`) instead of the native 1024-tier latent. Only the "
+        "preprocess`) instead of the native 1024-tier latent. Only the "
         "measured-safe 1024→896 route; images native to other tiers train "
         "as-is. Opt-in; plain train.py methods only (bespoke adapter loops "
         "need their own operating-point probe).",
@@ -56,7 +56,7 @@ def _add_sigma_lowres_arguments(parser: argparse.ArgumentParser) -> None:
         "default 1024:896 is the only measured-safe route; other values "
         "(e.g. 1024:768 — the E4 negative-control arm) are for probe/control "
         "runs only. The sibling latents must have been emitted with the SAME "
-        'route (`make preprocess-demote ARGS="--sigma_demote N:D"`) — a '
+        'route (`make preprocess ARGS="--only demote --sigma_demote N:D"`) — a '
         "missing key degrades that batch to native with a warn-once.",
     )
     group.add_argument(

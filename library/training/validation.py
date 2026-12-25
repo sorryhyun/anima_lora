@@ -193,7 +193,7 @@ def _try_cmmd_validation(
         return False
 
     # Reference PE features sit next to each val item's cached TE
-    # output (both produced by `make preprocess-pe` / `-te`).
+    # output (both produced by `make preprocess ARGS="--only pe --encoder pe"` / `-te`).
     ref_sidecars = []
     ref_items = []
     for item in val_items:

@@ -150,12 +150,12 @@ def populate_schema(
         (
             "source_image_dir",
             "image_dataset",
-            "Where raw images and .txt captions live. Read by the resize stage (make preprocess-resize) and scripts/preprocess/cache_text_embeddings.py.",
+            "Where raw images and .txt captions live. Read by the resize stage (make preprocess ARGS='--only resize') and scripts/preprocess/cache_text_embeddings.py.",
         ),
         (
             "resized_image_dir",
             "post_image_dataset/resized",
-            "Where the resize stage (make preprocess-resize) writes VAE-aligned PNGs. Also resolved into the dataset subset's image_dir at training time.",
+            "Where the resize stage (make preprocess ARGS='--only resize') writes VAE-aligned PNGs. Also resolved into the dataset subset's image_dir at training time.",
         ),
         (
             "lora_cache_dir",

@@ -62,7 +62,7 @@ The Models dialog in the GUI lists every weight grouped into packs; Download the
 
 The set also pulls the PE vision encoders, the Anima Tagger checkpoint and the Danbooru tag DB, which preprocessing uses. The vocab pack is enabled by default since v2 (`vocab_pack` in `configs/base.toml`; set it to `""` to turn it off — English captions are identical either way).
 
-SAM3 (masking) and the OCR models are opt-in packs on the Curation tab — each has its own Download pack button. Masking is off by default; SAM3 is only needed for the optional masked-loss feature ([§7.4](#74-masked-loss-excluding-text-bubbles)).
+SAM3 and the OCR models are on the Curation tab. Preprocessing uses both: SAM3 finds the characters for position clauses, OCR reads the text in images. The OCR reader and the tagger's backbone download by themselves on the first preprocessing run (~3.6 GB together); SAM3 (~3.4 GB) needs approval first, and without it preprocessing skips only the position clauses. SAM3 also makes the masks for the optional masked-loss feature ([§7.4](#74-masked-loss-excluding-text-bubbles)), which is off by default.
 
 > SAM3 is a gated model. Go to <https://huggingface.co/facebook/sam3>, click Request access, and wait for approval (minutes to days); until then the SAM3 download fails with a 403. Nothing in the first-run set is gated, so you can train while waiting for SAM3 approval.
 >
@@ -101,13 +101,16 @@ absurdres, safe, 1girl, chitanda eru, hyouka, @channel (caststation), full body,
 
 ## 5. Preprocessing
 
-To optimize training speed and VRAM, resize → VAE latent caching → text embedding caching are done in advance. The GUI's Preprocess tab runs all three with one button.
+Everything training reads is prepared in advance: images are resized, captions completed, and the VAE latents and text embeddings cached. The GUI's Preprocess tab runs every step with one button.
 
 | Step | What it does | Output |
 |---|---|---|
 | Resize | Resizes to the pixel alignment the VAE requires, assigns each image a fixed token bucket, and excludes images that are too small (default: below 0.25 MP) | `post_image_dataset/resized/` |
+| Caption steps | Tags images that have no caption, adds position clauses to captions with several characters (`On the left, <tags>.`, SAM3), and quotes the text read in each image (OCR) | `post_image_dataset/resized/*.txt`, `post_image_dataset/ocr/` |
 | VAE latent caching | Runs the VAE once and saves the result — the VAE is never loaded onto the GPU during training | `post_image_dataset/lora/{stem}_{WxH}_anima.npz` |
 | Text embedding caching | Pre-computes Qwen3 0.6B + LLM adapter outputs (including comma-shuffled caption variants) | `post_image_dataset/lora/{stem}_anima_te.safetensors` |
+
+Caption steps never change the captions in `image_dataset/`. Each has a checkbox in the Preprocess tab and a key in `configs/preprocess.toml` (`caption_autotag`, `caption_position_clauses`, `caption_ocr`). A step whose model cannot be downloaded is skipped and listed at the end of the log. A re-run gives position clauses and OCR only the images and captions that are new or have changed. If your images have no text, turning OCR off saves the first pass.
 
 PE vision feature caching (`{stem}_anima_pe.safetensors`) is an optional step needed only for CMMD validation.
 
@@ -115,7 +118,9 @@ PE vision feature caching (`{stem}_anima_pe.safetensors`) is an optional step ne
 > Re-running preprocessing never overwrites or deletes existing `.npz` / `_te.safetensors` / `_pe.safetensors` files — only missing entries are processed. That makes re-runs very fast and safe to interrupt.
 >
 > - Added images → just run it again.
-> - Edited captions or changed tokenizer/resize options → a plain re-run will not pick the change up. Delete the cache directory (`post_image_dataset/lora/`) manually, then re-run.
+> - Edited captions → edit the file in `post_image_dataset/resized/` (or delete it after editing the one in `image_dataset/`), then run it again. The text cache re-encodes captions newer than their cache. Position clauses and quoted text you wrote or edited yourself are kept.
+> - To rebuild every caption → `make preprocess-te`. Quoted text you edited is read again; the previous caption stays in the `.history.txt` beside it.
+> - Changed tokenizer or resize options → a plain re-run will not pick the change up. Delete the cache directory (`post_image_dataset/lora/`) manually, then re-run. For the text cache alone, `make preprocess-te ARGS="--only te"` re-encodes everything.
 
 ---
 
@@ -124,7 +129,7 @@ PE vision feature caching (`{stem}_anima_pe.safetensors`) is an optional step ne
 Edit configs, preprocess, start/monitor training, and merge LoRA — all in one window.
 
 - Training Config: pick a variant from the dropdown (recommended: `tlora`) and your card in the Hardware dropdown (Default 16GB+ / Low VRAM 8GB), edit the training keys, then start training. Data scope (`sample_ratio`, `artists_shard`) is a plain form field in the Basic section.
-- Preprocess: resize + VAE + text embedding caching in one shot.
+- Preprocess: resize, caption steps, and VAE + text embedding caching in one shot.
 - Curation — captions, Autotag, masks, Grouping, excluding images — happens in the anime_tools panel, opened from the Preprocess tab ([§6.3](#63-curation-the-anime_tools-panel)).
 - Merge: bake a trained LoRA into the base DiT to produce a standalone ComfyUI checkpoint (base LoRA / T-LoRA only).
 
@@ -150,7 +155,7 @@ Training does not run inside the GUI window — pressing `Train` hands the job t
 
 ### 6.3 Curation: the anime_tools panel
 
-Captioning, Autotag, position clauses, masks, Grouping and excluding images happen in the anime_tools panel, shown in the GUI's **anime_tools** tab. The panel starts the first time you open the tab and stops when you close the GUI. If it fails to start, switch to another tab and back to retry.
+Preprocessing already tags uncaptioned images and adds position clauses and image text. To edit captions by hand, re-tag captioned images, draw masks, group or exclude images, use the anime_tools panel in the GUI's **anime_tools** tab. The panel starts the first time you open the tab and stops when you close the GUI. If it fails to start, switch to another tab and back to retry.
 
 The panel never edits the images in `image_dataset/`. It works in its own `workspace/` folder and publishes only its decisions:
 
@@ -292,26 +297,27 @@ Everything the GUI does is also available from the CLI. `make <target>` and `pyt
 Model download
 
 ```bash
-hf auth login                # Same token cache as the GUI sign-in
-make download-models         # First-run set: DiT + text encoder + VAE + PE-Spatial + CJK vocab pack + tagger + tag DB
-make download-list           # What is installed and what is missing, grouped by pack (offline, no network)
-make download-anima          # Retry pieces individually if a download breaks
-make download-sam3           # Masking is opt-in — run this once SAM3 access is approved
-make download-model ARGS=ocr # Anything else, by pack (anima pe cjk tagger tags masking ocr grouping) or catalog id
+hf auth login                        # Same token cache as the GUI sign-in
+make download-models                 # First-run set: DiT + text encoder + VAE + PE-Spatial + CJK vocab pack + tagger + tag DB
+make download-model                  # What is installed and what is missing, grouped by pack (offline, no network)
+make download-model ARGS=anima       # Retry pieces individually if a download breaks
+make download-model ARGS=sam3        # Position clauses and masks — run this once SAM3 access is approved
+make download-model ARGS=ocr         # Anything else, by pack (anima pe cjk tagger tags masking ocr grouping) or catalog id
 ```
 
 Preprocessing
 
 ```bash
-make preprocess              # All three steps
-make preprocess-resize       # 1) image_dataset/ → post_image_dataset/resized/
-make preprocess-vae          # 2) VAE latent caching
-make preprocess-te           # 3) Text embedding caching
-make preprocess-pe           # (Optional) PE vision features — CMMD validation only
-make mask                    # Generate masks for masked loss (SAM3)
-make mask-clean              # Delete post_image_dataset/masks/
-make autotag ARGS="--image <path>"  # Print the predicted caption for one image
-make curate-group            # Group similar images → workspace/groups/groups.json
+make preprocess                              # Every step: resize, captions, caches (a missing model skips its own step)
+make preprocess ARGS="--only vae,te"         # Only these steps
+make preprocess ARGS="--skip ocr,position"   # Everything but these
+make preprocess ARGS="--only pe --encoder pe"  # (Optional) PE vision features — CMMD validation only
+make preprocess-te                           # Rebuild all captions and re-encode every text embedding
+make preprocess-te ARGS="--only te"          # Re-encode the text embeddings, captions untouched
+make mask                                    # Generate masks for masked loss (SAM3)
+make mask ARGS=--clean                       # Delete post_image_dataset/masks/
+python -m anime_tools.tagger.cli.autotag --image <path>   # Print the predicted caption for one image
+make curate-group                            # Group similar images → workspace/groups/groups.json
 ```
 
 Training
@@ -336,8 +342,8 @@ make test                        # Plain LoRA / T-LoRA
 make test SPECTRUM=1             # Spectrum acceleration
 make test MOD=1                  # Modulation guidance (composes with SPECTRUM=1)
 make test NOLORA=1               # Base DiT only
-make test-hydra                  # HydraLoRA (router-live)
-make test-merge                  # Inference with a baked standalone DiT
+make test HYDRA=1                # HydraLoRA (router-live)
+make test MERGED=1               # Inference with a baked standalone DiT
 ```
 
 Manual inference:

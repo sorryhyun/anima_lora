@@ -1,6 +1,11 @@
-"""Default-dataset preprocessing: resize → VAE latents → text-embedding caches.
+"""``make preprocess`` and its narrower forms: images and captions in, caches out.
 
-The curation stages (resize, autotag, position clauses, caption correction)
+One chain (:data:`STEPS`) builds everything training reads. ``preprocess`` runs
+it whole, ``--only`` / ``--skip`` pick steps, and ``preprocess-te`` is its
+caption half plus a full text re-encode. A step whose model cannot be had is
+skipped and named in the summary; any other failure ends the run.
+
+The curation stages (resize, autotag, position clauses, OCR, caption correction)
 are ``anime_tools`` request objects run through ``_common.execute_stage``; the
 trainer never spells a flag, and a user's ``ARGS`` go through the request's
 own parser (``request_with_args``). The VAE / TE / PE caches are trainer-side
@@ -12,20 +17,47 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from anime_tools.contract import AUTOTAG_MODES
-
 from ._common import (
     PY,
     ROOT,
     _path,
+    _resolve_run_mode,
     execute_stage,
     gui_stage_values,
     in_daemon_job,
     request_from_form,
     request_with_args,
     run,
+    run_command,
     stage_by_id,
 )
+
+STEPS: tuple[str, ...] = (
+    "resize",
+    "autotag",
+    "vae",
+    "demote",
+    "position",
+    "captions",
+    "ocr",
+    "combine",
+    "te",
+    "index",
+    "pe",
+)
+"""The chain, in the order it runs.
+
+Autotag comes before anything that reads a caption. ``captions`` follows
+``position`` because a position rewrite drops the variant sidecars, and precedes
+``combine`` because that reads only captions already in ``resized/`` (after
+``captions`` every image has one there) and writes the OCR clause onto the
+variant lines too."""
+
+CAPTION_STEPS = ("autotag", "position", "captions", "ocr", "combine")
+_CPU_STEPS = frozenset({"resize", "captions", "combine", "index"})
+_REQUIRED_CACHES = ("vae", "te", "pe")
+"""Steps training cannot start without: the run exits non-zero when one was
+skipped, so a chained training job does not start on a partial cache."""
 
 
 # Subfolders are walked by default. Stems must stay unique across the tree —
@@ -214,6 +246,13 @@ def _pop_explicit_demote_routes(extra) -> tuple[list[str], list[str]]:
 
 
 CAPTION_INDEX_PATH = "post_image_dataset/captions/caption_index.json"
+STEP_KNOBS = {
+    "autotag": "caption_autotag",
+    "position": "caption_position_clauses",
+    "ocr": "caption_ocr",
+}
+"""step → its on/off key in the config chain (env: the same name upper-cased;
+``--<key>`` / ``--no_<key>`` on the command line)."""
 DEFAULT_OCR_DIR = "post_image_dataset/ocr"
 """The OCR sidecar tree (``{stem}.ocr.txt``), mirroring the resized layout.
 Overridable as ``ocr_dir`` in the config chain."""
@@ -242,35 +281,37 @@ def _caption_correction_config(extra) -> tuple[dict[str, object], list[str]]:
             if env_drop_groups is not None
             else _drop_groups_override(overrides.get("caption_drop_groups"))
         ).strip(),
-        # Gates a separate stage that runs before the caption/TE steps and
-        # writes the derived caption (`resized/`), not the master.
-        "position_clauses": _boolish(
-            os.environ.get("CAPTION_POSITION_CLAUSES"),
-            _boolish(overrides.get("caption_position_clauses"), False),
-        ),
+        # The three GPU caption steps: on unless the config or env says off.
+        # Each writes the derived caption (`resized/`) or its own sidecar tree,
+        # never the master.
+        **{
+            step: _boolish(
+                os.environ.get(key.upper()), _boolish(overrides.get(key), True)
+            )
+            for step, key in STEP_KNOBS.items()
+        },
         # Cut a tag a more specific one already says, over the revised
         # captions, after the position pass and before the variant sidecars.
         "implied": _boolish(
             os.environ.get("CAPTION_IMPLIED"),
             _boolish(overrides.get("caption_implied"), True),
         ),
-        # A separate stage, right after resize: it creates the captions the
-        # rest of the chain reads.
-        "autotag": _boolish(
-            os.environ.get("CAPTION_AUTOTAG"),
-            _boolish(overrides.get("caption_autotag"), False),
-        ),
-        "autotag_mode": str(overrides.get("caption_autotag_mode") or "missing").strip(),
         "autotag_min_confidence": _floatish(
             overrides.get("caption_autotag_min_confidence"), default=0.0
         ),
-        # The caption-master stages see only this dict, not `extra`: without
-        # the scope here a --path_pattern run would rewrite the whole master
-        # (destructive with autotag merge/overwrite).
+        # The caption stages see only this dict, not `extra`: without the scope
+        # here a --path_pattern run would rewrite every caption.
         "path_pattern": _resolved_path_pattern(extra),
     }
+    mode = str(overrides.get("caption_autotag_mode") or "missing").strip()
+    if config["autotag"] and mode != "missing":
+        print(
+            f"  [preprocess] caption_autotag_mode = {mode!r} is not used here: autotag "
+            "fills images with no caption. Rewrite existing captions with "
+            f'`make caption-autotag ARGS="--mode {mode} --apply"`.'
+        )
     # Mirror the GUI `correct` form's knobs so the run-or-skip logic sees one
-    # dict (the request itself is built in `cmd_preprocess_captions`).
+    # dict (the request itself is built in `_run_captions`).
     correct_form = gui_stage_values().get("correct")
     if isinstance(correct_form, dict):
         config["correct_form"] = correct_form
@@ -288,6 +329,11 @@ def _caption_correction_config(extra) -> tuple[dict[str, object], list[str]]:
             correct_form.get("caption_drop_groups") or ""
         ).strip()
 
+    knob_flags = {
+        f"__{prefix}{key}": (step, value)
+        for step, key in STEP_KNOBS.items()
+        for prefix, value in (("", True), ("no_", False))
+    }
     cleaned: list[str] = []
     i = 0
     while i < len(extra):
@@ -321,26 +367,10 @@ def _caption_correction_config(extra) -> tuple[dict[str, object], list[str]]:
                 raise SystemExit(f"{tok} requires a comma-separated group list")
             config["drop_groups"] = str(extra[i + 1]).strip()
             i += 2
-        elif tok in {"--caption_position_clauses", "--caption-position-clauses"}:
-            config["position_clauses"] = True
+        elif tok.replace("-", "_") in knob_flags:
+            step, value = knob_flags[tok.replace("-", "_")]
+            config[step] = value
             i += 1
-        elif tok in {
-            "--no_caption_position_clauses",
-            "--no-caption-position-clauses",
-        }:
-            config["position_clauses"] = False
-            i += 1
-        elif tok in {"--caption_autotag", "--caption-autotag"}:
-            config["autotag"] = True
-            i += 1
-        elif tok in {"--no_caption_autotag", "--no-caption-autotag"}:
-            config["autotag"] = False
-            i += 1
-        elif tok in {"--caption_autotag_mode", "--caption-autotag-mode"}:
-            if i + 1 >= len(extra):
-                raise SystemExit(f"{tok} requires a value ({'|'.join(AUTOTAG_MODES)})")
-            config["autotag_mode"] = str(extra[i + 1]).strip()
-            i += 2
         elif tok in {
             "--caption_autotag_min_confidence",
             "--caption-autotag-min-confidence",
@@ -358,31 +388,27 @@ def _caption_correction_config(extra) -> tuple[dict[str, object], list[str]]:
             cleaned.append(tok)
             i += 1
 
-    # Fail fast: stage runs after resize, so a typo would otherwise surface
-    # minutes into a GPU job.
-    mode = str(config.get("autotag_mode") or "missing")
-    if mode not in AUTOTAG_MODES:
-        raise SystemExit(
-            f"caption autotag mode {mode!r} is not one of {'|'.join(AUTOTAG_MODES)}"
-        )
-    config["autotag_mode"] = mode
     return config, cleaned
 
 
-def _autotag_request(config: dict[str, object]):
-    """The ``AutotagRequest`` the in-pipeline autotag stage runs as. Always
-    ``apply``: a dry run here would leave TE encoding the un-tagged captions."""
-    mode = str(config.get("autotag_mode") or "missing")
-    min_confidence = float(config.get("autotag_min_confidence") or 0.0)
+def _autotag_request(config: dict[str, object], extra=()):
+    """The ``AutotagRequest`` of the chain's ``autotag`` step: images with no
+    caption only. Rewriting captions that exist is ``make caption-autotag``."""
     from anime_tools.stages.requests import AutotagRequest
 
-    return AutotagRequest(
+    req = AutotagRequest(
         **_stage_roots(),
         path_pattern=_stage_path_pattern(config),
-        mode=mode,
-        min_confidence=min_confidence,
-        apply=True,
+        mode="missing",
+        min_confidence=float(config.get("autotag_min_confidence") or 0.0),
+        apply=not config.get("dry_run"),
+        device=config.get("device"),
     )
+    return request_with_args(req, extra, prog=_step_prog("autotag"))
+
+
+def _step_prog(step: str) -> str:
+    return f"make preprocess --only {step}"
 
 
 def _stage_roots() -> dict[str, str]:
@@ -393,20 +419,22 @@ def _stage_roots() -> dict[str, str]:
     }
 
 
-def _position_request(config: dict[str, object]):
-    """The ``PositionRequest`` the in-pipeline position-clause stage runs as
-    (``apply``, the thin clause format of ``position_format``)."""
+def _position_request(config: dict[str, object], extra=()):
+    """The ``PositionRequest`` of the chain's ``position`` step: the thin clause
+    format of ``position_format`` as the base, ``extra`` on top (``--flatten``
+    undoes the clauses)."""
     from anime_tools.stages.requests import PositionRequest
 
     from library.preprocess.position_format import position_fields
 
-    return PositionRequest(
-        src=_path("source_image_dir", "image_dataset"),
-        dst=_path("resized_image_dir", "post_image_dataset/resized"),
+    req = PositionRequest(
+        **_stage_roots(),
         path_pattern=_stage_path_pattern(config),
-        apply=True,
+        apply=not config.get("dry_run"),
+        device=config.get("device"),
         **position_fields(),
     )
+    return request_with_args(req, extra, prog=_step_prog("position"))
 
 
 def _implied_request(config: dict[str, object]):
@@ -418,7 +446,7 @@ def _implied_request(config: dict[str, object]):
     return DropGroupRequest(
         **_stage_roots(),
         path_pattern=_stage_path_pattern(config),
-        apply=True,
+        apply=not config.get("dry_run"),
         implied=True,
     )
 
@@ -539,7 +567,7 @@ def _resize_request(
     *,
     path_pattern: str | None = None,
     target_res: tuple[int, ...] | None = None,
-    prog: str = "make preprocess-resize ARGS=",
+    prog: str = "make preprocess --only resize",
 ):
     """The ``ResizeRequest`` for ``src`` → ``dst``: trainer paths/config as the
     base, the user's ``ARGS`` applied through the request's own parser, the
@@ -639,42 +667,6 @@ def _repa_pe_encoder() -> str | None:
     return encoder or "pe_spatial"
 
 
-# REPA encoder name → the `make` target that fetches its vision checkpoint, for
-# the fail-fast hint below.
-_REPA_ENCODER_DOWNLOAD_TARGET = {
-    "pe": "download-pe",
-    "pe_spatial": "download-pe-spatial",
-}
-
-
-def _require_repa_encoder_model(encoder: str) -> None:
-    """Exit if the REPA vision checkpoint is absent; never auto-download it here.
-
-    A missing checkpoint would fall into a no-timeout ``hf_hub_download`` in
-    the daemon's detached child, and a stalled download wedges every job
-    queued behind it on the serial queue."""
-    import sys
-    from pathlib import Path
-
-    try:
-        from library.vision.encoders import get_encoder_info
-
-        model_path = Path(get_encoder_info(encoder).default_model_id())
-    except (KeyError, ImportError):
-        return  # unknown encoder / import issue — let the downstream step report it
-    if model_path.is_file():
-        return
-    target = _REPA_ENCODER_DOWNLOAD_TARGET.get(encoder, "download-models")
-    sys.exit(
-        f"  [preprocess] use_repa=true needs the REPA vision checkpoint, but "
-        f"it's missing:\n      {model_path}\n"
-        f"  Fetch it once with `make {target}` (or `make download-models`), "
-        f"then start training again.\n"
-        f"  (Not auto-downloading here on purpose: in the background daemon the "
-        f"fetch shows no progress and a stalled download would hang the queue.)"
-    )
-
-
 def _pop_resize_only_args(extra) -> list[str]:
     """Strip resize-only flags from ``extra`` before cache stages run — the
     VAE/TE/PE stages read whatever latent shapes are already on disk and must
@@ -728,14 +720,13 @@ def _drop_option_with_value(extra, names: set[str]) -> list[str]:
     return cleaned
 
 
-def cmd_preprocess_resize(extra, *, chained: bool = False):
+def _run_resize(extra, *, chained: bool = False):
     """Resize the caption master into the bucket tree — the ``anime_tools``
     resize stage as a ``ResizeRequest`` (config chain + GUI env as the base,
     ``ARGS`` on top, the GUI's curation decisions as ``skip``).
 
-    ``chained`` marks the call from :func:`cmd_preprocess`, where the cache
-    stages that follow already receive the same ``ARGS`` — only a standalone
-    ``make preprocess-resize`` needs the re-crop warning below.
+    ``chained``: the VAE step follows with the same ``ARGS``, so the re-crop
+    warning below does not apply.
     """
     extra = _pop_retired_lowres_args(extra)
     req = _resize_request(
@@ -749,19 +740,19 @@ def cmd_preprocess_resize(extra, *, chained: bool = False):
     if req.overwrite and not chained:
         # A re-crop rewrites the PNG at the same bucket, and the latent / PE
         # skips key on bucket / sidecar existence, not pixels, so they would
-        # keep the old crop. `preprocess-reconcile` misses it too.
+        # keep the old crop. `--reconcile` misses it too.
         print(
-            "  [preprocess] --overwrite re-wrote resized images: re-run "
-            "`make preprocess-vae ARGS=--overwrite` (and preprocess-pe, if you "
-            "cache PE features) or the latent/PE caches keep the old crop. "
-            "`make preprocess ARGS=--overwrite` forwards it to every stage."
+            "  [preprocess] --overwrite re-wrote resized images: the latent and PE "
+            "caches still hold the old crop. Re-encode them with "
+            '`make preprocess ARGS="--only vae --overwrite"` (and `--only pe '
+            "--overwrite`, if you cache PE features)."
         )
 
 
-def cmd_preprocess_reconcile(extra):
+def _run_reconcile(extra):
     """Remove caches stale for the configured ``target_res`` (dry-run by default).
 
-    Pass ``ARGS="--delete"`` to actually remove. ``target_res`` comes from the
+    ``--delete`` in ``extra`` actually removes. ``target_res`` comes from the
     merged config (same as resize); an explicit ``--target_res`` in ``ARGS``
     wins. Run after adding/dropping a tier so preprocess + mask regenerate
     only the images whose bucket moved.
@@ -789,7 +780,8 @@ def cmd_preprocess_reconcile(extra):
     )
 
 
-def cmd_preprocess_vae(extra):
+def _run_vae(extra, *, demote: bool = True):
+    """VAE latents, then the σ-demote siblings ``sigma_demote`` configures."""
     pp_args = _preprocess_path_pattern_args(extra)
     run(
         [
@@ -813,7 +805,7 @@ def cmd_preprocess_vae(extra):
     )
     # sigma_demote in preprocess.toml chains the demote emit(s) here so a
     # --sigma_lowres run never trains against a stale/missing demoted cache.
-    for route in _sigma_demote_routes(extra):
+    for route in _sigma_demote_routes(extra) if demote else ():
         print(f"  [preprocess] sigma_demote={route} → emitting demoted sibling latents")
         _run_demote_pass(route, extra)
 
@@ -845,17 +837,17 @@ def _run_demote_pass(route: str, extra) -> None:
     )
 
 
-def cmd_preprocess_demote(extra):
+def _run_demote(extra):
     """Emit σ-demote sibling latents (e.g. 1024→896) for ``--sigma_lowres``.
 
-    Same VAE-load path as ``preprocess-vae``; appends a ``demoted_{H}x{W}``
+    Same VAE-load path as the ``vae`` step; appends a ``demoted_{H}x{W}``
     key inside each native-tier image's existing npz. Idempotent. Requires
-    ``preprocess-vae`` to have run first.
+    the ``vae`` step to have run first.
 
     Routes come from ``sigma_demote`` in ``configs/preprocess.toml`` (or the
     ``SIGMA_DEMOTE`` env var); a comma list like ``"1024:896,1024:768"`` emits
     both siblings the stacked router (``--sigma_lowres_route2``) needs.
-    ``ARGS="--sigma_demote N:D[,N:D…]"`` overrides (probe a new route before
+    ``--sigma_demote N:D[,N:D…]`` overrides (probe a new route before
     shipping it); default is the certified ``1024:896``.
     """
     routes, extra = _pop_explicit_demote_routes(extra)
@@ -899,69 +891,35 @@ def _float_or_zero(value: str) -> float:
         return 0.0
 
 
-def _ensure_danbooru_tags() -> None:
-    """Fetch the Danbooru tag KB on demand so caption correction never aborts.
+def _captions_enabled(config: dict[str, object]) -> bool:
+    """Does anything write into the revised captions? With every caption knob
+    off the text encode reads the masters directly."""
+    return (
+        _caption_correction_enabled(config)
+        or int(_float_or_zero(_variant_settings()[0])) > 0
+        or bool(config.get("implied"))
+        or any(config.get(step) for step in STEP_KNOBS)
+    )
 
-    ``correct_captions.py`` loads ``danbooru_tags_classified.csv`` and
-    ``SystemExit``s if it's missing — GUI users reach preprocess without
-    ``make download-danbooru-tags``. Best-effort: catch ``SystemExit``/
-    ``OSError`` so a failed download skips rather than aborts.
+
+def _run_captions(config: dict[str, object], extra=()) -> None:
+    """The implied-tag cut, then correction, over the revised captions.
+
+    The correct stage also mirrors the master for every image that has no
+    revised caption and writes the shuffle / dropout variant sidecars. With no
+    correction knob set it runs as ``--no_correct``: v0 is the caption verbatim.
     """
-    from anime_tools.captions.correction import find_tag_csv
-
-    if find_tag_csv(ROOT) is not None:
-        return
-    print("  [preprocess] danbooru tag KB missing; fetching it for caption correction")
-    try:
-        # Base CSV only; the English sibling (download-danbooru-tags) is a
-        # heavier wiki-join step only the GUI tooltip uses.
-        from .downloads import _download_danbooru_base
-
-        _download_danbooru_base([])
-    except (SystemExit, OSError) as e:
-        print(f"  [preprocess] danbooru tag KB auto-download failed: {e}")
-
-
-def cmd_preprocess_captions(extra, caption_config: dict[str, object] | None = None):
-    """Write corrected/variant caption sidecars into ``resized/``.
-
-    Runs whenever caption order-correction is enabled **or** variants are
-    requested (default ``caption_shuffle_variants=4``). Order-correction off +
-    variants on runs in passthrough (``--no_correct``): v0 mirrors the raw
-    caption with the shuffle/dropout/randomize sidecars alongside.
-
-    The caption-rewrite stages (autotag, position clauses) run first when
-    their config knob is on, so a tag/clause they add is visible to the
-    sidecars this step writes and to the TE caches encoded from them. In the
-    full ``preprocess`` chain both already ran earlier and the guard makes
-    these calls no-ops.
-    """
-    if caption_config is None:
-        caption_config, extra = _caption_correction_config(extra)
-    _run_caption_autotag_stage(caption_config)
-    _run_caption_position_stage(caption_config)
-    correct = _caption_correction_enabled(caption_config)
-    shuffle, dropout, randomize = _variant_settings()
-    n_variants = int(_float_or_zero(shuffle))
-    # Position clauses and the implied cut need the mirror even with correction
-    # and variants off: they only rewrite resized/, so every other image needs
-    # its master caption mirrored there or it encodes as empty.
-    if (
-        not correct
-        and n_variants <= 0
-        and not caption_config.get("position_clauses")
-        and not caption_config.get("implied")
-    ):
-        print("  [preprocess] caption correction disabled")
-        return
-    _ensure_danbooru_tags()
-    if caption_config.get("implied"):
-        # Before the correct step, so its variant sidecars carry the cut. An
+    apply = not config.get("dry_run")
+    if config.get("implied"):
+        # Before the correct stage, so its variant sidecars carry the cut. An
         # unchanged caption keeps its mtime, so its TE cache stays current.
         print("  [preprocess] implied tags: cut from the revised captions")
-        _execute("drop_groups", _implied_request(caption_config))
+        _execute("drop_groups", _implied_request(config))
     from anime_tools.stages.requests import CorrectRequest
 
+    correct = _caption_correction_enabled(config)
+    shuffle, dropout, randomize = _variant_settings()
+    n_variants = int(_float_or_zero(shuffle))
     trainer_fields: dict[str, object] = {"recursive": True}
     if n_variants > 0:
         trainer_fields["caption_shuffle_variants"] = n_variants
@@ -974,8 +932,8 @@ def cmd_preprocess_captions(extra, caption_config: dict[str, object] | None = No
 
             trainer_fields["qwen3"] = qwen3_tokenizer_dir(_QWEN3_TOKENIZER)
             trainer_fields["t5_tokenizer_path"] = t5_tokenizer_dir()
-    path_pattern = _resolved_path_pattern(extra)
-    form = caption_config.get("correct_form")
+    path_pattern = _stage_path_pattern(config)
+    form = config.get("correct_form")
     if isinstance(form, dict):
         # The form supplies the long tail (tag_csv, …); the rewrite knobs come
         # from the config dict, so an explicit CLI flag still wins.
@@ -984,105 +942,105 @@ def cmd_preprocess_captions(extra, caption_config: dict[str, object] | None = No
             form,
             roots=_stage_roots(),
             settings={"path_pattern": path_pattern},
-            # A dry run would cache the un-corrected text.
-            apply=True,
+            apply=apply,
             no_correct=not correct,
-            caption_insert_no_artist=bool(caption_config.get("insert_no_artist")),
-            caption_trigger_word=str(caption_config.get("trigger_word") or ""),
-            caption_trigger_at_front=bool(caption_config.get("trigger_at_front")),
-            caption_drop_groups=str(caption_config.get("drop_groups") or ""),
+            caption_insert_no_artist=bool(config.get("insert_no_artist")),
+            caption_trigger_word=str(config.get("trigger_word") or ""),
+            caption_trigger_at_front=bool(config.get("trigger_at_front")),
+            caption_drop_groups=str(config.get("drop_groups") or ""),
             **trainer_fields,
         )
     else:
         fields: dict[str, object] = {
             **_stage_roots(),
             "path_pattern": path_pattern,
-            "apply": True,
+            "apply": apply,
             **trainer_fields,
         }
         if correct:
-            fields.update(_caption_correction_fields(caption_config))
+            fields.update(_caption_correction_fields(config))
         else:
             fields["no_correct"] = True
         try:
             req = CorrectRequest(**fields)
         except ValueError as exc:
             raise SystemExit(f"caption correction: {exc}") from exc
-    _execute("correct", req)
+    _execute("correct", request_with_args(req, extra, prog=_step_prog("captions")))
 
 
-def cmd_preprocess_te(extra, caption_config: dict[str, object] | None = None):
-    if caption_config is None:
-        caption_config, extra = _caption_correction_config(extra)
-    extra = _pop_retired_lowres_args(extra)
-    # Caption rewrites first: the no-caption-step path below never reaches
-    # `cmd_preprocess_captions`, which also runs them.
-    _run_caption_autotag_stage(caption_config)
-    _run_caption_position_stage(caption_config)
+def _te_argv(extra, *, resized: bool) -> list[str]:
+    """``cache_text_embeddings.py`` flags. ``resized`` encodes the revised
+    captions; else the masters, limited to the images that were resized."""
     shuffle, dropout, randomize = _variant_settings()
-    n_variants = int(_float_or_zero(shuffle))
-    # With the caption step, TE reads resized/. Without it TE reads the
-    # masters, so anything that writes only into resized/ (position clauses,
-    # implied cut) must force the step or it is silently not trained.
-    needs_caption_step = (
-        _caption_correction_enabled(caption_config)
-        or n_variants > 0
-        or bool(caption_config.get("position_clauses"))
-        or bool(caption_config.get("implied"))
-    )
-    if needs_caption_step:
-        pp_args = _preprocess_path_pattern_args(extra)
-        cmd_preprocess_captions(extra, caption_config=caption_config)
-        text_dir = _path("resized_image_dir", "post_image_dataset/resized")
-        match_args: list[str] = []
+    resized_dir = _path("resized_image_dir", "post_image_dataset/resized")
+    if resized:
+        source = ["--dir", resized_dir]
     else:
-        pp_args = _preprocess_path_pattern_args(extra)
-        text_dir = _path("source_image_dir", "image_dataset")
-        match_args = [
+        source = [
+            "--dir",
+            _path("source_image_dir", "image_dataset"),
             "--match_images_from",
-            _path("resized_image_dir", "post_image_dataset/resized"),
+            resized_dir,
         ]
-    _release_stage_models()
     # CJK vocab pack from the config chain ("" = off): the caches must be
     # encoded through the same pack train.py / inference.py will route with.
     vocab_pack = _path("vocab_pack", "")
-    pack_args = ["--vocab_pack", vocab_pack] if vocab_pack else []
+    return [
+        *(["--vocab_pack", vocab_pack] if vocab_pack else []),
+        *source,
+        "--cache_dir",
+        _path("lora_cache_dir", "post_image_dataset/lora"),
+        "--qwen3",
+        _QWEN3_TOKENIZER,
+        "--dit",
+        "models/diffusion_models/anima-base-v1.0.safetensors",
+        # Ignored where a {stem}.variants.txt sidecar exists.
+        "--caption_shuffle_variants",
+        shuffle,
+        "--caption_tag_dropout_rate",
+        dropout,
+        "--caption_tag_randomize_rate",
+        randomize,
+        "--recursive",
+        *_preprocess_path_pattern_args(extra),
+        *extra,
+    ]
+
+
+def _run_te(extra, *, resized: bool) -> None:
     run(
         [
             PY,
             "scripts/preprocess/cache_text_embeddings.py",
-            *pack_args,
-            "--dir",
-            text_dir,
-            "--cache_dir",
-            _path("lora_cache_dir", "post_image_dataset/lora"),
-            *match_args,
-            "--qwen3",
-            _QWEN3_TOKENIZER,
-            "--dit",
-            "models/diffusion_models/anima-base-v1.0.safetensors",
-            # Ignored where a {stem}.variants.txt sidecar exists.
-            "--caption_shuffle_variants",
-            shuffle,
-            "--caption_tag_dropout_rate",
-            dropout,
-            "--caption_tag_randomize_rate",
-            randomize,
-            "--recursive",
-            *pp_args,
-            *extra,
+            *_te_argv(extra, resized=resized),
         ]
     )
 
 
-def cmd_preprocess_pe(extra):
-    """Cache PE-Core-L14-336 vision-encoder features.
+def _pe_encoder(extra) -> tuple[str, list[str]]:
+    """``(encoder, extra without --encoder)`` for the ``pe`` step: the flag, else
+    the encoder REPA is configured with, else ``pe_spatial``."""
+    from ._common import _path_overrides
 
-    Reads pre-resized images from ``post_image_dataset/resized/`` and writes
-    ``{stem}_anima_pe.safetensors`` sidecars into the LoRA cache dir, read by
-    CMMD validation. Also emits the dataset-mean PE centroid sidecar
-    (``post_image_dataset/ip_adapter/anima_pe_centroid_pe.safetensors``) via
-    ``--centroid``.
+    encoder = str(_path_overrides().get("repa_encoder") or "").strip() or "pe_spatial"
+    cleaned: list[str] = []
+    it = iter(extra)
+    for tok in it:
+        if tok == "--encoder":
+            encoder = next(it, "")
+            if not encoder:
+                raise SystemExit("--encoder requires a value (pe_spatial or pe)")
+        else:
+            cleaned.append(tok)
+    return encoder, cleaned
+
+
+def _run_pe(encoder: str, extra) -> None:
+    """Vision-encoder features of the resized images, beside the other caches.
+
+    ``pe_spatial`` (dense patch tokens) is what REPA aligns to; ``pe``
+    (PE-Core) is what CMMD validation reads, with its dataset-mean centroid
+    (``post_image_dataset/ip_adapter/anima_pe_centroid_pe.safetensors``).
     """
     run(
         [
@@ -1093,40 +1051,15 @@ def cmd_preprocess_pe(extra):
             "--cache_dir",
             _path("lora_cache_dir", "post_image_dataset/lora"),
             "--encoder",
-            "pe",
+            encoder,
             "--recursive",
-            "--centroid",
+            *(["--centroid"] if encoder == "pe" else []),
             *extra,
         ]
     )
 
 
-def cmd_preprocess_pe_spatial(extra):
-    """Cache PE-Spatial-B16-512 dense patch-token features for REPA.
-
-    Reads pre-resized images from ``post_image_dataset/resized/`` and writes
-    ``{stem}_anima_pe_spatial.safetensors`` sidecars (disjoint from the
-    PE-Core ``_anima_pe`` caches CMMD reads). No centroid — REPA aligns
-    per-patch, not against a dataset mean. Run before a ``use_repa=true``
-    training arm.
-    """
-    run(
-        [
-            PY,
-            "scripts/preprocess/cache_pe_encoder.py",
-            "--dir",
-            _path("resized_image_dir", "post_image_dataset/resized"),
-            "--cache_dir",
-            _path("lora_cache_dir", "post_image_dataset/lora"),
-            "--encoder",
-            "pe_spatial",
-            "--recursive",
-            *extra,
-        ]
-    )
-
-
-def cmd_caption_index(extra):
+def _run_index(extra):
     """Build the method-agnostic typed-tag caption index.
 
     Walks caption sidecars under the source dir, classifies tags into
@@ -1203,34 +1136,21 @@ def _caption_autotag_request(extra):
     return _caption_request(AutotagRequest, extra, prog="make caption-autotag ARGS=")
 
 
-def _caption_position_request(extra):
-    """The ``PositionRequest`` for ``make caption-position ARGS=…`` — the thin
-    clause format of ``position_format`` as the base, ``ARGS`` on top."""
-    from anime_tools.stages.requests import PositionRequest
-
-    from library.preprocess.position_format import position_fields
-
-    return _caption_request(
-        PositionRequest,
-        extra,
-        prog="make caption-position ARGS=",
-        **position_fields(),
-    )
-
-
 def _ocr_dir() -> str:
-    """The OCR sidecar tree — ``ocr_dir`` from the merged config chain."""
-    return _path("ocr_dir", DEFAULT_OCR_DIR)
+    """The OCR sidecar tree — ``ocr_dir`` from the merged config chain, under the
+    GUI's ``path_scope`` when the resized tree is scoped, so two scopes holding
+    the same file name do not share a sidecar."""
+    root = Path(_path("ocr_dir", DEFAULT_OCR_DIR))
+    resized = Path(_path("resized_image_dir", "post_image_dataset/resized"))
+    try:
+        scope = (ROOT / resized).relative_to(ROOT / "post_image_dataset" / "resized")
+    except ValueError:
+        return str(root)
+    return str(root / scope)
 
 
-def _caption_ocr_request(
-    *,
-    path_pattern: str,
-    apply: bool,
-    device: str | None,
-    strip_symbols: bool = False,
-):
-    """The ``OcrRequest`` the ``caption-full`` chain reads text with.
+def _ocr_request(config: dict[str, object], extra=()):
+    """The ``OcrRequest`` of the chain's ``ocr`` step.
 
     Writes ``{stem}.ocr.txt`` under ``ocr_dir`` and touches no caption. Knobs
     stay at the package default except ``strip_symbols``: the trainer keeps the
@@ -1240,72 +1160,39 @@ def _caption_ocr_request(
     """
     from anime_tools.stages.requests import OcrRequest
 
-    return OcrRequest(
+    req = OcrRequest(
         dst=_path("resized_image_dir", "post_image_dataset/resized"),
         ocr_dir=_ocr_dir(),
-        path_pattern=path_pattern,
-        apply=apply,
-        device=device,
-        strip_symbols=strip_symbols,
+        path_pattern=_stage_path_pattern(config),
+        apply=not config.get("dry_run"),
+        device=config.get("device"),
+        strip_symbols=bool(config.get("strip_symbols")),
+    )
+    return request_with_args(req, extra, prog=_step_prog("ocr"))
+
+
+def _tree_args(config: dict[str, object]) -> tuple[Path, Path, dict[str, object]]:
+    """``(resized, source, {overlay, pattern})`` for the ``caption_tree`` passes."""
+    from anime_tools.workspace import DEFAULT_ROOTS
+
+    roots = _stage_roots()
+    return (
+        ROOT / roots["dst"],
+        ROOT / roots["src"],
+        {
+            "overlay": ROOT / DEFAULT_ROOTS["master"],
+            "pattern": _stage_path_pattern(config),
+        },
     )
 
 
-def _caption_combine_request(
-    *, apply: bool, min_det: float | None = None, min_glyph: float | None = None
-):
-    """The ``ExportRequest`` that attaches the OCR clause to the trainer's captions.
+def _images_left(req) -> list[str]:
+    """What a position or OCR run would take to its models, less the images
+    ``skip_done`` leaves out (the package keeps that record). No model needed."""
+    from anime_tools.stages import images_left
 
-    The OCR clause is reachable only through the export stage's
-    ``--combine_ocr``, a workspace→trainer publish. Here it runs in place:
-    ``out`` is the resized tree's parent, so every row but ``caption`` /
-    ``variants`` compares identical and is skipped.
-
-    ``src`` is the resized tree too: the image row publishes each image's
-    original under ``src`` (and refits masks to it), so ``image_dataset/``
-    would drop full-size originals into the resized tree.
-
-    ``master`` / ``excluded_dir`` keep the package's workspace defaults, which
-    are absent here, so nothing is written over ``image_dataset/``.
-
-    Idempotent: an existing text clause is replaced, and one whose sidecar
-    lost its lines is removed.
-    """
-    from anime_tools.captions.ocr_sidecar import DEFAULT_MIN_DET, DEFAULT_MIN_GLYPH
-    from anime_tools.stages.requests import ExportRequest
-
-    resized = Path(_path("resized_image_dir", "post_image_dataset/resized"))
-    return ExportRequest(
-        src=str(resized),
-        dst=str(resized),
-        masks=_path("mask_dir", "post_image_dataset/masks"),
-        index=CAPTION_INDEX_PATH,
-        # A caption row lands at `out/resized/<rel>`: the tree it was read from.
-        out=str(resized.parent),
-        combine_ocr=True,
-        ocr_dir=_ocr_dir(),
-        ocr_min_det=DEFAULT_MIN_DET if min_det is None else min_det,
-        ocr_min_glyph=DEFAULT_MIN_GLYPH if min_glyph is None else min_glyph,
-        apply=apply,
-    )
-
-
-# Caption-rewrite stages (autotag, position clauses) must run before anything
-# reads a caption, so every entry point calls them. This key on the shared
-# caption-config dict records a stage already ran: `cmd_preprocess` threads one
-# dict through so later calls no-op (each pass pays a tagger/SAM3 load).
-_STAGE_RAN_KEY = "_master_stages_ran"
-
-
-def _stage_already_ran(config: dict[str, object], stage: str) -> bool:
-    """Has ``stage`` run for this caption-config dict? Marks it if not."""
-    ran = config.setdefault(_STAGE_RAN_KEY, set())
-    if not isinstance(ran, set):  # a caller hand-rolled the dict — treat as fresh
-        ran = set()
-        config[_STAGE_RAN_KEY] = ran
-    if stage in ran:
-        return True
-    ran.add(stage)
-    return False
+    os.environ.setdefault("ANIMA_HOME", str(ROOT))
+    return images_left(req)
 
 
 def _stage_path_pattern(config: dict[str, object]) -> str:
@@ -1315,37 +1202,15 @@ def _stage_path_pattern(config: dict[str, object]) -> str:
     return str(pattern) if pattern else _preprocess_path_pattern()
 
 
-def _run_caption_autotag_stage(config: dict[str, object]) -> None:
-    """Run the in-pipeline autotag pass if enabled and not yet run."""
-    if not config.get("autotag") or _stage_already_ran(config, "autotag"):
-        return
-    mode = str(config.get("autotag_mode") or "missing")
-    print(f"  [preprocess] autotag ({mode}): Anima Tagger → revised captions")
-    _execute("autotag", _autotag_request(config))
-
-
-def _run_caption_position_stage(config: dict[str, object]) -> None:
-    """Run the in-pipeline position-clause pass if enabled and not yet run.
-
-    Inline rather than through ``cmd_caption_position``: the caller is itself
-    a daemon job on a serial queue, and a nested job would wait on a queue
-    that can't advance.
-    """
-    if not config.get("position_clauses") or _stage_already_ran(config, "position"):
-        return
-    print("  [preprocess] position clauses: SAM3 + tagger → resized captions")
-    _execute("position", _position_request(config))
-
-
 def cmd_caption_autotag(extra):
     """Auto-tag the dataset with the Anima Tagger (GPU, daemon-routed).
 
-    Writes ``.txt`` sidecars into the caption master. ``--mode missing``
-    (default) only fills in uncaptioned images; ``merge`` appends novel tags to
-    every caption while keeping its position clauses; ``overwrite`` replaces
-    the caption outright. Dry-run by default; ``ARGS="--apply"`` writes, and
-    must be followed by ``make preprocess-te`` — it re-encodes the captions
-    newer than their TE cache (``_cache_is_current`` compares mtimes).
+    Writes the revised caption under ``post_image_dataset/resized/``, never the
+    ``image_dataset/`` master. ``--mode missing`` (default) only fills in
+    uncaptioned images, which ``make preprocess`` does by itself; ``merge``
+    appends novel tags to every caption while keeping its position clauses;
+    ``overwrite`` replaces the caption outright. Dry-run by default;
+    ``ARGS="--apply"`` writes. Follow it with ``make preprocess-te``.
     """
     from ._common import _resolve_run_mode, run_command
 
@@ -1356,230 +1221,497 @@ def cmd_caption_autotag(extra):
     )
 
 
-def cmd_caption_position(extra):
-    """Append position-aware clauses to multi-subject captions (GPU, daemon-routed).
+# Fetched on demand: the caption index it gates feeds the i2i pair builders.
+_CAPTION_INDEX_VOCAB = "models/captioners/anima-tagger-pixai/vocab.json"
+_PE_ROWS = {"pe": ("pe_core",), "pe_spatial": ("pe_spatial",)}
 
-    SAM3 ``girl`` instances -> reading order -> mask-blanked crops -> Anima
-    Tagger -> ``... On the left, <tags>. On the right, <tags>.`` written into
-    the **derived** caption (``post_image_dataset/resized/<rel>.txt``); the
-    hand-written master under ``image_dataset/`` is never touched. Dry-run by
-    default; ``ARGS="--apply"`` writes, and must be followed by
-    ``make preprocess-te`` to re-encode.
-    """
-    from ._common import _resolve_run_mode, run_command
 
-    mode, extra = _resolve_run_mode(extra)
-    req = _caption_position_request(extra)
-    run_command(
-        "caption-position",
-        ["-m", _stage("position").module, *req.to_argv()],
-        mode=mode,
+def _stage_rows(stage_id: str) -> tuple[str, ...]:
+    """The catalog rows a curation stage cannot run without."""
+    from library import downloads as DL
+
+    # The soft prompt is optional: SAM3 falls back to a text prompt.
+    return tuple(
+        a.id
+        for a in DL.curation_catalog()
+        if stage_id in a.stages and a.id != "soft_prompt"
     )
 
 
-def _warn_if_te_would_read_the_master() -> None:
-    """Warn when ``make preprocess-te`` would encode ``image_dataset/`` instead.
+def _te_rows() -> tuple[str, ...]:
+    from library import downloads as DL
 
-    ``caption-full`` writes the derived tree, which ``cmd_preprocess_te`` reads
-    only when something forces the caption step (correction, variants, the
-    ``caption_position_clauses`` flag, the implied-tag cut). Otherwise it encodes
-    the masters and the run is silently discarded. The chain keys on the flags,
-    not on disk; same test as ``cmd_preprocess_te``.
-    """
-    config, _ = _caption_correction_config([])
-    n_variants = int(_float_or_zero(_variant_settings()[0]))
-    if (
-        _caption_correction_enabled(config)
-        or n_variants
-        or config["position_clauses"]
-        or config.get("implied")
-    ):
-        return
-    print(
-        "  [caption-full] WARNING: with caption correction off, "
-        "caption_shuffle_variants = 0, caption_position_clauses unset and "
-        "caption_implied off, "
-        "`make preprocess-te` encodes the image_dataset/ MASTERS — not the "
-        "captions just written. Set `caption_position_clauses = true` in the "
-        "config chain (or CAPTION_POSITION_CLAUSES=1) so TE reads "
-        "post_image_dataset/resized/."
-    )
+    pack = _path("vocab_pack", "")
+    shipped = pack and (ROOT / pack) == DL.default_vocab_pack_prefix()
+    return ("anima_te", "anima_dit", *(("vocab_pack",) if shipped else ()))
 
 
-def _caption_full_args(extra):
-    """``make caption-full ARGS=…`` — the chain's own small flag set.
+def _missing_model(rows) -> object | None:
+    """Fetch the catalog rows that are not installed. Returns the first that is
+    still missing afterwards, ``None`` when every one is there."""
+    from library import downloads as DL
 
-    Not ``request_with_args``: three stages run here, so a package flag would
-    be ambiguous. Per-stage tuning: ``make caption-position`` / the OCR
-    stage's own ``-m`` invocation.
-    """
+    for row_id in rows:
+        asset = DL.by_id()[row_id]
+        if asset.installed:
+            continue
+        DL.fetch_all([asset])
+        asset = DL.by_id()[row_id]
+        if not asset.installed:
+            return asset
+    return None
+
+
+class _Chain:
+    """One run: the steps asked for, the caption config, and what was skipped."""
+
+    def __init__(self, args, extra, *, default_steps, full: bool = False):
+        self.named = args.only or ()
+        steps = set(self.named or default_steps) - set(args.skip)
+        if args.dry_run:
+            steps &= set(CAPTION_STEPS)
+        self.demote = "demote" not in args.skip
+        if "vae" not in steps and "demote" not in self.named:
+            steps.discard("demote")
+        self.steps = steps
+        # A step named with --only, and all of preprocess-te, redoes every image.
+        self.full = full
+        # For the combine: images with no revised caption when the run began, the
+        # ones OCR read, and those of them whose text clause was an OCR one.
+        self.fresh: set[Path] = set()
+        self.read: set[Path] = set()
+        self.ours: set[Path] = set()
+        self.done: set[str] = set()
+        self.skipped: list[tuple[str, str, str]] = []
+
+        scoped = ["--path_pattern", args.path_pattern] if args.path_pattern else []
+        self.config, extra = _caption_correction_config([*extra, *scoped])
+        self.config.update(
+            dry_run=args.dry_run,
+            device=args.device,
+            strip_symbols=args.strip_symbols,
+            ocr_min_det=args.ocr_min_det,
+            ocr_min_glyph=args.ocr_min_glyph,
+        )
+        # `extra` for the scripts and resize; `own` for a step named alone, whose
+        # request already has the scope.
+        self.extra = _pop_retired_lowres_args(extra)
+        self.own = self.extra[: len(self.extra) - len(scoped)]
+        takers = {"resize", "vae", "te"} & steps
+        if self.own and len(self.named) != 1 and not takers:
+            raise SystemExit(
+                f"unrecognised arguments: {' '.join(self.own)}\n"
+                "Only resize, vae and te take flags in a run of several steps; name "
+                "one step with --only to give it its own flags."
+            )
+
+    def own_args(self, step: str) -> list[str]:
+        """The user's leftover flags, for the one step ``--only`` names."""
+        return self.own if tuple(self.named) == (step,) else []
+
+    def scoped_args(self, step: str) -> list[str]:
+        """The same with ``--path_pattern``, for a script step."""
+        return self.extra if tuple(self.named) == (step,) else []
+
+    def wants(self, step: str) -> bool:
+        """Selected, and not turned off by its knob (``--only`` overrides one)."""
+        if step not in self.steps:
+            return False
+        if step in self.named:
+            return True
+        if step == "captions":
+            return _captions_enabled(self.config)
+        if step == "pe":
+            return _repa_pe_encoder() is not None
+        knob = "ocr" if step == "combine" else step
+        return bool(self.config.get(knob, True)) if knob in STEP_KNOBS else True
+
+    def ready(self, step: str, rows) -> bool:
+        """Have the step's models, fetching what is missing. A model that cannot
+        be had is noted for the summary and the step is left out."""
+        asset = _missing_model(rows)
+        if asset is None:
+            return True
+        fix = f"make download-model ARGS={asset.id}"
+        if asset.gated:
+            fix = f"accept the terms at {asset.gated}, `hf auth login`, then {fix}"
+        self.skipped.append((step, f"{asset.title} is missing", fix))
+        print(f"  [preprocess] SKIPPED {step}: {asset.title} is missing. Get it: {fix}")
+        return False
+
+    def redo(self, step: str) -> bool:
+        return self.full or step in self.named
+
+    def captioned(self) -> list:
+        from library.preprocess.caption_tree import captioned
+
+        resized, source, tree = _tree_args(self.config)
+        return list(captioned(resized, source, **tree)) if resized.is_dir() else []
+
+    # -- the steps, in chain order ------------------------------------------
+
+    def run(self, *, overwrite_te: bool = False) -> None:
+        if self.wants("resize"):
+            _run_resize(self.extra, chained="vae" in self.steps)
+        if self.wants("combine"):
+            self.fresh = {c.image for c in self.captioned() if c.path != c.revised}
+        if self.wants("autotag"):
+            self.autotag()
+        # The later steps read on-disk shapes and take no resize flag.
+        downstream = _pop_resize_only_args(self.extra)
+        self.latents(downstream)
+        if self.wants("position"):
+            self.position()
+        # The tagger and SAM3 are done with; OCR and the encoders want the VRAM.
+        _release_stage_models()
+        if self.wants("captions"):
+            self.captions()
+        if self.wants("ocr"):
+            self.ocr()
+        if self.wants("combine"):
+            self.combine()
+        _release_stage_models()
+        if self.wants("te"):
+            self.text(downstream, overwrite=overwrite_te)
+        if self.wants("index"):
+            self.index()
+        if self.wants("pe"):
+            encoder, own = _pe_encoder(self.scoped_args("pe"))
+            if self.ready("pe", _PE_ROWS.get(encoder, ())):
+                _run_pe(encoder, own)
+        self.summary()
+
+    def autotag(self) -> None:
+        from library.preprocess.caption_tree import has_uncaptioned
+
+        resized, source, tree = _tree_args(self.config)
+        # Asked first: a captioned dataset needs neither the tagger nor its fetch.
+        if resized.is_dir() and not has_uncaptioned(resized, source, **tree):
+            print("  [preprocess] autotag: every image has a caption")
+            self.done.add("autotag")
+            return
+        if self.ready("autotag", _stage_rows("autotag")):
+            print("  [preprocess] autotag: Anima Tagger → images with no caption")
+            _execute("autotag", _autotag_request(self.config, self.own_args("autotag")))
+            self.done.add("autotag")
+
+    def latents(self, extra) -> None:
+        if not self.wants("vae") and not self.wants("demote"):
+            return
+        _release_stage_models()
+        step = "vae" if self.wants("vae") else "demote"
+        if not self.ready(step, ("anima_vae",)):
+            return
+        if step == "vae":
+            _run_vae(extra, demote=self.demote)
+        else:
+            _run_demote(extra)
+
+    def position(self) -> None:
+        from dataclasses import replace
+
+        req = _position_request(self.config, self.own_args("position"))
+        # --flatten and --from_report only edit text: no model, and all of it.
+        if not (req.flatten or req.from_report):
+            req = replace(req, skip_done=not self.redo("position"))
+            left = _images_left(req)
+            if not left:
+                print("  [preprocess] position: nothing to do")
+                self.done.add("position")
+                return
+            if not self.ready("position", _stage_rows("position")):
+                return
+            print(f"  [preprocess] position: SAM3 + tagger over {len(left)} captions")
+        _execute("position", req)
+        self.done.add("position")
+
+    def captions(self) -> None:
+        from anime_tools.captions.correction import find_tag_csv
+
+        rows = () if find_tag_csv(ROOT) else _stage_rows("correct")
+        if self.ready("captions", rows):
+            _run_captions(self.config, self.own_args("captions"))
+            self.done.add("captions")
+
+    def ocr(self) -> None:
+        from dataclasses import replace
+
+        from library.preprocess.caption_tree import clause_is_ocr
+
+        req = _ocr_request(self.config, self.own_args("ocr"))
+        req = replace(req, skip_done=not self.redo("ocr"))
+        left = _images_left(req)
+        if not left:
+            print("  [preprocess] ocr: nothing to do")
+            self.done.add("ocr")
+            return
+        if not self.ready("ocr", _stage_rows("ocr")):
+            return
+        resized, ocr_dir = ROOT / req.dst, ROOT / req.ocr_dir
+        read = {resized / rel for rel in left}
+        if self.wants("combine"):
+            self.ours = {
+                c.image
+                for c in self.captioned()
+                if c.image in read and clause_is_ocr(c, resized, ocr_dir)
+            }
+        print(
+            f"  [preprocess] ocr: AnimeText + VL reader over {len(left)} images "
+            f"→ {req.ocr_dir}"
+        )
+        _execute("ocr", req)
+        self.done.add("ocr")
+        if req.apply:
+            self.read = read
+
+    def combine(self) -> None:
+        from library.preprocess.caption_tree import combine_ocr
+
+        floors = {
+            "min_det": self.config.get("ocr_min_det"),
+            "min_glyph": self.config.get("ocr_min_glyph"),
+        }
+        floors = {k: v for k, v in floors.items() if v is not None}
+        changed = combine_ocr(
+            self.captioned(),
+            ROOT / _path("resized_image_dir", "post_image_dataset/resized"),
+            ROOT / _ocr_dir(),
+            fresh=self.fresh,
+            read=self.read,
+            ours=self.ours,
+            # Another floor is for the lines already attached too.
+            full=self.redo("combine") or bool(floors),
+            apply=not self.config.get("dry_run"),
+            **floors,
+        )
+        self.done.add("combine")
+        verb = "would change" if self.config.get("dry_run") else "updated"
+        print(f"  [preprocess] combine: {changed} captions {verb}")
+
+    def text(self, extra, *, overwrite: bool) -> None:
+        """Encode the revised captions. With every caption knob off and no
+        caption step run, ``make preprocess`` encodes the masters."""
+        resized = overwrite or bool(self.done) or _captions_enabled(self.config)
+        if resized and "captions" not in self.done:
+            from library.preprocess.caption_tree import mirror_missing
+
+            tree_dir, source, tree = _tree_args(self.config)
+            copied = mirror_missing(tree_dir, source, **tree)
+            print(f"  [preprocess] te: {copied} captions copied from the masters")
+        if overwrite and "--overwrite" not in extra:
+            extra = [*extra, "--overwrite"]
+        if self.ready("te", _te_rows()):
+            _run_te(extra, resized=resized)
+
+    def index(self) -> None:
+        """Built from the source captions: its readers need which tags an image
+        has, not their order."""
+        vocab = _path("caption_index_vocab", _CAPTION_INDEX_VOCAB)
+        if os.path.exists(vocab) or self.ready("index", ("tagger",)):
+            # Whole dataset in a chain: a subset would replace the full index.
+            _run_index(self.scoped_args("index"))
+
+    def summary(self) -> None:
+        if self.config.get("dry_run"):
+            print("  [preprocess] dry run: nothing written, no cache built.")
+        if not self.skipped:
+            return
+        print("\n  [preprocess] skipped, for want of a model:")
+        for step, why, fix in self.skipped:
+            print(f"    {step}: {why}. Get it: {fix}")
+        print("  Then run `make preprocess` again: finished caches are kept.")
+        lost = [s for s, _, _ in self.skipped if s in _REQUIRED_CACHES]
+        if lost:
+            raise SystemExit(
+                f"  [preprocess] training needs these caches: {', '.join(lost)}"
+            )
+
+
+def _step_list(value: str) -> tuple[str, ...]:
     import argparse
 
-    ap = argparse.ArgumentParser(prog="make caption-full ARGS=", add_help=False)
-    ap.add_argument("--dry_run", action="store_true", help="plan only (default: write)")
-    # Accepted and ignored (the other caption targets need it).
+    names = tuple(n for n in value.replace(",", " ").split() if n)
+    unknown = [n for n in names if n not in STEPS]
+    if unknown or not names:
+        raise argparse.ArgumentTypeError(
+            f"unknown step {', '.join(unknown) or '(none)'}; steps: {', '.join(STEPS)}"
+        )
+    return names
+
+
+def _chain_args(target: str, extra) -> tuple:
+    """``(namespace, leftover flags)`` for ``preprocess`` / ``preprocess-te``."""
+    import argparse
+
+    ap = argparse.ArgumentParser(
+        prog=f"make {target} ARGS=", add_help=False, allow_abbrev=False
+    )
+    steps = ap.add_argument_group("steps", ", ".join(STEPS))
+    steps.add_argument("--only", type=_step_list, help="run these steps (comma list)")
+    steps.add_argument("--skip", type=_step_list, default=(), help="leave these out")
+    steps.add_argument("--skip_position", action="store_true")
+    steps.add_argument("--skip_ocr", action="store_true")
+    steps.add_argument("--no_te", action="store_true", help="captions, no encode")
+    ap.add_argument(
+        "--dry_run",
+        action="store_true",
+        help="plan the caption steps; nothing else runs and nothing is written",
+    )
+    # Accepted and ignored: the steps write unless --dry_run.
     ap.add_argument("--apply", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--path_pattern", default=_preprocess_path_pattern())
-    ap.add_argument("--skip_position", action="store_true")
-    ap.add_argument("--skip_ocr", action="store_true")
-    ap.add_argument("--ocr_min_det", type=float, default=None)
-    ap.add_argument("--ocr_min_glyph", type=float, default=None)
+    ap.add_argument("--path_pattern", "--path-pattern", help="subset glob")
+    ap.add_argument("--device", help="device of the caption models")
+    ap.add_argument("--ocr_min_det", type=float, help="detector floor of a line")
+    ap.add_argument("--ocr_min_glyph", type=float, help="glyph floor of a line, px")
     ap.add_argument(
         "--strip_symbols",
         action="store_true",
-        help="drop pictographs (♡ ★ ♪) from the OCR reads (default: kept)",
+        help="drop pictographs (♡ ★ ♪) from the OCR reads",
     )
-    ap.add_argument("--device", default=None)
+    if target == "preprocess":
+        ap.add_argument(
+            "--reconcile",
+            action="store_true",
+            help="only list caches stale for the configured target_res",
+        )
+        ap.add_argument(
+            "--delete", action="store_true", help="with --reconcile: remove them"
+        )
     ap.add_argument("-h", "--help", action="help")
-    return ap.parse_args(extra)
+    args, rest = ap.parse_known_args(extra)
+    if getattr(args, "delete", False) and not args.reconcile:
+        ap.error("--delete goes with --reconcile")
+    args.skip = {
+        *args.skip,
+        *(["position"] if args.skip_position else []),
+        *(["ocr"] if args.skip_ocr else []),
+        *(["te"] if args.no_te else []),
+    }
+    return args, rest
 
 
-def cmd_caption_full(extra):
-    """Position clauses -> OCR read -> OCR clause, over the resized captions.
+_JOB_ENV = (
+    "PRESET",
+    "METHOD",
+    "METHODS_SUBDIR",
+    "CONFIG_FILE",
+    "TARGET_RES",
+    "FREEFIT_MAX_RATIO",
+    "SIGMA_DEMOTE",
+)
 
-    The caption chain over the **derived** tree (GPU, daemon-routed as a single
-    job):
 
-    1. **position** — SAM3 + Anima Tagger write ``On the left, <tags>.`` into
-       ``post_image_dataset/resized/<rel>.txt`` and drop stale variant sidecars.
-    2. **ocr** — AnimeText + the manga VL reader write ``{stem}.ocr.txt`` under
-       ``post_image_dataset/ocr/``. Touches no caption.
-    3. **combine** — the OCR'd lines are attached to the caption and to every
-       variant line as trailing text clauses (``Japanese text reads as "…"``,
-       ``Japanese SFX reads as "…"``), held to the det/glyph floors.
+def _job_env() -> dict[str, str]:
+    """The env knobs these steps read, for the daemon job (which captures only
+    its own prefixes)."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k in _JOB_ENV or k.startswith(("CAPTION_", "PREPROCESS_"))
+    }
 
-    Position first because the combine parses the caption it lands on and keeps
-    its position clauses; OCR before the combine because the combine reads the
-    sidecars the OCR pass writes.
 
-    **Writes by default**: every step writes the derived, regenerable tree
-    (``post_image_dataset/resized`` and ``ocr/``), never ``image_dataset/``.
-    ``ARGS="--dry_run"`` plans instead.
-
-    Follow it with ``make preprocess-te``, which needs no ``--overwrite``: TE
-    caches are mtime-aware, so only the stems whose caption changed re-encode.
-
-    A **dry run of the whole chain reports the combine against the sidecars
-    already on disk**, not against the ones step 2 would have written — the
-    first ever dry run over a tree with no OCR tree shows no combined rows.
-
-    ``ARGS="--skip_position --skip_ocr --ocr_min_det 0.6"`` re-combines from the
-    sidecars already read, retuning the two floors without either GPU pass.
-    """
-    from ._common import _resolve_run_mode, run_command
-
-    mode, extra = _resolve_run_mode(extra)
-    if mode != "inline":
-        # One daemon job re-enters this target, so every stage runs in-process
-        # and the tagger / SAM3 load is paid once. Stall watchdog off: the VL
-        # reader's first-use fetch (~2.8 GB) prints nothing for minutes.
-        run_command(
-            "caption-full",
-            ["tasks.py", "caption-full", "--inline", *extra],
-            mode=mode,
-            stall_timeout=0,
-        )
-        return
-
-    args = _caption_full_args(extra)
-    args.apply = not args.dry_run
-    if not args.skip_position:
-        print("  [caption-full] position clauses: SAM3 + tagger → resized captions")
-        req = _caption_position_request(
-            ["--path_pattern", args.path_pattern, *(["--apply"] if args.apply else [])]
-            + (["--device", args.device] if args.device else [])
-        )
-        _execute("position", req)
-    if not args.skip_ocr:
-        print("  [caption-full] ocr: AnimeText + VL reader → post_image_dataset/ocr")
-        # SAM3 + the tagger are done with; the VL reader wants the VRAM.
-        _release_stage_models()
-        _execute(
-            "ocr",
-            _caption_ocr_request(
-                path_pattern=args.path_pattern,
-                apply=args.apply,
-                device=args.device,
-                strip_symbols=args.strip_symbols,
-            ),
-        )
-    print("  [caption-full] combine: OCR lines → text clauses on the resized captions")
-    _release_stage_models()
-    _execute(
-        "export",
-        _caption_combine_request(
-            apply=args.apply,
-            min_det=args.ocr_min_det,
-            min_glyph=args.ocr_min_glyph,
-        ),
+def _queue_chain(target: str, mode: str, extra, chain: _Chain) -> bool:
+    """Submit the run as one daemon job, which re-enters the target: the caption
+    stages then share a process, so SAM3 and the tagger load once. False when it
+    should run here: ``--inline``, already inside a job, or no step that uses the
+    GPU."""
+    if mode == "inline" or in_daemon_job() or not chain.steps - _CPU_STEPS:
+        return False
+    # Stall watchdog off: a first-use model fetch prints nothing for minutes.
+    run_command(
+        target,
+        ["tasks.py", target, "--inline", *extra],
+        mode=mode,
+        stall_timeout=0,
+        extra_env=_job_env(),
     )
-    if args.apply:
-        print(
-            "  [caption-full] captions rewritten — run `make preprocess-te` to "
-            "re-encode them (TE is mtime-aware; no --overwrite needed)."
-        )
-        _warn_if_te_would_read_the_master()
-    else:
-        print("  [caption-full] dry run — nothing written (--dry_run).")
-
-
-# Fetched on demand by `cmd_preprocess` (best-effort): the caption index it gates
-# feeds the i2i pair builders (`i2i_tasks/`).
-_CAPTION_INDEX_VOCAB = "models/captioners/anima-tagger-pixai/vocab.json"
+    return True
 
 
 def cmd_preprocess(extra):
-    """Full pipeline: resize -> VAE latents -> (caption stages) -> text
-    embeddings -> caption index (-> REPA PE features if ``use_repa=true``).
+    """Build everything training reads from image_dataset/. Steps, in order:
 
-    Chain order is pinned (and covered by a test): caption_autotag runs right
-    after resize because it *creates* the caption master every later caption
-    stage reads; position_clauses runs after the VAE pass, before TE, because
-    it writes the derived caption in ``resized/`` that TE encodes.
+      resize     images → post_image_dataset/resized/ (native aspect, token bands)
+      autotag    tag the images that have no caption (Anima Tagger)
+      vae        latents, then the demote siblings
+      demote     σ-lowres siblings alone (sigma_demote; runs inside vae)
+      position   "On the left, <tags>." clauses (SAM3 + tagger), only for new or
+                 changed images and captions
+      captions   implied-tag cut, correction, shuffle variants
+      ocr        read the text in new or changed images → post_image_dataset/ocr/
+      combine    attach the OCR lines to the captions as text clauses; a text
+                 clause you edited stays
+      te         text embeddings, only for captions that changed
+      index      caption_index.json for the i2i pair builders
+      pe         vision features, only with use_repa = true (or named)
+
+    Captions are rewritten in post_image_dataset/resized/, never in
+    image_dataset/. A model that is missing is downloaded; if it cannot be (SAM3
+    is gated), its step is skipped and listed at the end.
+
+    A step named with --only does every image again. Position clauses you wrote or
+    edited stay in either case.
+
+      make preprocess ARGS="--only vae,te"
+      make preprocess ARGS="--skip ocr,position"
+      make preprocess ARGS="--only pe --encoder pe"      one step takes its own flags
+      make preprocess ARGS="--only position --flatten"   undo the position clauses
+      make preprocess ARGS="--dry_run"                   plan the caption steps
+      make preprocess ARGS="--reconcile"                 list caches stale after a
+                                                         target_res change; --delete
+                                                         removes them
+
+    Turn a step off for good in configs/preprocess.toml: caption_autotag,
+    caption_position_clauses, caption_ocr, caption_implied. Other flags go to
+    resize, vae and te. Runs as one daemon job (--queue detaches, --inline stays
+    in this terminal).
     """
-    caption_config, extra = _caption_correction_config(extra)
-    extra = _pop_retired_lowres_args(extra)
-    # PE features are cached here only for `use_repa=true` (at the end); the
-    # checkpoint is checked before any GPU work.
-    encoder = _repa_pe_encoder()
-    if encoder is not None:
-        _require_repa_encoder_model(encoder)
-    cmd_preprocess_resize(extra, chained=True)
-    _run_caption_autotag_stage(caption_config)
-    # VAE/TE steps read on-disk shapes and do not accept the resize-only flags.
-    downstream = _pop_resize_only_args(extra)
-    _release_stage_models()
-    cmd_preprocess_vae(downstream)
-    _run_caption_position_stage(caption_config)
-    cmd_preprocess_te(downstream, caption_config=caption_config)
-    vocab = _path("caption_index_vocab", _CAPTION_INDEX_VOCAB)
-    if not os.path.exists(vocab):
-        # GUI users reach preprocess without `make download-models`.
-        print("  [preprocess] tagger vocab missing; fetching it for caption-index")
-        try:
-            from .downloads import cmd_download_tagger
+    mode, extra = _resolve_run_mode(extra)
+    args, rest = _chain_args("preprocess", extra)
+    if args.reconcile:
+        scope = ["--path_pattern", args.path_pattern] if args.path_pattern else []
+        _run_reconcile([*rest, *scope, *(["--delete"] if args.delete else [])])
+        return
+    chain = _Chain(args, rest, default_steps=STEPS)
+    if not _queue_chain("preprocess", mode, extra, chain):
+        chain.run()
 
-            cmd_download_tagger([])
-        except (SystemExit, OSError) as e:
-            print(f"  [preprocess] tagger vocab auto-download failed: {e}")
-    if os.path.exists(vocab):
-        # Built from source captions: consumers need tag presence, not order.
-        cmd_caption_index([])
-    else:
-        print(
-            f"  [preprocess] skipping caption-index: tagger vocab not found at "
-            f"{_CAPTION_INDEX_VOCAB} and auto-download failed. Run "
-            f"`make download-tagger`, then `make caption-index` "
-            f"(the i2i pair builders read it)."
-        )
 
-    # train.py errors without the REPA PE sidecars.
-    if encoder is not None:
-        print(f"  [preprocess] use_repa=true → caching REPA PE features ({encoder})")
-        if encoder == "pe_spatial":
-            cmd_preprocess_pe_spatial([])
-        else:
-            cmd_preprocess_pe([])
+def cmd_preprocess_te(extra):
+    """Rebuild the captions in full, then re-encode every text embedding.
+
+    The caption steps of `make preprocess` (autotag, position, captions, ocr,
+    combine) over every image in post_image_dataset/resized/, done before or not,
+    then the TE cache with --overwrite. A caption that has position clauses keeps
+    them (`make preprocess ARGS="--only position --flatten"` takes them off first);
+    an edited text clause is replaced by the OCR read, and the old caption goes to
+    the image's .history.txt.
+
+      make preprocess-te ARGS="--skip_position --skip_ocr"   text only, no SAM3 / OCR
+      make preprocess-te ARGS="--only te"                    re-encode the captions as
+                                                             they are
+      make preprocess-te ARGS="--no_te"                      captions only
+      make preprocess-te ARGS="--dry_run"                    plan the captions
+      make preprocess-te ARGS="--skip_position --skip_ocr --ocr_min_det 0.6"
+                                                             re-attach the OCR lines
+                                                             under another floor
+
+    --path_pattern and --device apply to every step, --strip_symbols and the
+    --ocr_min_* floors to OCR; other flags go to the TE script. Runs as one daemon
+    job.
+    """
+    mode, extra = _resolve_run_mode(extra)
+    args, rest = _chain_args("preprocess-te", extra)
+    chain = _Chain(args, rest, default_steps=(*CAPTION_STEPS, "te"), full=True)
+    if _queue_chain("preprocess-te", mode, extra, chain):
+        return
+    if "te" in chain.steps:
+        # Before the GPU passes: a mistyped flag would otherwise surface after them.
+        from scripts.preprocess.cache_text_embeddings import build_parser
+
+        build_parser().parse_args(_te_argv(chain.extra, resized=True))
+    chain.run(overwrite_te=True)
 
 
 def cmd_preprocess_config(extra):

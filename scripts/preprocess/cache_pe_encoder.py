@@ -8,7 +8,7 @@ encoder's nearest-aspect bucket, runs a single forward, and saves
 ``{stem}_anima_{encoder}.safetensors`` into ``--cache_dir`` (or alongside
 the image when omitted). Skips already-cached entries (idempotent).
 
-Wrapped by ``make preprocess-pe`` (reads ``post_image_dataset/resized/``,
+Wrapped by ``make preprocess ARGS="--only pe --encoder pe"`` (reads ``post_image_dataset/resized/``,
 writes ``post_image_dataset/lora/``). CMMD validation reads the ``pe`` sidecars.
 
 The cache key matches what the encoder produces at training time:

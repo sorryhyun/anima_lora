@@ -175,7 +175,7 @@ def _load_pe_encoder(
         config_name="PE-Core-L14-336",
         repo_id=DL.PE_CORE_REPO,
         filename=DL.PE_CORE_FILENAME,
-        download_make_target="download-pe",
+        download_make_target="download-model ARGS=pe",
         dtype=dtype,
     )
 
@@ -189,7 +189,7 @@ def _load_pe_spatial_encoder(
         config_name="PE-Spatial-B16-512",
         repo_id="facebook/PE-Spatial-B16-512",
         filename="PE-Spatial-B16-512.pt",
-        download_make_target="download-pe-spatial",
+        download_make_target="download-model ARGS=pe-spatial",
         dtype=dtype,
     )
 
@@ -203,7 +203,7 @@ def _load_pe_spatial_l_encoder(
         config_name="PE-Spatial-L14-448",
         repo_id="facebook/PE-Spatial-L14-448",
         filename="PE-Spatial-L14-448.pt",
-        download_make_target="download-pe-spatial",
+        download_make_target="download-model ARGS=pe-spatial",
         dtype=dtype,
     )
 

@@ -278,8 +278,8 @@ class DreamBoothDataset(BaseDataset):
                 if not cond_stems:
                     raise FileNotFoundError(
                         f"No condition latents under {subset.cond_cache_dir!r} — run "
-                        f"the cond prep step first (e.g. `make easycontrol-preprocess "
-                        f"EASYADAPTER=colorize`)."
+                        f"the cond prep step first (e.g. `make i2i-preprocess "
+                        f"TASK=colorize`)."
                     )
                 pre = len(img_paths)
                 kept = [

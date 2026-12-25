@@ -344,8 +344,8 @@ class SigmaDemoter:
         logger.warning(
             "sigma_lowres: rule %d (%s:%s) passed its σ gate but the batch "
             "carries no sibling latent for that route — those steps fall "
-            "through to %s. Emit it with `make preprocess-demote "
-            'ARGS="--sigma_demote %s:%s"` (or list both routes in '
+            "through to %s. Emit it with `make preprocess "
+            "ARGS='--only demote --sigma_demote %s:%s'` (or list both routes in "
             "configs/preprocess.toml's sigma_demote). Warned once per rule.",
             rule,
             r[0],

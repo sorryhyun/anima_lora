@@ -10,8 +10,8 @@ destination · offline installed-probe. It holds the rows only the trainer needs
 Anima half) and concatenates `anime_tools.downloads` for the curation half. The
 package's own catalog skill is `../anime_tools/.claude/skills/model-catalog/SKILL.md`.
 
-**Add a weight by adding a row, not a command.** `make download-*`, `make download-list`
-and both GUI Models panels read the catalog; `resolve()` takes a name as **legacy alias →
+**Add a weight by adding a row, not a command.** `make download-models`, `make
+download-model` and both GUI Models panels read the catalog; `resolve()` takes a name as **legacy alias →
 pack id → row id** (so `pe` keeps its historical meaning), and raises `KeyError` naming
 the unknown token. **Loaders import their default paths from here** rather than spelling
 them.
@@ -32,10 +32,12 @@ than filtering rows.
 
 ```bash
 make download-models        # first-run set: DiT, TE, VAE, PE, CJK vocab pack, tagger, tag DB
-make download-list          # every row grouped by pack: installed / MISSING, repo, destination
+make download-model         # every row grouped by pack: installed / MISSING, repo, destination
 make download-model ARGS=ocr # by pack, legacy alias, or row id
 ```
 
-SAM3 (`masking`) and OCR are **opt-in** — not in the first-run set.
-`make download-anima-variant ARGS=Anima-2.9B-preview-v1` fetches a depth variant
-(no args lists them).
+SAM3 (`masking`), the tagger backbone and the OCR reader are not in the first-run set:
+`make preprocess` fetches what its steps need (SAM3 only with access granted). The `ocr` pack
+holds every reader; the one preprocessing reads with is `ocr_reader_18_v1_2` + `animetext_det`.
+`make download-model ARGS=Anima-2.9B-preview-v1` fetches a depth variant
+(no name lists them).

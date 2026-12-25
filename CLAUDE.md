@@ -40,7 +40,7 @@ Adding a dependency: `uv add --no-sync`, then `make sync` (same after a pin bump
 
 Run Python as `.venv/bin/python` (or `uv run --no-sync`); a bare `uv run` re-resolves and
 can fail on the torch index split. Weights are rows in the model catalog
-(`library/downloads.py`; `make download-list`).
+(`library/downloads.py`; `make download-model` with no name lists them).
 
 ## Running work
 
@@ -65,7 +65,7 @@ can fail on the torch index split. Weights are rows in the model catalog
   lines and breaks the next patch.
 - **Run the test suite at most twice per task** (here or in `../anime_tools`): once after
   the change, once after fixing what it caught, scoped to the affected test file. Say why
-  if a third run is needed. `make test-unit` runs pytest; `make test-core` runs the
+  if a third run is needed. `make test-unit` runs pytest; `make test-unit ARGS="-m core"` runs the
   tests marked `core`, the line-level invariants (map and admission rule: `tests/README.md`).
 - **pytest hides the GPU by default** (`tests/conftest.py` blanks `CUDA_VISIBLE_DEVICES`),
   so tests that need a card **skip** and a green run says nothing about them; read the
@@ -139,8 +139,8 @@ a caption** (`caption.split(",")` corrupts clauses) — use
 `anime_tools.captions.position_clauses` (`parse_caption` / `compose_caption`). The same
 tag captions feed MOSS, mapped onto its layout-JSON prompt at cache time.
 
-After any caption target (`captions` skill), re-cache the TE (`make preprocess-te` for
-Anima, the MOSS `cache` job).
+`make preprocess-te` rebuilds Anima's captions in full and re-encodes them; after another
+caption edit re-encode with `ARGS="--only te"` (`captions` skill), on MOSS with its `cache` job.
 
 ### i2i staging
 
@@ -150,7 +150,7 @@ Anima, the MOSS `cache` job).
 
 ### GUI and ComfyUI nodes
 
-PySide6 under `gui/` (`make gui`; `make gui-moss` / `gui-qwen` open the line windows,
+PySide6 under `gui/` (`make gui`; `LINE=moss` / `LINE=qwen` open the line windows,
 `gui/lines/`). Rules and recipes: `gui/CLAUDE.md` and the `gui-changes` skill.
 ComfyUI (`../comfy/`), SAM3 etc. live in the parent directory. `_vendor/` subsets: **regenerate with `make vendor-sync`, never `cp` by
 hand**, and before every node publish. Repo map: **`custom-nodes` skill**.
@@ -177,27 +177,28 @@ routing axes: `lora-routing` skill).
 - `make turbo` — DP-DMD distiller: bespoke loop under `scripts/distill_turbo/`, so
   `train.py` infra (compile cache, `--deterministic`, `print-config`) does not reach it.
   Ships on `int8 = "stream"` + `stream = "fp32"`.
-  Output is a normal LoRA — infer with `--infer_steps 4 --cfg 1.0` (`make test-turbo`).
+  Output is a normal LoRA — infer with `--infer_steps 4 --cfg 1.0` (`make test TURBO=1`).
   `docs/anima/methods/turbo.md`.
 - `make soup TARGET=<artist>` — seed soup on the `lora.toml` recipe, Phase 1 (uncond init) off by default (`[soup] no_uncond`), plain LoRA only.
 - Inference: `make test` (interactive) / `make gen` (daemon batch: grids, seed sweeps).
-  `SPECTRUM=1` / `MOD=1` / `NOLORA=1` compose into every `test-*` target.
+  `SPECTRUM=1` / `MOD=1` / `NOLORA=1` compose on both; `TURBO=1`, `HYDRA=1`, `MERGED=1`,
+  `EASYCONTROL=1` pick another kind of checkpoint on `make test`.
 - `--int8 fwd|full|stream` on training (off by default), and the boolean `inference.py --int8`
-  (`INT8=1` on `test-*`), run the frozen DiT's large linears as int8 GEMMs: LoRA-family networks; `blocks_to_swap` runs on
+  (`INT8=1` on `test` / `gen`), run the frozen DiT's large linears as int8 GEMMs: LoRA-family networks; `blocks_to_swap` runs on
   training, and `inference.py` has no swap on any base. Forward
   copies come from `<dit>_int8_gptq.safetensors` beside the DiT (catalog `anima_dit_int8`,
   fetched on first use), else round to nearest. `docs/anima/optimizations/int8.md`.
-- `--stream fp32|bf16` (fp32 by default; `STREAM=bf16` on `test-*`, `stream` in
+- `--stream fp32|bf16` (fp32 by default; `STREAM=bf16` on `test` / `gen`, `stream` in
   `configs/base.toml` for training) runs the stream, modulation, q / k norms, RoPE, embedder and
   head in fp32 around the block GEMMs; a seed renders differently on each. The block GEMMs are bf16
   in training (fp16 with `--block_dtype fp16`, experimental) and fp16 in generation (int8 off, on our FA2 wheel). EasyControl stays on bf16, with a warning. `library/anima/stream.py`, `docs/anima/optimizations/fp32_stream.md`.
-- `--decoder pixel_head` (`PIXEL=1` on `test-*` and `test-turbo`) decodes with the pixel head
+- `--decoder pixel_head` (`PIXEL=1` on `test` / `gen`, also with `TURBO=1`) decodes with the pixel head
   (`library/anima/pixel_head.py`, catalog `anima_pixel_head`) instead of the VAE; trained at
   shift-3 Euler 20–50 steps and the 4-step turbo, warns elsewhere. `docs/anima/inference/pixel_head.md`.
 - `make merge ADAPTER_DIR=… [MULTIPLIER=0.8]` bakes a LoRA / T-LoRA into the DiT;
   refuses Hydra-moe / postfix / prefix / register tokens / step-expert turbo heads unless `--allow-partial`.
 - `--sigma_lowres` (σ-demoted training, opt-in): the research line is archived but the
-  feature is live; needs `make preprocess-demote` siblings.
+  feature is live; needs the sibling latents the `vae` step emits (`sigma_demote`).
 
 ### Invariants
 
@@ -225,16 +226,21 @@ routing axes: `lora-routing` skill).
 
 ### Preprocessing and caches
 
-`make preprocess` = resize → autotag → VAE → position clauses → TE → caption index
-(→ REPA PE with `use_repa`); single stages `make preprocess-{resize,vae,te,pe}`,
-`make mask`. Orchestration lives in `library/preprocess/`, flags in
+`make preprocess` runs every step: resize → autotag (images with no caption) → VAE →
+position clauses → captions (implied cut, correction, variants) → OCR → combine → TE →
+caption index (→ REPA PE with `use_repa`), as one daemon job. `ARGS="--only vae,te"` /
+`--skip ocr` pick steps (`tasks.py preprocess --help`); `caption_autotag`,
+`caption_position_clauses`, `caption_ocr = false` turn one off. A step whose model cannot be
+fetched is skipped and listed at the end; any other failure ends the run. Masks: `make mask`.
+Orchestration lives in `library/preprocess/`, flags in
 `scripts/preprocess/`. Resize is idempotent and size-aware; after a `target_res` tier
-change run `make preprocess-reconcile` (`ARGS="--delete"` to act). Caches in
+change run `make preprocess ARGS="--reconcile"` (add `--delete` to act). Caches in
 `post_image_dataset/lora/`: `{stem}_{WxH}_anima.npz`, `{stem}_anima_te.safetensors`,
-`{stem}_anima_pe.safetensors`. `make preprocess-te` runs the caption step first when any caption knob is on (it
-mirrors each master caption into `post_image_dataset/resized/` and applies the rewrites)
-and encodes from there; with every knob off it encodes the `image_dataset/` masters.
-TE caches invalidate on caption mtime only (`captions` skill).
+`{stem}_anima_pe.safetensors`. The caption steps write
+`post_image_dataset/resized/`, never `image_dataset/`, and TE encodes from there; with every
+caption knob off it encodes the masters. A rerun of `make preprocess` gives position and OCR only new
+or changed images (`--skip_done` of the `anime_tools` stages) and re-encodes by caption mtime;
+`make preprocess-te` rebuilds the captions and re-encodes all (`captions` skill).
 
 ### Methods
 
@@ -244,7 +250,7 @@ CNS and DAVE, which also run on MOSS: `docs/inference/`. Channel scaling (on by 
 
 | Method | Gotcha / pointer |
 |---|---|
-| **CJK vocab pack** — T5-side rows for JA / KO / ZH spans; `vocab_pack` in `configs/base.toml` (on by default) drives training, TE caching and inference | Changing the pack is invisible to the mtime check — `make preprocess-te ARGS=--overwrite`; TE caches carry the pack digest. `docs/anima/methods/cjk_vocab_pack.md` |
+| **CJK vocab pack** — T5-side rows for JA / KO / ZH spans; `vocab_pack` in `configs/base.toml` (on by default) drives training, TE caching and inference | Changing the pack is invisible to the mtime check — `make preprocess-te ARGS="--only te"`; TE caches carry the pack digest. `docs/anima/methods/cjk_vocab_pack.md` |
 | **Turbo** — DP-DMD, 4-step student (`huggingface.co/sorryhyun/anima-turbo-4step`) | see Commands; `docs/anima/structure/turbo.md` |
 | **EasyControl** — extended self-attn image conditioning, per-block cond LoRA + `b_cond` gate | source `easycontrol-dataset/` or the i2i staging tree. `docs/anima/experimental/easycontrol.md` |
 

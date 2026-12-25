@@ -3,15 +3,12 @@ Qt-free.
 
 This table holds only what is **not** a field of an ``anime_tools`` stage
 request: the dataset roots and scope (``source_image_dir``
-/ ``path_scope`` / ``preprocess_path_pattern``) and the trainer-side TE-cache
-knobs (``caption_shuffle_variants`` / ``caption_tag_dropout_rate``). The
+/ ``path_scope`` / ``preprocess_path_pattern``), the on/off switches of the
+chain's caption steps (``caption_autotag`` / ``caption_position_clauses`` /
+``caption_ocr``) and the trainer-side TE-cache knobs
+(``caption_shuffle_variants`` / ``caption_tag_dropout_rate``). The
 resize geometry and the caption mirror's rewrite knobs are drawn from the stage
 schemas by ``stage_form.py`` and persisted under ``[variant.stages.<stage_id>]``.
-
-The tab is cache-only: the curation stages (autotag, position clauses, SAM
-masks) run from the ``anime_tools`` panel, and the GUI pins their chain gates
-off (:data:`CURATION_GATES_OFF`) so a ``preprocess.toml`` that turns one on
-never starts a tagger / SAM3 pass from a cache build.
 
 The pure functions below derive default resolution, env / override export and
 ``[variant]`` elision from the table, so a new knob is one row + its widget.
@@ -37,14 +34,6 @@ DEFAULT_PREPROCESS_PATH_PATTERN = "*"
 DEFAULT_TE_SHUFFLE_VARIANTS = 4
 DEFAULT_TE_TAG_DROPOUT = 0.1
 
-# Chain gates of the curation stages, exported off by every GUI run: the tab
-# builds caches, the ``anime_tools`` panel curates. Env beats the config
-# chain in ``scripts/tasks/preprocess.py``.
-CURATION_GATES_OFF: dict[str, str] = {
-    "CAPTION_AUTOTAG": "0",
-    "CAPTION_POSITION_CLAUSES": "0",
-}
-
 # The key under ``[variant]`` holding the per-stage form values
 # (``[variant.stages.<stage_id>]`` — see ``stage_form.py``). Not a knob row:
 # listed in ``PREPROCESS_ONLY_KEYS`` so ConfigTab strips it from the training
@@ -56,10 +45,7 @@ Kind = Literal["bool", "int", "float", "str"]
 # them; they load as nothing and are dropped on the next save.
 RETIRED_KEYS = (
     "drop_lowres_images",  # resize lost its pixel floor (anime_tools 0.7.5)
-    # The curation chain gates, gone with the tab's curation sections.
-    "caption_position_clauses",
-    "caption_autotag",
-    "run_sam_mask",
+    "run_sam_mask",  # masks are the anime_tools panel's / `make mask`
 )
 
 DefaultFrom = Literal["const", "preprocess_toml", "gui_settings"]
@@ -75,7 +61,7 @@ Persist = Literal["if_changed", "if_changed_resolved", "if_truthy"]
 @dataclass(frozen=True)
 class Knob:
     key: str
-    section: str  # "image" | "text"
+    section: str  # "image" | "caption" | "text"
     kind: Kind
     default: object
     default_from: DefaultFrom = "const"
@@ -109,6 +95,19 @@ KNOBS: tuple[Knob, ...] = (
         DEFAULT_PREPROCESS_PATH_PATTERN,
         env="PREPROCESS_PATH_PATTERN",
         empty_fallback="const",
+    ),
+    # On unless preprocess.toml or the variant turns one off, like the CLI.
+    *(
+        Knob(
+            key,
+            "caption",
+            "bool",
+            True,
+            default_from="preprocess_toml",
+            env=key.upper(),
+            persist="if_changed_resolved",
+        )
+        for key in ("caption_autotag", "caption_position_clauses", "caption_ocr")
     ),
     Knob(
         "caption_shuffle_variants",
@@ -200,7 +199,7 @@ def to_env(values: dict, defaults: dict) -> dict[str, str]:
     A ``str`` for a float/int knob is exported verbatim (already user text).
     The stage forms travel separately (``PREPROCESS_STAGES_JSON``, see
     ``stage_form.STAGE_VALUES_ENV``)."""
-    env: dict[str, str] = dict(CURATION_GATES_OFF)
+    env: dict[str, str] = {}
     for knob in ENV_KNOBS:
         value = _with_empty_fallback(knob, values[knob.key], defaults)
         if knob.kind == "bool":

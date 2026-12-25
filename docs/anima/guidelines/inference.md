@@ -8,17 +8,18 @@
 
 ## 1. Just test what I trained
 
-Every `make test-*` target auto-picks the latest adapter in `output/ckpt/` and
+`make test` picks the latest adapter in `output/ckpt/` and
 runs it with the preset values below (`INFERENCE_BASE` in
 `scripts/tasks/_common.py`).
 
 ```bash
 make test                  # latest LoRA / T-LoRA
-make test-hydra            # latest HydraLoRA *_moe.safetensors (router-live)
-make test-merge            # a baked/merged DiT under MODEL_DIR= (no adapter)
+make test HYDRA=1          # latest HydraLoRA *_moe.safetensors (router-live)
+make test TURBO=1          # latest Turbo student, 4 steps, cfg 1.0
+make test MERGED=1         # a baked/merged DiT under MODEL_DIR= (no adapter)
 ```
 
-`SPECTRUM=1`, `MOD=1`, and `NOLORA=1` compose into every `test-*` target:
+`SPECTRUM=1`, `MOD=1`, and `NOLORA=1` combine on the latest-LoRA run:
 
 ```bash
 make test SPECTRUM=1       # + Spectrum acceleration
@@ -39,12 +40,12 @@ What `make test` runs:
 > `--guidance_scale 3.5`, `--attn_mode torch`). When you write a command by
 > hand, start from the `make test` values above.
 
-Correction / conditioning test targets (each composes with `SPECTRUM`/`MOD`):
+Correction / conditioning (`SMC_CFG=1` composes with `SPECTRUM` / `MOD`):
 
-| Target | Adds |
+| Command | Adds |
 |---|---|
-| `make test-smc-cfg` | SMC-CFG velocity-space correction |
-| `make test-easycontrol REF_IMAGE=…` | EasyControl image conditioning |
+| `make test SMC_CFG=1` | SMC-CFG velocity-space correction |
+| `make test EASYCONTROL=1 REF_IMAGE=…` | EasyControl image conditioning |
 
 ---
 

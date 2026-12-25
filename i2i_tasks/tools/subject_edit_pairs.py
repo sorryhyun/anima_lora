@@ -29,7 +29,7 @@ Contract (mirrors ``subject_pairs``):
 
 The delta captions are new text, so the shared LoRA TE cache does NOT apply:
 the blueprint routes ``text_cache_dir`` to ``{name}/text`` (inpaint-style) and
-``make easycontrol-preprocess EASYADAPTER=subject_edit`` runs the TE encode
+``make i2i-preprocess TASK=subject_edit`` runs the TE encode
 pass over the staged tree. VAE latents + PE still ride the shared cache.
 """
 
@@ -131,7 +131,9 @@ def mine_pairs(args) -> list[dict]:
     """Group solo single-character images; pick the minimal-delta cond partner."""
     index_path = REPO_ROOT / args.caption_index
     if not index_path.is_file():
-        raise SystemExit(f"{index_path} not found — run `make caption-index` first.")
+        raise SystemExit(
+            f"{index_path} not found — run `make preprocess ARGS='--only index'` first."
+        )
     image_meta = json.loads(index_path.read_text(encoding="utf-8"))["image_meta"]
     cache_dir = REPO_ROOT / args.lora_cache_dir
     resized_dir = REPO_ROOT / args.resized_dir

@@ -6,7 +6,7 @@ x_t's 2×2 latent patch, and writes a 16×16 RGB patch per token. No VAE is load
 
 ```bash
 make test PIXEL=1                 # base DiT, 28-step Euler, CFG 4
-make test-turbo PIXEL=1           # 4-step turbo, CFG 1
+make test TURBO=1 PIXEL=1           # 4-step turbo, CFG 1
 python inference.py … --decoder pixel_head [--pixel_head <file>]
 ```
 

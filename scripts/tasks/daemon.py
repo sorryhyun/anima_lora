@@ -691,7 +691,14 @@ def cmd_daemon_prune(extra):
 
 def cmd_runpod(extra):
     """RunPod pods: ``ARGS="gpus|ls|create|wait|ssh|stop|terminate …"``, forwarded
-    to ``python -m anima_daemon.runpod`` (``anima_daemon/runpod/cli.py``)."""
+    to ``python -m anima_daemon.runpod`` (``anima_daemon/README.md`` § RunPod pods).
+
+      gpus                                     price and stock
+      create --gpu ID [--gpu ID …] [--wait]    bills from here; --dry-run shows it
+      wait | ssh | stop | terminate <pod_id>
+
+    ``RUNPOD_API_KEY`` comes from the environment or ``.env``.
+    """
     from anima_daemon.runpod import cli as _rp_cli
 
     rc = _rp_cli.main(list(extra or []))

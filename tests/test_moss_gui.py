@@ -1,4 +1,4 @@
-"""``make gui-moss``: torch-free at launch, every language complete, the model
+"""``make gui LINE=moss``: torch-free at launch, every language complete, the model
 combo switches the whole plan."""
 
 from __future__ import annotations

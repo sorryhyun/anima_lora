@@ -5,7 +5,7 @@ The curation half is :mod:`anime_tools.downloads`: one
 the tag KB, the OCR stack…) carrying repo, files, destination and an **offline**
 installed probe. This module adds the rows only the trainer needs — the Anima
 base weights, PE-Core, the CJK vocab pack — as the same ``Asset`` kind, so
-``make download-*`` and the GUI read one list.
+``make download-model`` and the GUI read one list.
 
 Both halves land under ``<repo>/models`` because ``ANIMA_HOME`` is pinned to
 this checkout (below, and in ``scripts/tasks/_common.py``).
@@ -473,7 +473,7 @@ def anima_catalog() -> tuple[Asset, ...]:
             files=(ANIMA_PIXEL_HEAD_FILE,),
             subfolder=ANIMA_PIXEL_HEAD_SUBFOLDER,
             dest=models_dir() / ANIMA_PIXEL_HEADS_DIR,
-            used_by="inference.py --decoder pixel_head (PIXEL=1 on test-*)",
+            used_by="inference.py --decoder pixel_head (PIXEL=1 on make test / gen)",
             notes="~95 MB. Reads the DiT's last-step features and writes RGB in "
             "place of the VAE decode; trained on the base DiT at shift-3 Euler "
             "20-50 steps and the 4-step turbo LoRA. Fetched on first use.",
@@ -552,7 +552,7 @@ def anima_catalog() -> tuple[Asset, ...]:
             notes="~285 MB. `vocab_pack` in configs/base.toml points here by "
             'default (`""` turns it off); the loader fetches this row itself '
             "when the default is missing. Changing the pack needs "
-            "`make preprocess-te ARGS=--overwrite` for CJK captions; EN-only "
+            "`make preprocess-te ARGS='--only te'` for CJK captions; EN-only "
             "captions are unchanged either way.",
         ),
     )
@@ -585,8 +585,7 @@ def by_pack(rows: tuple[Asset, ...] | None = None) -> dict[str, tuple[Asset, ...
     return out
 
 
-# ``make download-<target>`` names (documented in `make help` and the
-# guidebooks) that are not pack ids, or mean something other than the pack of
+# Names ``make download-model ARGS=…`` takes (the guidebooks use them) that are not pack ids, or mean something other than the pack of
 # the same name:
 #
 # * ``pe`` — PE-Core *and* PE-Spatial; the ``pe`` pack is PE-Core alone.
@@ -615,8 +614,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
 # What a first-run `make download-models` fetches — the mandatory set: the
 # Anima base, PE-Spatial (the REPA feature cache), the tagger checkpoint, the
 # tag KB, and the CJK vocab pack, because ``configs/base.toml`` enables it. Not
-# "everything missing": SAM3 is gated and masking is opt-in (``make
-# download-sam3``), the OCR stack is opt-in (``make download-model ARGS=ocr``), and
+# "everything missing": SAM3 is gated (``make
+# download-model ARGS=sam3``), the tagger backbone and the OCR reader are fetched
+# by the first ``make preprocess`` that needs them, and
 # PE-Core only serves CMMD (off by default; its loader fetches it on first use).
 DEFAULT_SET: tuple[str, ...] = (
     "anima_dit",

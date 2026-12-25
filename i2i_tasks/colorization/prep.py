@@ -25,7 +25,7 @@ Run from the repo root::
 Via the task runner::
 
     make i2i-stage TASK=colorize   # stage 1 (mangafy)
-    make easycontrol-preprocess EASYADAPTER=colorize   # stages 2-4
+    make i2i-preprocess TASK=colorize   # stages 2-4
 """
 
 from __future__ import annotations
@@ -556,7 +556,7 @@ def stage_text(
             print(
                 "Warning: no copyright tags found in caption index "
                 f"({caption_index or 'default'}); copyright will not be kept. "
-                "Run `make caption-index` or pass --caption_index."
+                "Run `make preprocess ARGS='--only index'` or pass --caption_index."
             )
 
     if keep_copyright or keep_comic:

@@ -38,7 +38,7 @@ here too."""
 
 PACKAGE_WORKSPACE_EXCLUDED_DIR = "workspace/_excluded"
 """Where the anime_tools GUI keeps its ledger. Its rels are unioned into the
-resize skip list so a trainer-side ``make preprocess-resize`` never re-creates
+resize skip list so a trainer-side ``make preprocess ARGS="--only resize"`` never re-creates
 an image that was excluded in the package's own workspace."""
 
 

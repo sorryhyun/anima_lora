@@ -31,7 +31,6 @@ CURATION_PATHS: tuple[str, ...] = (
     # invoke ``python -m anime_tools.…``. ``anime_tools`` imports are allowed —
     # that is the dependency direction. The package's own boundary is guarded
     # by its ``tests/test_boundary.py``.
-    "scripts/tasks/tagger.py",
     "scripts/tasks/masking.py",
     "scripts/tasks/curate.py",
     # The SAM mask stage's legacy-prompts → ``masks`` translation (anime_tools

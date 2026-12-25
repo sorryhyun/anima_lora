@@ -40,8 +40,8 @@ One **frozen request dataclass per stage** (`ResizeRequest`, `AutotagRequest`,
 anime_tools.<pkg>.cli.<name>` is its shell — use it directly for the tagger CLIs that
 have no request yet (`make daemon-run ARGS="-m anime_tools.tagger.cli.train_sidecar …"`).
 
-The `make` targets (`preprocess-resize`, `mask`, `curate-group`, `caption-*`, `tagger`,
-`autotag`) keep their names and `--queue` routing. The rule for the wrappers in
+The `make` targets that run them are `preprocess`, `preprocess-te`, `caption-autotag`,
+`mask` and `curate-group`. The rule for the wrappers in
 `scripts/tasks/`: **build a request, never spell a flag.** `_common.execute_stage` runs it
 
 - **in-process** under a daemon job — one interpreter, one tagger/SAM3 load shared across

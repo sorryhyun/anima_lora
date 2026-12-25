@@ -46,6 +46,10 @@ STRINGS: dict[str, str] = {
         "进行覆盖裁剪。默认 4.0 与旧桶表最极端的宽高比一致，"
         "可阻止 1:5 / 1:6 等退化输入。"
     ),
+    "preprocess_caption_steps": "标注步骤",
+    "preprocess_caption_autotag": "为没有标注的图像打标",
+    "preprocess_caption_position_clauses": "添加位置子句 (SAM3)",
+    "preprocess_caption_ocr": "读取图像中的文字 (OCR)",
     "preprocess_text_caching": "缓存 (VAE + 文本)",
     "preprocess_caption_shuffle_variants": "每条标注的随机变体数 (N):",
     "preprocess_caption_shuffle_variants_tip": (
@@ -83,7 +87,7 @@ STRINGS: dict[str, str] = {
         "将触发词放在标注最前方。在此模式下，@no-artist 插入会根据现有作者"
         "标签和 no-artist 选项单独处理。"
     ),
-    "preprocess_run_te": "运行缓存 (VAE + 文本)",
+    "preprocess_run_te": "运行预处理",
     "preprocess_run_pe": "运行 PE 缓存",
     "preprocess_add_to_queue": "加入队列",
     "preprocess_queued": "已将 {label} 加入队列 (任务 {job_id}) — 可在队列标签页查看。",
@@ -383,7 +387,7 @@ STRINGS: dict[str, str] = {
     "visit_github": "访问 GitHub 页面",
     # Models dialog
     "models_title": "下载模型",
-    "models_intro": "训练 / 推理运行所需的权重, 按包分组显示。「下载首次运行套件」会获取 3 个 Anima 权重、PE-Spatial (REPA)、CJK 词表包(v2 起默认启用)、标注器检查点与标签 DB。SAM3(遮罩)与 OCR 是「策展」标签页中的可选包。文件保存于 models/ 下。",
+    "models_intro": "训练 / 推理运行所需的权重, 按包分组显示。「下载首次运行套件」会获取 3 个 Anima 权重、PE-Spatial (REPA)、CJK 词表包(v2 起默认启用)、标注器检查点与标签 DB。SAM3 与 OCR 阅读器在「策展」标签页中。预处理会用到两者: OCR 在首次运行时自动下载, 没有 SAM3(需申请访问权限)时只跳过位置子句。文件保存于 models/ 下。",
     "models_download_all": "下载首次运行套件",
     "models_download": "下载",
     "models_redownload": "重新下载",
@@ -403,7 +407,7 @@ STRINGS: dict[str, str] = {
     "moss_models_intro": "MOSS-Image 线的权重, 按包分组显示。「下载首次运行套件」只获取默认配置要加载且尚缺的部分: Base 包、INT8 文本编码器、INT8 DiT (合计约 41 GB)。SFT 与 fp8 文本编码器为可选。文件保存于 models/moss_image/ 下。",
     "models_first_run_installed": "✓ 首次运行套件已安装",
     "models_tab_curation": "策展 (anime_tools)",
-    "curation_models_intro": "策展各阶段所需权重, 按包分组显示 — 标注器、标签 DB、遮罩(SAM3, 可选)、OCR(可选)、分组。直接读取 anime_tools 目录。各阶段首次运行时也会自行获取, 这里只是把等待时间挪前。",
+    "curation_models_intro": "策展各阶段所需权重, 按包分组显示 — 标注器、标签 DB、SAM3(位置子句、遮罩)、OCR、分组。直接读取 anime_tools 目录。各阶段首次运行时也会自行获取, 这里只是把等待时间挪前。",
     "models_download_missing": "下载全部缺失项 ({n})",
     "models_all_installed": "✓ 全部已安装",
     "models_download_pack": "下载整包",
@@ -433,11 +437,11 @@ STRINGS: dict[str, str] = {
     "models_pack_tags": "Danbooru 标签 DB",
     "models_pack_tags_desc": "标注修正所参照的约 114k 行标签表及其英文说明。",
     "models_pack_masking": "遮罩",
-    "models_pack_masking_desc": "SAM3 主体遮罩(受限; v2 起遮罩为可选)以及位置阶段用于检测的主体软提示。",
+    "models_pack_masking_desc": "SAM3(需申请访问权限): 为预处理默认添加的位置子句找出主体, 并生成掩码损失所用的遮罩。还包含位置阶段用于检测的主体软提示。",
     "models_pack_ocr": "OCR",
-    "models_pack_ocr_desc": "AnimeText 文本块检测器与漫画 VL 阅读器(PaddleOCR-VL-1.6 基础 + SFX 微调)。可选。",
+    "models_pack_ocr_desc": "AnimeText 文本块检测器与漫画 VL 阅读器(PaddleOCR-VL-1.6 基础 + SFX 微调)。预处理用它们读取图像中的文字, 并自动下载所需的部分。",
     "models_pack_grouping": "分组",
-    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA 特征缓存 (preprocess-pe) 与近似图像分组塔。",
+    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA 特征缓存 (「运行 PE 缓存」) 与近似图像分组塔。",
     "model_danbooru_tags": "Danbooru 标签 DB — 标注顺序校正",
     "model_tagger": "Anima Tagger — pixai-tagger-v1.0 主干",
     # HuggingFace 认证（模型对话框）

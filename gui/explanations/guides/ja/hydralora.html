@@ -4,4 +4,4 @@
 <p><b>バリアント</b><br>
 &bull; <b>hydralora</b> &mdash; デフォルト 16GB 以上のプロファイル。<br>
 &bull; <b>hydralora-8gb</b> &mdash; 同じアーキテクチャの低 VRAM プロファイル (勾配チェックポインティング + オフロード); デフォルトで OOM になる場合はこちらを選択してください。</p>
-<p>学習するとアダプターの隣に <code>*_moe.safetensors</code> サイドカーが生成されます。ルーターライブ推論には両方のファイルが必要です (<code>make test-hydra</code> / ComfyUI の <i>Anima Adapter Loader</i>)。<code>cache_llm_adapter_outputs = true</code> が必要です。</p>
+<p>学習するとアダプターの隣に <code>*_moe.safetensors</code> サイドカーが生成されます。ルーターライブ推論には両方のファイルが必要です (<code>make test HYDRA=1</code> / ComfyUI の <i>Anima Adapter Loader</i>)。<code>cache_llm_adapter_outputs = true</code> が必要です。</p>

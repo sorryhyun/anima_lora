@@ -1108,7 +1108,7 @@ class TrainRequest(Request):
         "post_image_dataset/lora",
         "root of the Anima PE-Spatial sidecars "
         "(<root>/<source dir>/{stem}_anima_pe_spatial.safetensors; "
-        "make preprocess-pe-spatial writes them)",
+        "make preprocess ARGS='--only pe --encoder pe_spatial' writes them)",
         advanced=True,
     )
     int8: str = _f(

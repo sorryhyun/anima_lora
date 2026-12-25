@@ -1,4 +1,4 @@
-"""Inference entry-points for shipped methods (test / test-* commands).
+"""Inference entry-points: ``make test`` and ``make gen``.
 
 All variants share ``INFERENCE_BASE`` from ``_common`` and add method-specific
 flags.
@@ -48,10 +48,9 @@ def _pixel_flags() -> list[str]:
 
 
 def _base_test_args(*, lora_default: bool = True) -> list[str]:
-    """Build the shared ``inference.py`` argv prefix used by every ``test*`` command.
+    """Build the ``inference.py`` argv prefix ``test`` and ``gen`` share.
 
-    Honors these env levers so they compose uniformly across ``test`` and
-    ``test-smc-cfg``:
+    Honors these env levers, which compose:
 
     - ``NOLORA=1`` skips ``--lora_weight`` (bare DiT). When unset, ``lora_default``
       decides whether the caller wants a LoRA by default.
@@ -74,7 +73,9 @@ def _base_test_args(*, lora_default: bool = True) -> list[str]:
     - ``STREAM=bf16|fp32`` appends ``--stream`` (fp32 by default).
     - ``PIXEL=1`` appends ``--decoder pixel_head`` (decode with the pixel head, no
       VAE); ``PIXEL_HEAD=<file>`` points it at another head, ``PIXEL_SCALE=2`` reads
-      a ×2 head's 2× output. Also on ``test-turbo``.
+      a ×2 head's 2× output. Also with ``TURBO=1``.
+    - ``SMC_CFG=1`` appends ``--smc_cfg`` (sliding-mode CFG, arXiv:2603.03281, at its
+      defaults λ=5, α=0.2; ``--smc_cfg_lambda`` / ``--smc_cfg_alpha`` override).
     """
     args = list(INFERENCE_BASE)
     nolora_env = os.environ.get("NOLORA")
@@ -107,6 +108,8 @@ def _base_test_args(*, lora_default: bool = True) -> list[str]:
         args += ["--xattn_boost", boost]
         if band := os.environ.get("XATTN_BOOST_BAND", "").strip():
             args += ["--xattn_boost_band", band]
+    if _env_truthy("SMC_CFG"):
+        args += ["--smc_cfg"]
     return args
 
 
@@ -191,7 +194,37 @@ def _spd_flags() -> list[str]:
 
 
 def cmd_test(extra):
-    """Inference with the latest LoRA. See ``_base_test_args`` for env levers."""
+    """Render one prompt with the newest LoRA in output/ckpt/.
+
+    Pick another kind of checkpoint (one at a time):
+
+      make test TURBO=1          newest Turbo student, 4 steps, cfg 1.0
+      make test HYDRA=1          newest HydraLoRA *_moe.safetensors
+      make test MERGED=1         newest *_merged.safetensors in MODEL_DIR (output_temp)
+      make test EASYCONTROL=1    newest EasyControl weight; REF_IMAGE=<file>, else a
+                                 random reference. EASYADAPTER=<task> picks an i2i
+                                 task's weight and implies EASYCONTROL=1; PROMPT, NEG
+                                 and EC_SCALE apply
+      make test NOLORA=1         no LoRA, the bare DiT
+
+    On the newest-LoRA and NOLORA runs these combine (and on `make gen`):
+    SPECTRUM=1 (+ SEA=1), SPD=1, MOD=1, SMC_CFG=1, DAVE=1, FSG=1, XATTN_BOOST=<λ>,
+    INT8=1, STREAM=bf16, PIXEL=1 (also with TURBO=1). ARGS go to inference.py.
+    """
+    kinds = {
+        "TURBO": _test_turbo,
+        "HYDRA": _test_hydra,
+        "MERGED": _test_merged,
+        "EASYCONTROL": _test_easycontrol,
+    }
+    picked = [name for name in kinds if _env_truthy(name)]
+    if not picked and os.environ.get("EASYADAPTER", "").strip():
+        picked = ["EASYCONTROL"]
+    if len(picked) > 1:
+        print(f"  > {' and '.join(picked)} each pick a checkpoint: using {picked[0]}")
+    if picked:
+        kinds[picked[0]](extra)
+        return
     run([*_base_test_args(), *extra])
 
 
@@ -213,13 +246,14 @@ def cmd_gen(extra):
     run_command("gen", argv, mode=mode)
 
 
-def cmd_test_hydra(extra):
+def _test_hydra(extra):
+    """Inference with the newest HydraLoRA moe (router-live)."""
     # Uses the moe sibling (router-live); static-merge is auto-skipped in
     # library/inference/models.py:_is_hydra_moe detection.
     run([*INFERENCE_BASE, "--lora_weight", str(latest_hydra()), *extra])
 
 
-def cmd_test_merge(extra):
+def _test_merged(extra):
     """Inference with a baked (merged) DiT from MODEL_DIR (default 'output_temp').
 
     MODEL_DIR accepts either a directory (picks the latest
@@ -249,17 +283,7 @@ def cmd_test_merge(extra):
     run([*INFERENCE_BASE, "--dit", str(chosen), *extra])
 
 
-def cmd_test_smc_cfg(extra):
-    """Inference with latest LoRA + SMC-CFG (arXiv:2603.03281).
-
-    Production defaults (λ=5, α=0.2). Override via --smc_cfg_lambda /
-    --smc_cfg_alpha in extra. Honors SPECTRUM / MOD / NOLORA env levers
-    (see ``_base_test_args``).
-    """
-    run([*_base_test_args(), "--smc_cfg", *extra])
-
-
-def cmd_test_easycontrol(extra):
+def _test_easycontrol(extra):
     """Inference with latest EasyControl weight.
 
     Reference image is taken from REF_IMAGE env or the first positional arg.
@@ -275,10 +299,9 @@ def cmd_test_easycontrol(extra):
     via REF_IMAGE), and defaults to an EMPTY prompt (caption-free colorization).
 
     Examples:
-      python tasks.py test-easycontrol ref.png --prompt "a girl in a coffee shop"
-      REF_IMAGE=ref.png EC_SCALE=0.8 python tasks.py test-easycontrol
-      python tasks.py test-easycontrol         # random ref from easycontrol-dataset/
-      REF_IMAGE=manga.png EASYADAPTER=colorize python tasks.py test-easycontrol
+      make test EASYCONTROL=1 REF_IMAGE=ref.png EC_SCALE=0.8 PROMPT="a girl in a cafe"
+      make test EASYCONTROL=1                  # random ref from easycontrol-dataset/
+      make test EASYADAPTER=colorize REF_IMAGE=manga.png
     """
     adapter = (os.environ.get("EASYADAPTER") or "").strip()
     # Per-adapter inference table: weight prefix, output subdir, ref fallback dir,
@@ -345,8 +368,7 @@ def cmd_test_easycontrol(extra):
         ref_image = _random_ref_image(ref_fallback_dir) or ""
     if not ref_image:
         print(
-            "Usage: python tasks.py test-easycontrol <ref_image> [extra...]\n"
-            "   or: REF_IMAGE=path/to/ref.png python tasks.py test-easycontrol [extra...]\n"
+            "Usage: make test EASYCONTROL=1 REF_IMAGE=path/to/ref.png\n"
             f"   (no ref given and {ref_fallback_dir.name}/ is empty)",
             file=sys.stderr,
         )
@@ -388,7 +410,7 @@ def cmd_test_easycontrol(extra):
         print(f"  > Ref pasted: {ref_dst}")
 
 
-def cmd_test_turbo(extra):
+def _test_turbo(extra):
     """Inference with the latest Turbo student LoRA at 4 steps, cfg=1.0.
 
     CFG is baked into the student during distillation, so production inference
@@ -412,7 +434,7 @@ def cmd_test_turbo(extra):
             K = int(md.get("ss_turbo_step_expert_K", "4") or "4")
             infer_steps = str(K)
             print(
-                f"[test-turbo] per-step-expert checkpoint: pinning "
+                f"[test] per-step-expert checkpoint: pinning "
                 f"--infer_steps {K} (= trained head count). Override at your own "
                 "risk — heads beyond K repeat the last (quality) head."
             )

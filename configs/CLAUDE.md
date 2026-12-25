@@ -42,8 +42,8 @@ preprocess.toml at lowest priority (preset / method / CLI still override).
 - `target_res` is **inert at train time** (seeded for the snapshot only; how training gets
   its buckets: `bucketing` skill).
 - **`mask_dir` is load-bearing.** It is the single mask-root knob for `make mask` /
-  `make mask-clean`, `make preprocess-reconcile`, the GUI mask counter/overlay, the turbo
-  loop, and training — where it reaches every subset that doesn't name its own `mask_dir`
+  `make mask ARGS=--clean`, `make preprocess ARGS=--reconcile`, the GUI mask
+  counter/overlay, the turbo loop, and training — where it reaches every subset that doesn't name its own `mask_dir`
   via the BlueprintGenerator argparse fallback (`--mask_dir` overrides).
 
 Two gates keep a mask tree from enabling masking by itself:

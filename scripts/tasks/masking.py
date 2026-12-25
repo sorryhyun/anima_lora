@@ -191,10 +191,17 @@ def _sam_requests(resized_dir: Path, tmp_root: Path) -> list:
 
 
 def cmd_mask(extra):
-    """Run every SAM rule into a tempdir, merge, write to post_image_dataset/masks/."""
+    """Run every SAM3 rule of configs/sam_mask.yaml and write the merged masks to
+    post_image_dataset/masks/ (``mask_dir`` in configs/preprocess.toml).
+
+      make mask ARGS=--clean     remove that folder
+    """
+    if list(extra) == ["--clean"]:
+        _clean()
+        return
     if extra:
         raise SystemExit(
-            f"make mask takes no ARGS ({' '.join(extra)!r}); the knobs live in "
+            f"make mask takes only --clean ({' '.join(extra)!r}); the knobs live in "
             f"{SAM_CONFIG.relative_to(ROOT)}."
         )
     resized_dir = _resized_image_dir()
@@ -213,7 +220,7 @@ def cmd_mask(extra):
         )
 
 
-def cmd_mask_clean(_extra):
+def _clean() -> None:
     mask_dir = _mask_output_dir()
     if mask_dir.exists():
         shutil.rmtree(mask_dir)

@@ -63,7 +63,7 @@ them; the dataset blueprint reads them via `{resized_image_dir}` /
 | `resized_image_dir` | `post_image_dataset/resized` | Where `make preprocess` writes bucket-resized PNGs; what training reads images from. |
 | `lora_cache_dir` | `post_image_dataset/lora` | Flat, stem-keyed cache dir for VAE/TE/PE sidecars. |
 | `path_pattern` | `"*"` | `fnmatch` glob applied to each image's path relative to its subset's `image_dir`. `*` (or unset) = everything. OR-combine with `\|`: `char_a/*\|char_b/*`, or `*portrait*` for a substring. Applies to both training and validation enumeration. |
-| `target_res` | `[1024]` | Multi-scale free-fit tiers (allowed edges `512 768 896 1024 1280 1536`). Each image is assigned to the tier that resizes it the least. Preprocess-only — don't pass `--target_res` at training time; training reads its buckets from the cached latents. After changing a tier, run `make preprocess-reconcile` to drop the caches whose bucket moved. Set it in `configs/preprocess.toml` (see below). |
+| `target_res` | `[1024]` | Multi-scale free-fit tiers (allowed edges `512 768 896 1024 1280 1536`). Each image is assigned to the tier that resizes it the least. Preprocess-only — don't pass `--target_res` at training time; training reads its buckets from the cached latents. After changing a tier, run `make preprocess ARGS=--reconcile` to drop the caches whose bucket moved. Set it in `configs/preprocess.toml` (see below). |
 
 ## Optimizer & schedule
 
@@ -108,7 +108,7 @@ disk; training reads only the caches.
 | `masked_loss` | `false` | Zero the loss outside mask regions (e.g. exclude speech bubbles). **Off by default since v2** — run `make mask` and set this key; masks on disk are ignored (one log line) until it is set. Images without a mask are treated as all-ones. |
 | `palette_loss_weight` | `1.0` | Experimental, commented out in `base.toml`. Loss weight on the latent's four palette / light directions at σ ≥ 0.5; `1.0` is off, `0.3` is the tested value. A LoRA's gradient through them is mostly noise at high σ. Off by default: blind pairs read level with the plain loss. See `docs/anima/experimental/vae_calibrated_loss.md`. |
 | `palette_loss_schedule` | `"constant"` | Experimental, commented out in `base.toml`. `cosine` raises `palette_loss_weight` to `1.0` over the run on a half cosine; `constant` keeps it. |
-| `use_cmmd` | `false` | Validation signal. Validation is off by default (`validation_split_num = 0`, see blueprint below). When on, `use_cmmd = true` uses paired CMMD² (PE-Core MMD; needs `make preprocess-pe`), which tracks sample quality; `false` falls back to per-σ FM-MSE, which hasn't correlated with sample quality on Anima — prefer CMMD unless VRAM forces the fallback. |
+| `use_cmmd` | `false` | Validation signal. Validation is off by default (`validation_split_num = 0`, see blueprint below). When on, `use_cmmd = true` uses paired CMMD² (PE-Core MMD; needs `make preprocess ARGS="--only pe --encoder pe"`), which tracks sample quality; `false` falls back to per-σ FM-MSE, which hasn't correlated with sample quality on Anima — prefer CMMD unless VRAM forces the fallback. |
 
 ## Compile, attention, precision
 
@@ -199,7 +199,7 @@ method / CLI still override):
 - `mask_dir` applies to every dataset subset that doesn't set its own
   (`--mask_dir` overrides it), and only if the directory exists — otherwise
   training falls back to the legacy `masks/{merged,sam}` lookup. The same key
-  drives `make mask` / `make mask-clean`, `make preprocess-reconcile`, the GUI
+  drives `make mask` / `make mask ARGS=--clean`, `make preprocess ARGS=--reconcile`, the GUI
   mask counter and overlay, and the turbo distill loop.
 
 ---

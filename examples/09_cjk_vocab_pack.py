@@ -14,12 +14,12 @@ door it is one field:
 hooks the rows onto ``llm_adapter.embed`` (the module's state dict stays at the
 stock 32128 rows, so the pack composes with any checkpoint or DiT LoRA). Leave
 ``vocab_pack`` unset to follow the ``vocab_pack`` key in ``configs/base.toml``
-(``make download-vocab-pack`` fetches the shipped pack; ``""`` = off);
+(``make download-model ARGS=vocab-pack`` fetches the shipped pack; ``""`` = off);
 ``no_vocab_pack=True`` forces the stock tokenizer. Prompts with no routed
 character are unchanged by the pack.
 
 Run from the repo root after ``make download-models`` and ``make
-download-vocab-pack``:
+download-model ARGS=vocab-pack``:
 
     python examples/09_cjk_vocab_pack.py --prompt '1girl, solo, speech bubble. Text reads as "何言ってるの?".'
     python examples/09_cjk_vocab_pack.py --prompt "1girl, 고양이귀, 은발, 세일러복, 미소"
@@ -131,7 +131,7 @@ def main() -> None:
         "--pack",
         default=_ckpt.vocab_pack or DEFAULT_PACK_PREFIX,
         help="path prefix of the .safetensors/.json pair (default: base.toml "
-        "`vocab_pack`, else the `make download-vocab-pack` location)",
+        "`vocab_pack`, else the `make download-model ARGS=vocab-pack` location)",
     )
     p.add_argument("--save_path", default="output/tests/example_09.png")
     p.add_argument("--lora_weight", nargs="+", default=[])

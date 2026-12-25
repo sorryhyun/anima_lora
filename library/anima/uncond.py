@@ -144,13 +144,13 @@ def encode_uncond_crossattn(
 
 
 def load_uncond_crossattn(path: str, device, dtype) -> torch.Tensor:
-    """Load the ``T5("")`` sidecar staged by ``make preprocess-te`` as a
+    """Load the ``T5("")`` sidecar the text-encoder cache pass stages as a
     ``(1, seq, 1024)`` tensor on ``device`` in ``dtype``.
     """
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"Unconditional TE sidecar not found at {path!r}. "
-            f"Run `make preprocess-te` (or `python tasks.py preprocess-te`) first."
+            f"Run `make preprocess-te ARGS='--only te'` first."
         )
     sd = _load_safetensors(path)
     uncond = sd.get("crossattn_emb")

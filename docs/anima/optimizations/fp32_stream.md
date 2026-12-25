@@ -31,10 +31,10 @@ removes the per-step rounding of the sampler state.
 
 The `llm_adapter`, which turns the prompt into the cross-attention embedding once a prompt, computes
 in fp32 as well (`llm_adapter_fp32_`): its weights stay bf16, its attention runs on SDPA, and the
-embedding stays fp32 up to each block's `kv_proj`. `make preprocess-te` and the uncond sidecar write
+embedding stays fp32 up to each block's `kv_proj`. The text-embedding cache and the uncond sidecar store
 its output in fp16, which an fp16 `kv_proj` reads as it would the fp32 one, and training hands it to the
 DiT unrounded. Caches written before 2026-12-25 hold the bf16 adapter's output and still load; re-encode
-them with `make preprocess-te ARGS=--overwrite`. EasyControl's caches keep the bf16 adapter.
+them with `make preprocess-te ARGS="--only te"`. EasyControl's caches keep the bf16 adapter.
 
 ### fp16 blocks in generation
 

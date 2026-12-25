@@ -66,7 +66,7 @@ The validated production stack is fsg on the CFG++ substrate (`--cfgpp`,
 λ=1.5 default) — see proposal §0; the node's single `fsg` boolean enables exactly
 that stack.
 
-Composes into every `test-*` target like `SPECTRUM=1`/`MOD=1`/`DAVE=1`. Direct CLI:
+Set it on `make test` or `make gen`, like `SPECTRUM=1`/`MOD=1`/`DAVE=1`. Direct CLI:
 
 ```bash
 uv run python inference.py --fsg --fsg_band 0.45 0.85 --fsg_k 3 --fsg_d_sigma 0.1 [--fsg_gamma 4] ...

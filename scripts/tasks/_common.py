@@ -24,7 +24,7 @@ from anima_daemon.record import STATE_DONE, UNFINISHED_STATES
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# What counts as a REF_IMAGE for the test-* commands.
+# What counts as a REF_IMAGE for `make test EASYCONTROL=1`.
 _REF_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
@@ -668,13 +668,15 @@ def run_command(
     *,
     mode: str = "attach",
     stall_timeout: float | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> None:
     """Run a GPU command job through the daemon, attach-by-default.
 
-    For non-train GPU work (bench / ``test-*`` / ``gen``); modes as in
+    For non-train GPU work (bench, ``gen``, preprocessing); modes as in
     ``_resolve_run_mode``. ``argv`` excludes the interpreter (the daemon or
     the inline path prepends one). ``stall_timeout`` overrides the daemon's
-    120 s command-job stall budget (0 disables it).
+    120 s command-job stall budget (0 disables it). ``extra_env`` reaches the job
+    beyond the prefixes the daemon captures (``anima_daemon.config``).
     """
     if mode == "inline":
         run([PY, *argv], cwd=ROOT)  # the daemon's cwd, which the argv is written for
@@ -684,7 +686,7 @@ def run_command(
 
     cl = _daemon_client.ensure_daemon()
     job_id = cl.submit_command(
-        label=label, argv=list(argv), stall_timeout=stall_timeout
+        label=label, argv=list(argv), stall_timeout=stall_timeout, extra_env=extra_env
     ).get("job_id")
     if mode == "detach":
         _print_queued(cl, job_id, f"command={label}")

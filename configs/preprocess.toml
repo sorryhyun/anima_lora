@@ -4,8 +4,8 @@ target_res = [1024, 896]
 
 # Where `make mask` writes merged masks, and where training looks them up
 # ({stem}_mask.png, mirroring the resized/ subdir layout). Relative to the repo
-# root (absolute paths work too). Consumed by `make mask` / `make mask-clean`,
-# `make preprocess-reconcile`, the GUI mask counter/overlay, and — as the
+# root (absolute paths work too). Consumed by `make mask` (`--clean`
+# removes it), `make preprocess ARGS=--reconcile`, the GUI mask counter/overlay, and — as the
 # lowest-priority fallback under a subset's own `mask_dir` — training. Since v2
 # training only reads masks when `masked_loss = true` (configs/base.toml): with
 # it off, train.py strips `mask_dir` from every subset and logs one line, so a
@@ -18,7 +18,13 @@ caption_tag_dropout_rate = 0.1
 
 caption_tag_randomize_rate = 0.0
 
-caption_position_clauses = false
+# The caption steps of `make preprocess` that load a model. Each writes
+# post_image_dataset/, never image_dataset/. false turns one off (env: the same
+# name in capitals). A step whose model cannot be downloaded is skipped, and a
+# rerun gives position and OCR only new or changed images.
+caption_autotag = true            # tag images that have no caption (Anima Tagger)
+caption_position_clauses = true   # "On the left, <tags>." (SAM3, a gated download)
+caption_ocr = true                # quote the text in the image (manga OCR reader)
 
 # Cut a tag a more specific one already says (`long hair` beside `very long hair`,
 # `bow` beside a bowtie) from the revised captions before the variant sidecars.

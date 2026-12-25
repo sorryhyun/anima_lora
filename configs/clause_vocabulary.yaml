@@ -1,5 +1,5 @@
 # Which tags may enter a position clause — the tag-GROUP policy behind
-# `make caption-position` (v2 rewrite). Loaded by
+# `make preprocess ARGS="--only position"` (v2 rewrite). Loaded by
 # `anime_tools.captions.clause_vocabulary`; the group names must exist in the
 # tagger checkpoint's own `groups.yaml` (unknown ones are warned about at load,
 # because a typo here would silently disable a gate rather than fail).

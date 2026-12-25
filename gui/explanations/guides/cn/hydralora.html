@@ -4,4 +4,4 @@
 <p><b>变体</b><br>
 &bull; <b>hydralora</b> &mdash; 默认 16GB+ 配置。<br>
 &bull; <b>hydralora-8gb</b> &mdash; 相同架构，低显存配置（梯度检查点 + 卸载）；如果默认配置 OOM，请选此变体。</p>
-<p>训练会在适配器旁生成 <code>*_moe.safetensors</code> 附属文件；路由器实时推理需要两个文件（<code>make test-hydra</code> / ComfyUI <i>Anima Adapter Loader</i>）。需要 <code>cache_llm_adapter_outputs = true</code>。</p>
+<p>训练会在适配器旁生成 <code>*_moe.safetensors</code> 附属文件；路由器实时推理需要两个文件（<code>make test HYDRA=1</code> / ComfyUI <i>Anima Adapter Loader</i>）。需要 <code>cache_llm_adapter_outputs = true</code>。</p>

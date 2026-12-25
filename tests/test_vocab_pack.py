@@ -88,7 +88,7 @@ def test_the_shipped_default_is_fetched_when_missing(tmp_path: Path, monkeypatch
     assert fetched == ["vocab_pack"]
 
     # A custom path is never auto-fetched — the old error, with the hint.
-    with pytest.raises(FileNotFoundError, match="download-vocab-pack"):
+    with pytest.raises(FileNotFoundError, match="download-model ARGS=vocab-pack"):
         vp.resolve_pack_prefix(tmp_path / "custom" / "pack")
     assert fetched == ["vocab_pack"]
 
@@ -267,7 +267,7 @@ def _real_strategies():
 
     prefix = next((p for p in _REAL_PACKS if p.with_suffix(".json").exists()), None)
     if prefix is None:
-        pytest.skip("no vocab pack on disk (make download-vocab-pack)")
+        pytest.skip("no vocab pack on disk (make download-model ARGS=vocab-pack)")
     ckpt = default_checkpoints()
     if not Path(ckpt.text_encoder).exists():
         pytest.skip("Qwen3 text encoder not downloaded")

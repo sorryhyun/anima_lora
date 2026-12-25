@@ -35,8 +35,8 @@ colorize 的做法——你可以复用的思路：**真实的黑白漫画没有
 |---|---------|-------------------|--------------|
 | 1 | `i2i_tasks/<task>/` 项目 | `colorization/`（`mangafy*.py`、`prep.py`） | 构建并缓存参考图像（以及可选的较短文本缓存） |
 | 2 | `i2i_tasks/configs/<task>.toml` + `configs/easycontrol/<task>.toml` | `i2i_tasks/configs/colorize.toml` + `configs/easycontrol/colorize.toml` | 任务文件（`name` 标识符、可选的 `stage`、`[staging]`）和 EasyControl 描述符（`[preprocess]` / `[training]` 表、`[[datasets]]` 蓝图、可选的 `[variant]`） |
-| 3 | `scripts/tasks/training.py` 中的 `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | 让 `TASK=<task>` 在 `make i2i-stage` 中、`EASYADAPTER=<task>` 在 `easycontrol-preprocess` / `easycontrol` 中正常工作 |
-| 4 | `cmd_test_easycontrol` 中的 `_ADAPTERS`（`scripts/tasks/inference.py`） | `"colorize"` 那一行 | `make test-easycontrol` 用的检查点前缀、输出文件夹、参考图回退文件夹、空提示默认值 |
+| 3 | `scripts/tasks/training.py` 中的 `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | 让 `TASK=<task>` 在 `make i2i-stage` / `make i2i-preprocess` 中、`EASYADAPTER=<task>` 在 `make easycontrol` 中正常工作 |
+| 4 | `_test_easycontrol` 中的 `_ADAPTERS`（`scripts/tasks/inference.py`） | `"colorize"` 那一行 | `make test EASYCONTROL=1` 用的检查点前缀、输出文件夹、参考图回退文件夹、空提示默认值 |
 
 我们按顺序逐一讲解。这里没有任何内容需要改动 `networks/`。
 
@@ -180,7 +180,7 @@ _I2I_STAGES = {
 `_easyadapter()` 会拒绝没有 `i2i_tasks/configs/<task>.toml` 的任务；任务文件的 `stage` 若不在此 dict 中，则在 stage 时报错。
 `make easycontrol EASYADAPTER=<task>` 无需其他改动。
 
-**`scripts/tasks/inference.py`**（`cmd_test_easycontrol`）：在 `_ADAPTERS` 中添加一行：
+**`scripts/tasks/inference.py`**（`_test_easycontrol`）：在 `_ADAPTERS` 中添加一行：
 
 ```python
 "<task>": {
@@ -205,13 +205,13 @@ make i2i-stage TASK=<task> ARGS="--limit 8"
 make i2i-stage TASK=<task>
 
 # 2. Encode the caches. Idempotent.
-make easycontrol-preprocess EASYADAPTER=<task>
+make i2i-preprocess TASK=<task>
 
 # 3. Train (DiT frozen, adapter only).
 make easycontrol EASYADAPTER=<task>
 
 # 4. Inference — give it a real, in-distribution reference image.
-REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
+REF_IMAGE=path/to/condition.png make test EASYADAPTER=<task>
 #    Steer with text:  ... ARGS='--prompt "..."'
 ```
 
@@ -219,7 +219,7 @@ REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
 
 - 推理时参考图按原样做 VAE 编码，没有构建步骤。请输入你的构建器所模仿的对象
   （colorize：真实带网点的页面，而不是灰度照片）。
-- `make test-easycontrol` 总是传入 `--easycontrol_image_match_size`，
+- `make test EASYCONTROL=1` 总是传入 `--easycontrol_image_match_size`，
   它会选择与参考图宽高比匹配的 token 桶。
 - `--easycontrol_scale`（`EC_SCALE=`）决定输出对参考的遵循程度；
   `1.0` 是训练时的默认值。

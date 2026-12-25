@@ -1,6 +1,6 @@
 """Sidecar-line window — Preprocess + Train + Test over the daemon.
 
-One window class for the non-Anima lines (``make gui-qwen``, ``make gui-moss``).
+One window class for the non-Anima lines (``make gui LINE=qwen``, ``make gui LINE=moss``).
 A ``LineSpec`` names the line's torch-free request classes, scan helpers and
 strings; the forms are rendered from the requests (one widget per field,
 advanced ones folded), with a shared log and progress bar, and every action is
@@ -984,7 +984,7 @@ class LinePanel(DaemonJobMixin, QWidget):
 
 
 class LineWindow(QMainWindow):
-    """``make gui-qwen`` / ``make gui-moss``: one ``LinePanel`` in its own window."""
+    """``make gui LINE=qwen`` / ``make gui LINE=moss``: one ``LinePanel`` in its own window."""
 
     def __init__(self, spec: LineSpec):
         super().__init__()

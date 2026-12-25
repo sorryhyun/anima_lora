@@ -63,8 +63,8 @@ ERROR = broken repo path or unknown `make` target (pinned green by
 
 **Three blind spots it cannot see. These are where real staleness survives:**
 
-1. **Brace-form targets are skipped entirely.** `make preprocess-{resize,vae,te}`
-   captures as `preprocess-`, and a trailing `-` is dropped as brace shorthand.
+1. **Brace-form targets are skipped entirely.** `make daemon-{jobs,log,wait}`
+   captures as `daemon-`, and a trailing `-` is dropped as brace shorthand.
    A dead target inside a brace list is invisible — this is exactly how
    `preprocess-pooled` survived. **Expand every brace list by hand and check each
    member** against `tasks.py`.

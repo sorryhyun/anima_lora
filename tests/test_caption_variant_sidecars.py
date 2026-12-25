@@ -281,7 +281,7 @@ def _clause_corpus(tmp_path, master, derived):
 
 @pytest.mark.core
 def test_mirror_keeps_clauses_the_master_does_not_have(tmp_path):
-    """`caption-position` writes only ``resized/`` — a plain mirror would undo it."""
+    """The position step writes only ``resized/`` — a plain mirror would undo it."""
     src, dst = _clause_corpus(
         tmp_path,
         "1girl, blue hair, smile, @sincos",

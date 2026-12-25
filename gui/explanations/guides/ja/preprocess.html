@@ -1,5 +1,6 @@
 <h2 style='margin:0 0 10px 0; font-size:18px;'>前処理</h2>
-<p>このタブは学習が読むキャッシュを作成します:</p>
+<p>このタブはキャプションを整え、学習が読むキャッシュを作成します:</p>
 <p><b>キャッシング</b> &mdash; 画像を定数トークンバケットにリサイズし (または <i>フリーフィット</i>が有効な場合、トークンバンド内でネイティブアスペクト比サイズに &mdash; クロップなし)、Qwen3 + T5 を通じてキャプションをトークン化して、<code>{stem}_anima.npz</code> 潜在変数と <code>{stem}_anima_te.safetensors</code> サイドカーを書き込みます。<i>シャッフルバリアント</i> &gt; 0 の場合、各 TE キャッシュには N 個のキャプションが含まれ、データローダーが学習ステップごとに 1 つをサンプリングします (使用するには手法設定で <code>use_shuffled_caption_variants</code> を有効にしてください)。</p>
-<p><b>キュレーションは anime_tools で</b> &mdash; 自動タグ付け、位置節、SAM3/MIT マスクはこのタブではなく anime_tools パネルから実行します。<code>configs/preprocess.toml</code> で有効になっていても、このタブはそれらのステージを実行しません。<code>post_image_dataset/masks/</code> のマスクは手法設定で <code>masked_loss = true</code> のときだけ使われます。</p>
+<p><b>キャプションの工程</b> &mdash; テキストキャッシュを作る前に、キャプションのない画像にタグを付け、複数人のキャプションに位置節を加え(SAM3)、画像内の文字を読んでキャプションに引用します(OCR)。結果はすべて <code>post_image_dataset/</code> 以下に保存され、元のキャプションは変わりません。不要な工程はチェックを外してください。モデルは初回に取得し、取得できないモデルの工程は飛ばしてログの最後に表示します。</p>
+<p><b>マスク</b> &mdash; anime_tools パネルか <code>make mask</code> で作成します。<code>post_image_dataset/masks/</code> のマスクは手法設定で <code>masked_loss = true</code> のときだけ使われます。</p>
 <p style='color:#888; font-style:italic; margin-top:12px;'>左側のフィールドラベルをクリックすると説明がここに表示されます。</p>

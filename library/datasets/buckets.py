@@ -4,7 +4,7 @@ from typing import NamedTuple, Tuple
 
 # The free-fit tier / band / solver geometry is owned by ``anime_tools.buckets``
 # and re-exported here, so the package's resize stage and ``make
-# preprocess-resize`` land an image on the same ``(W, H)``. Trainer-only helpers
+# preprocess`` land an image on the same ``(W, H)``. Trainer-only helpers
 # stay below. Torch-free and numpy-free on the import path (numpy is imported
 # lazily inside BucketManager) so the GUI can read the tier table on the UI thread.
 from anime_tools.buckets import (  # noqa: F401 — re-exports

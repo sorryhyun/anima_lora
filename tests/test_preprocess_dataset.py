@@ -4,7 +4,7 @@ extracted from the ``preprocess/cache_*.py`` scripts (Phase 1 of
 
 These exercise the orchestration helpers without any model/encoder, so they
 run in the unit suite. End-to-end content parity for the PE cache is gated
-separately on ``make preprocess-pe`` (needs the encoder weights).
+separately on ``make preprocess ARGS="--only pe --encoder pe"`` (needs the encoder weights).
 """
 
 from __future__ import annotations
@@ -253,8 +253,8 @@ def test_count_pending_text_recaches_when_caption_is_newer(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 # Model-free end-to-end coverage for the loops moved into library/preprocess/
 # (item A of the proposal). cache_pe_features / cache_latents /
-# cache_text_embeddings need real encoders, so they stay gated on make
-# preprocess-*; these two need no model.
+# cache_text_embeddings need real encoders, so they stay gated on
+# make preprocess; these two need no model.
 # ---------------------------------------------------------------------------
 
 

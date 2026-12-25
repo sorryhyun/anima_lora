@@ -164,11 +164,11 @@ _DEFAULT_EASYCONTROL_HEADER = """\
 # pipeline lives under post_image_dataset/i2i/<name>/{staging,resized,cache,cond}
 # and checkpoints save as anima_easycontrol_<name>.
 #   make i2i-stage TASK=<task>                       # mine pair tree
-#   make easycontrol-preprocess EASYADAPTER=<task>   # [preprocess] → VAE/TE caches
+#   make i2i-preprocess TASK=<task>   # [preprocess] → VAE/TE caches
 # CLI flags override these. Paths support {CAPTION_CORPUS_DIR}/$VARS/~ expansion.
 
 # Resize + VAE/TE caching pass over the mined pair tree (read by
-# `make easycontrol-preprocess EASYADAPTER=<task>`). Native-res staging is
+# `make i2i-preprocess TASK=<task>`). Native-res staging is
 # resized into constant-token buckets under resized_dir (the training image_dir),
 # then VAE/TE-encoded into cache_dir. The image_dir/resized_dir/cache_dir/cond_dir
 # default to i2i/<name>/{staging,resized,cache,cond} (`name` in the task file) —

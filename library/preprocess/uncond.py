@@ -56,7 +56,7 @@ def stage_uncond_sidecar(
     ``<cache_dir>/_anima_uncond_te.safetensors``.
 
     Use :func:`stage_uncond_sidecar_with_models` when models are already
-    loaded (e.g. inside ``make preprocess-te``).
+    loaded (e.g. inside a text-embedding cache pass).
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
     out_path = cache_dir / UNCOND_TE_FILENAME
@@ -136,7 +136,7 @@ def ensure_uncond_crossattn(
     if not sidecar.exists():
         logger.info(
             f"T5('') uncond sidecar missing at {sidecar} — staging "
-            f"on demand (would normally be produced by `make preprocess-te`)."
+            f"on demand (would normally be produced by `make preprocess`)."
         )
         stage_uncond_sidecar(
             DEFAULT_UNCOND_DIR,

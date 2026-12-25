@@ -10,7 +10,7 @@ i2i_tasks/<task>/  ──make i2i-stage TASK=<task>──▶  post_image_dataset
              ┌──────────────────────────────────────────┴───────────────────┐
              ▼                                                              ▼
   EasyControl (Anima)                                          MOSS i2i (VAE reference on RoPE r)
-  make i2i-preprocess TASK=<task>   (= easycontrol-preprocess)  make i2i-preprocess TASK=<task> MODEL=moss
+  make i2i-preprocess TASK=<task>                               make i2i-preprocess TASK=<task> MODEL=moss
   make easycontrol EASYADAPTER=<task>                           → configs/moss/i2i/<task>/cache.toml
                                                                 → target latent + TE + {stem}.moss_ref
                                                                 scripts/moss/train.py on that cache
@@ -57,6 +57,5 @@ The EasyControl side of a task (`[preprocess]` / `[training]` knobs, the `[[data
 blueprint, the GUI `[variant]` block) is `configs/easycontrol/<task>.toml`; the miners
 (`near_twins`, `subject*`, `phash_edit`) rewrite its blueprint tail on every stage, and
 `near_twins` scaffolds it on a first run. MOSS-only tasks (`swap_text`) have none.
-`make easycontrol-staging EASYADAPTER=<task>` is an alias of `i2i-stage`.
 
 Adding a task: `ADAPTER_GUIDE.md`.

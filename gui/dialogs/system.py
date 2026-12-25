@@ -1,4 +1,4 @@
-"""Models / Update dialogs — wrappers around `python tasks.py download-* / update`.
+"""Models / Update dialogs — wrappers around `python tasks.py download-model / update`.
 
 Both are action buttons over a streaming log fed by ``StreamingProcess``; one
 job runs at a time per dialog.

@@ -130,7 +130,7 @@ def main() -> None:
             raise SystemExit(
                 f"--sigma_demote expects a single NATIVE:DEMOTE route, got "
                 f"{args.sigma_demote!r}. For several routes run one pass each, "
-                f"or use `make preprocess-demote` (it expands the comma list in "
+                f"or use `make preprocess ARGS='--only demote'` (it expands the comma list in "
                 f"configs/preprocess.toml)."
             ) from None
 

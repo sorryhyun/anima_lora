@@ -92,7 +92,7 @@ class EasyControlTab(ConfigTab):
 
         # Custom variants can't map onto the easycontrol route — hide "+ New".
         self.new_variant_btn.setVisible(False)
-        # test-easycontrol needs a REF_IMAGE the plain Test button can't supply.
+        # An EasyControl test needs a REF_IMAGE the plain Test button can't supply.
         self.test_btn.setVisible(False)
 
         self.adapter_guide_btn = action_button(
@@ -105,7 +105,7 @@ class EasyControlTab(ConfigTab):
             self._top_bar.indexOf(self.train_btn), self.adapter_guide_btn
         )
 
-        # EasyControl preprocessing is the bespoke easycontrol-preprocess, so it
+        # EasyControl preprocessing is the bespoke i2i-preprocess, so it
         # gets an explicit button before Train rather than ConfigTab's auto-chain.
         apply_variant(self.preprocess_btn, "info")
         self.preprocess_btn.clicked.connect(self._ec_start_preprocess)
@@ -370,9 +370,9 @@ class EasyControlTab(ConfigTab):
                 return
         if not confirm_existing_caches(self, self._ec_cache_dir()):
             return
-        argv = ["tasks.py", "easycontrol-preprocess"]
+        argv = ["tasks.py", "i2i-preprocess"]
         # Single GUI button runs the whole pipeline in one shot; --no-skip_mangafy
-        # re-enables the staging stage easycontrol-preprocess otherwise skips.
+        # re-enables the staging stage i2i-preprocess otherwise skips.
         if self._is_descriptor_variant(self._current_variant()):
             argv.append("--no-skip_mangafy")
         self._ec_launch(argv, "ec_preprocess")

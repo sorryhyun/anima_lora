@@ -28,7 +28,7 @@ sigma_demote = "1024:896,1024:768"
 ```
 
 ```bash
-make preprocess          # or: make preprocess-vae
+make preprocess          # or, for the latents alone: make preprocess ARGS="--only vae"
 ```
 
 Then train with the shipped recipe (combolate — the stacked router, each σ
@@ -240,13 +240,13 @@ separate file: `demoted_{H}x{W}`, where `(W, H)` is the free-fit bucket the
 image lands on in the demoted tier. Two routes never collide because their
 buckets differ. Consequences:
 
-- `make preprocess` / `make preprocess-vae` chain the emit once per route listed
+- `make preprocess` and its `vae` step alone (`ARGS="--only vae"`) chain the emit once per route listed
   in `sigma_demote`, so the sibling cache tracks images as they are added.
-- `make preprocess-demote` emits every route in `sigma_demote` (same source
+- `make preprocess ARGS="--only demote"` emits every route in `sigma_demote` (same source
   as the chain above), so the stacked router's two siblings both land from this
-  target too. `ARGS="--sigma_demote 1024:768"` overrides with an explicit route
+  step too. `ARGS="--only demote --sigma_demote 1024:768"` overrides with an explicit route
   (a comma list there is expanded into one pass each). Idempotent; requires
-  `preprocess-vae` to have run first.
+  the `vae` step to have run first.
 - The key lives outside the latents namespace, so the normal cached-latent
   loader never sees it — checkpoints and non-`--sigma_lowres` runs are
   untouched.

@@ -94,6 +94,7 @@ def submit_command(
     config_snapshot: Optional[dict] = None,
     config_file: Optional[str] = None,
     start: Optional[bool] = None,
+    stall_timeout: Optional[float] = None,
 ) -> dict:
     """Auto-start the daemon if needed and enqueue a plain task job.
 
@@ -101,7 +102,8 @@ def submit_command(
     never competes with a training run for the GPU. ``chain_train``
     (``{method, preset, methods_subdir}``) has the daemon enqueue that training
     job once this one succeeds, GUI open or not. ``start`` as in
-    :func:`submit_training`.
+    :func:`submit_training`. ``stall_timeout`` replaces the daemon's 120 s limit
+    on a silent command job (0 = none).
     """
     cl = ensure_daemon()
     return cl.submit_command(
@@ -112,6 +114,7 @@ def submit_command(
         config_snapshot=config_snapshot or None,
         config_file=config_file,
         start=start,
+        stall_timeout=stall_timeout,
     )
 
 

@@ -85,7 +85,7 @@ Via the task runner (knobs from ``i2i_tasks/configs/region.toml`` [staging] and
 ``configs/easycontrol/region.toml`` [preprocess])::
 
     make i2i-stage TASK=region   # stages 1-4
-    make easycontrol-preprocess EASYADAPTER=region   # stages 5-6
+    make i2i-preprocess TASK=region   # stages 5-6
 
 Contact sheets of the masks / paints / captions: ``contact_sheet.py`` next to
 this file.
@@ -175,7 +175,9 @@ def stage_select(
     from anime_tools.captions.position_clauses import parse_caption
 
     if not index_path.is_file():
-        raise SystemExit(f"{index_path} not found — run `make caption-index` first.")
+        raise SystemExit(
+            f"{index_path} not found — run `make preprocess ARGS='--only index'` first."
+        )
     image_meta = json.loads(index_path.read_text(encoding="utf-8"))["image_meta"]
 
     select: dict[str, dict] = {}

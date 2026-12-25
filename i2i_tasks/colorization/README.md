@@ -82,7 +82,7 @@ make i2i-stage TASK=colorize
 #    QA a few first:  make i2i-stage TASK=colorize ARGS="--limit 8"
 #    Inspect PNGs under post_image_dataset/i2i/colorize/staging/
 # 1b. Preprocess — cond latents, WB target latents, color-only text. Idempotent.
-make easycontrol-preprocess EASYADAPTER=colorize
+make i2i-preprocess TASK=colorize
 #    (re-stage inline:  ARGS="--no-skip_mangafy")
 
 # 2. Train (frozen DiT, adapter only).
@@ -90,11 +90,11 @@ make easycontrol EASYADAPTER=colorize
 
 # 3. Inference — a real B&W manga page as the control image (empty prompt).
 REF_IMAGE=post_image_dataset/resized/takaman_\(gaffe\)/7645571.png \
-    make test-easycontrol EASYADAPTER=colorize
+    make test EASYADAPTER=colorize
 #    Color steer:  ... ARGS='--prompt "pink hair, blue eyes, white dress"'
 ```
 
-`EASYADAPTER=colorize` in `test-easycontrol` loads the latest `anima_colorize*`
+`make test EASYADAPTER=colorize` loads the latest `anima_colorize*`
 checkpoint, saves to `output/tests/colorize/`, and defaults to an empty prompt.
 
 ### Appending a tag slice from the crawl pool
@@ -132,7 +132,7 @@ SLICE="--src $KO/resized --caption_src $KO/resized --mask_dir $KO/masks \
        --staging $KO/staging --cond_cache_dir $KO/cond \
        --target_cache_dir $KO/target --text_cache_dir $KO/text"
 make i2i-stage TASK=colorize ARGS="$SLICE"
-make easycontrol-preprocess EASYADAPTER=colorize ARGS="$SLICE"
+make i2i-preprocess TASK=colorize ARGS="$SLICE"
 ```
 
 Then add the slice as another `[[datasets.subsets]]` in

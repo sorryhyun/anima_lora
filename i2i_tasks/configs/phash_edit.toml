@@ -3,7 +3,7 @@ name = "phash_edit"
 # phash-mined aligned instruction edits:
 #
 #   make i2i-stage TASK=phash_edit   # mine the pair tree (this file)
-#   make easycontrol-preprocess EASYADAPTER=phash_edit   # resize + VAE/TE + cond
+#   make i2i-preprocess TASK=phash_edit   # resize + VAE/TE + cond
 #   make easycontrol            EASYADAPTER=phash_edit   # train
 #
 # The miner writes the dataset blueprint into configs/easycontrol/phash_edit.toml.

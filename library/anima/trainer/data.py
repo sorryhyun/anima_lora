@@ -281,15 +281,15 @@ def configure_dataset_features(
                 f"images have a {repa_encoder} PE feature cache "
                 f"(*_anima_{repa_encoder}.safetensors) — the REPA "
                 f"alignment loss would be a silent no-op. Run "
-                f"`make preprocess-pe ARGS='--encoder {repa_encoder}'` "
+                f"`make preprocess ARGS='--only pe --encoder {repa_encoder}'` "
                 f"first, or disable use_repa."
             )
         if present < total:
             logger.warning(
                 f"REPA: only {present}/{total} training images have a "
                 f"{repa_encoder} PE sidecar; the alignment term is skipped "
-                f"for batches missing one. Run `make preprocess-pe "
-                f"ARGS='--encoder {repa_encoder}'` to cover the rest."
+                f"for batches missing one. Run `make preprocess "
+                f"ARGS='--only pe --encoder {repa_encoder}'` to cover the rest."
             )
         logger.info(
             f"REPA: PE feature loading enabled (encoder={repa_encoder}); "

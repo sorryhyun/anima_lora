@@ -9,7 +9,7 @@ functionally identical to Anima-base at initialization; only the new layers were
 trained for preview-v1.
 
 ```bash
-make download-anima-variant ARGS=Anima-2.9B-preview-v1
+make download-model ARGS=Anima-2.9B-preview-v1
 ```
 
 ## What changes: depth only

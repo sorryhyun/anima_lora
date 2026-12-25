@@ -372,7 +372,7 @@ class AnimaTextEncoderOutputsCachingStrategy(TextEncoderOutputsCachingStrategy):
                         logger.warning(
                             "Loaded a legacy multi-variant TE cache without the "
                             "`v0_intact` marker (e.g. %s). Sampling uniformly "
-                            "across v0..v%d. Re-run `make preprocess-te` to "
+                            "across v0..v%d. Run `make preprocess-te ARGS='--only te'` to "
                             "regenerate caches with v0=pristine and "
                             "20%%/80%% weighted sampling.",
                             cache_path,
@@ -423,7 +423,7 @@ class AnimaTextEncoderOutputsCachingStrategy(TextEncoderOutputsCachingStrategy):
                 raise RuntimeError(
                     f"TE cache {cache_path!r} has neither 'crossattn_emb{sfx}' "
                     f"nor 'prompt_embeds{sfx}' — incompatible cache format "
-                    f"(keys: {sorted(keys)}). Re-run `make preprocess-te` to "
+                    f"(keys: {sorted(keys)}). Run `make preprocess-te ARGS='--only te'` to "
                     f"regenerate it."
                 )
 

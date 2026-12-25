@@ -16,7 +16,7 @@ Contract (mirrors ``i2i_tasks.tools.near_twins``):
     (+ ``.txt``) symlinks for every *target*, a ``pairs.json`` manifest beside
     it, and rewrites the ``[[datasets]]`` blueprint tail of the EasyControl
     descriptor (``--config-out``, default ``configs/easycontrol/<config stem>.toml``).
-  * ``--cond-only`` (the ``easycontrol-preprocess`` step) skips mining and
+  * ``--cond-only`` (the ``i2i-preprocess`` step) skips mining and
     (re)builds ``cond/`` from the manifest: for each pair, the cond member's
     shared-cache latent is symlinked under the TARGET's stem at the COND's
     bucket, matching ``_load_cond_latent``'s stem-glob fallback. Re-run it
@@ -113,7 +113,9 @@ def mine_pairs(args) -> list[dict]:
     """Group solo single-character corpus images and assign cond partners."""
     index_path = REPO_ROOT / args.caption_index
     if not index_path.is_file():
-        raise SystemExit(f"{index_path} not found — run `make caption-index` first.")
+        raise SystemExit(
+            f"{index_path} not found — run `make preprocess ARGS='--only index'` first."
+        )
     image_meta = json.loads(index_path.read_text(encoding="utf-8"))["image_meta"]
     cache_dir = REPO_ROOT / args.lora_cache_dir
 

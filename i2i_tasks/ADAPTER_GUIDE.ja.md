@@ -35,8 +35,8 @@ colorize のやり方 — 再利用できるアイデアです: **実際の白�
 |---|---------|-------------------|--------------|
 | 1 | `i2i_tasks/<task>/` プロジェクト | `colorization/` (`mangafy*.py`, `prep.py`) | 参照画像を作ってキャッシュする (任意で短いテキストキャッシュも) |
 | 2 | `i2i_tasks/configs/<task>.toml` + `configs/easycontrol/<task>.toml` | `i2i_tasks/configs/colorize.toml` + `configs/easycontrol/colorize.toml` | タスクファイル (`name` スラッグ、任意の `stage`、`[staging]`) と EasyControl ディスクリプター (`[preprocess]` / `[training]` テーブル、`[[datasets]]` 設計図、任意の `[variant]`) |
-| 3 | `scripts/tasks/training.py` の `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | `make i2i-stage` で `TASK=<task>` を、`easycontrol-preprocess` / `easycontrol` で `EASYADAPTER=<task>` を動くようにする |
-| 4 | `cmd_test_easycontrol` の `_ADAPTERS` (`scripts/tasks/inference.py`) | `"colorize"` の行 | `make test-easycontrol` 用のチェックポイント接頭辞、出力フォルダ、参照のフォールバックフォルダ、空プロンプトのデフォルト |
+| 3 | `scripts/tasks/training.py` の `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | `make i2i-stage` / `make i2i-preprocess` で `TASK=<task>` を、`make easycontrol` で `EASYADAPTER=<task>` を動くようにする |
+| 4 | `_test_easycontrol` の `_ADAPTERS` (`scripts/tasks/inference.py`) | `"colorize"` の行 | `make test EASYCONTROL=1` 用のチェックポイント接頭辞、出力フォルダ、参照のフォールバックフォルダ、空プロンプトのデフォルト |
 
 順番に見ていきます。どれも `networks/` を触りません。
 
@@ -184,7 +184,7 @@ _I2I_STAGES = {
 `_easyadapter()` は `i2i_tasks/configs/<task>.toml` が無いタスクを拒否し、タスクファイルの `stage` がこの dict に無い場合は stage 時に失敗します。
 `make easycontrol EASYADAPTER=<task>` にはこれ以上の編集は不要です。
 
-**`scripts/tasks/inference.py`** (`cmd_test_easycontrol`): `_ADAPTERS` に行を追加します:
+**`scripts/tasks/inference.py`** (`_test_easycontrol`): `_ADAPTERS` に行を追加します:
 
 ```python
 "<task>": {
@@ -209,13 +209,13 @@ make i2i-stage TASK=<task> ARGS="--limit 8"
 make i2i-stage TASK=<task>
 
 # 2. Encode the caches. Idempotent.
-make easycontrol-preprocess EASYADAPTER=<task>
+make i2i-preprocess TASK=<task>
 
 # 3. Train (DiT frozen, adapter only).
 make easycontrol EASYADAPTER=<task>
 
 # 4. Inference — give it a real, in-distribution reference image.
-REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
+REF_IMAGE=path/to/condition.png make test EASYADAPTER=<task>
 #    Steer with text:  ... ARGS='--prompt "..."'
 ```
 
@@ -224,7 +224,7 @@ REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
 - 推論時、参照はビルドステップなしでそのまま VAE エンコードされます。ビルダーが
   真似ようとしたものを入力してください (colorize: グレースケール写真ではなく、
   実際にスクリーントーンが入ったページ)。
-- `make test-easycontrol` は常に `--easycontrol_image_match_size` を渡し、
+- `make test EASYCONTROL=1` は常に `--easycontrol_image_match_size` を渡し、
   参照のアスペクト比に合うトークンバケットを選びます。
 - `--easycontrol_scale` (`EC_SCALE=`) は出力が参照にどれだけ従うかを決めます;
   `1.0` が学習時のデフォルトです。

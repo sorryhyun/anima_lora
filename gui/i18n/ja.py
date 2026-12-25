@@ -45,6 +45,10 @@ STRINGS: dict[str, str] = {
         "デフォルト 4.0 は旧バケットテーブルの最長の縦横比に合わせており、"
         "1:5 / 1:6 など極端な比率の入力をブロックします。"
     ),
+    "preprocess_caption_steps": "キャプションの工程",
+    "preprocess_caption_autotag": "キャプションのない画像にタグ付け",
+    "preprocess_caption_position_clauses": "位置節を追加 (SAM3)",
+    "preprocess_caption_ocr": "画像内の文字を読む (OCR)",
     "preprocess_text_caching": "キャッシュ (VAE + テキスト)",
     "preprocess_caption_shuffle_variants": "キャプションあたりのシャッフルバリアント数 (N):",
     "preprocess_caption_shuffle_variants_tip": (
@@ -85,7 +89,7 @@ STRINGS: dict[str, str] = {
         "トリガー語をキャプションの最初に置きます。このモードでは @no-artist 挿入は、"
         "既存アーティストタグの有無と no-artist オプションに従って別に動作します。"
     ),
-    "preprocess_run_te": "キャッシュ実行 (VAE + テキスト)",
+    "preprocess_run_te": "前処理を実行",
     "preprocess_run_pe": "PE キャッシュ実行",
     "preprocess_add_to_queue": "キューに追加",
     "preprocess_queued": "{label} をキューに追加しました (ジョブ {job_id}) — キュータブで確認できます。",
@@ -394,7 +398,7 @@ STRINGS: dict[str, str] = {
     "visit_github": "GitHub ページを開く",
     # Models dialog
     "models_title": "モデルのダウンロード",
-    "models_intro": "学習 / 推論の実行に必要な重みをパック単位で表示します。「初回セットをダウンロード」で Anima の重み 3 点、PE-Spatial (REPA)、CJK 語彙パック(v2 から既定で有効)、タガーのチェックポイント、タグ DB を取得します。SAM3(マスキング)と OCR は「キュレーション」タブの任意パックです。ファイルは models/ に保存されます。",
+    "models_intro": "学習 / 推論の実行に必要な重みをパック単位で表示します。「初回セットをダウンロード」で Anima の重み 3 点、PE-Spatial (REPA)、CJK 語彙パック(v2 から既定で有効)、タガーのチェックポイント、タグ DB を取得します。SAM3 と OCR リーダーは「キュレーション」タブにあります。どちらも前処理で使い、OCR は初回に自動で取得します。SAM3(利用承認が必要)がない場合は位置節だけを飛ばします。ファイルは models/ に保存されます。",
     "models_download_all": "初回セットをダウンロード",
     "models_download": "ダウンロード",
     "models_redownload": "再ダウンロード",
@@ -414,7 +418,7 @@ STRINGS: dict[str, str] = {
     "moss_models_intro": "MOSS-Image ラインの重みをパック単位で表示します。「初回セットをダウンロード」は既定の設定が読み込むもののうち、足りないものだけを取得します: Base パック、INT8 テキストエンコーダ、INT8 DiT (合計 約 41 GB)。SFT と fp8 テキストエンコーダは任意です。ファイルは models/moss_image/ に保存されます。",
     "models_first_run_installed": "✓ 初回セットをインストール済み",
     "models_tab_curation": "キュレーション (anime_tools)",
-    "curation_models_intro": "キュレーション各段階の重みをパック単位で表示します — タガー、タグ DB、マスキング(SAM3、任意)、OCR(任意)、グルーピング。anime_tools のカタログを直接読みます。各段階は初回実行時に自分で取得もするため、ここでは待ち時間を移すだけです。",
+    "curation_models_intro": "キュレーション各段階の重みをパック単位で表示します — タガー、タグ DB、SAM3(位置節・マスキング)、OCR、グルーピング。anime_tools のカタログを直接読みます。各段階は初回実行時に自分で取得もするため、ここでは待ち時間を移すだけです。",
     "models_download_missing": "未取得をすべてダウンロード ({n} 件)",
     "models_all_installed": "✓ すべてインストール済み",
     "models_download_pack": "パックをダウンロード",
@@ -444,11 +448,11 @@ STRINGS: dict[str, str] = {
     "models_pack_tags": "Danbooru タグ DB",
     "models_pack_tags_desc": "キャプション補正が照合する約 114k 行のタグ表と、その英語説明。",
     "models_pack_masking": "マスキング",
-    "models_pack_masking_desc": "SAM3 被写体マスク(ゲート付き; v2 からマスキングは任意)と、位置段階が検出に使う被写体ソフトプロンプト。",
+    "models_pack_masking_desc": "SAM3(利用承認が必要)。前処理が既定で付ける位置節の被写体を見つけ、マスク損失用のマスクを作ります。位置段階が検出に使う被写体ソフトプロンプトも含みます。",
     "models_pack_ocr": "OCR",
-    "models_pack_ocr_desc": "AnimeText テキストブロック検出器と漫画 VL リーダー(PaddleOCR-VL-1.6 ベース + SFX ファインチューン)。任意。",
+    "models_pack_ocr_desc": "AnimeText テキストブロック検出器と漫画 VL リーダー(PaddleOCR-VL-1.6 ベース + SFX ファインチューン)。前処理が画像内の文字を読むのに使い、必要なものは自動で取得します。",
     "models_pack_grouping": "グルーピング",
-    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA の特徴キャッシュ (preprocess-pe) と類似画像グルーピング用タワー。",
+    "models_pack_grouping_desc": "PE-Spatial-B16-512: REPA の特徴キャッシュ (「PE キャッシュ実行」) と類似画像グルーピング用タワー。",
     "model_danbooru_tags": "Danbooru タグ DB — キャプション順序補正",
     "model_tagger": "Anima Tagger — pixai-tagger-v1.0 バックボーン",
     # HuggingFace 認証 (モデルダイアログ)

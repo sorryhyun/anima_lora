@@ -15,7 +15,7 @@ that axis.
 For each chosen training caption `i`: condition on its cached TE, draw a
 **held-out** noise seed, render `gen_i`. Compare against the training set in
 pooled **PE-Spatial** cosine space (`{stem}_anima_pe_spatial.safetensors` — what
-`make preprocess` already writes for REPA; no `preprocess-pe` needed):
+`make preprocess` already writes for REPA; no extra PE pass needed):
 
 ```
 s_self[i]  = cos(gen_i, train_i)              # closeness to its own source

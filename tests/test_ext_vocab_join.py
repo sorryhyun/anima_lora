@@ -48,7 +48,7 @@ def _encs():
         return _CACHE["encs"]
     prefix = next((p for p in _REAL_PACKS if p.with_suffix(".json").exists()), None)
     if prefix is None:
-        pytest.skip("no vocab pack on disk (make download-vocab-pack)")
+        pytest.skip("no vocab pack on disk (make download-model ARGS=vocab-pack)")
     from library.anima.strategy import AnimaTokenizeStrategy
     from library.env import default_checkpoints
 

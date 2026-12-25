@@ -2,9 +2,8 @@
 
 Every row (repo, files, destination, installed-probe) lives in
 ``library/downloads.py`` for the Anima weights and in ``anime_tools.downloads``
-for the curation ones; this module only maps ``make download-<target>`` onto
-ids. Adding a weight means adding an ``Asset`` there, not a command here; the
-GUI's Models panels read the same two catalogs.
+for the curation ones. Adding a weight means adding an ``Asset`` there, not a
+command here; the GUI's Models panels read the same two catalogs.
 
 Every target skips when its destination files exist (GH #21): several rows
 move files out of ``hf``'s ``--local-dir`` layout, where the hub would re-pull
@@ -13,10 +12,8 @@ a failed component and reports the failures at the end.
 
 Rows group into **packs** (``DL.PACKS`` — Anima base / PE-Core / CJK vocab pack
 on the trainer side, tagger / tags / masking / OCR / grouping from the package);
-``make download-model`` takes a pack id, a legacy target alias or a row id.
-
-``download-anima-variant`` is not a catalog row: it picks one of the alternate
-base DiTs in ``ANIMA_VARIANTS``.
+``make download-model`` takes a pack id, an alias (``DL.GROUP_ALIASES``), a row id,
+or the name of an alternate base DiT (``ANIMA_VARIANTS``, not catalog rows).
 """
 
 from __future__ import annotations
@@ -27,11 +24,6 @@ from pathlib import Path
 from library import downloads as DL
 
 from ._common import ROOT, run
-
-
-# Re-exported for the GUI and the tests: the vocab pack's enable-string.
-VOCAB_PACK_REL = f"models/{DL.VOCAB_PACK_DIR}"
-VOCAB_PACK_STEM = DL.VOCAB_PACK_STEM
 
 
 def _force(extra) -> bool:
@@ -69,7 +61,7 @@ def _fetch(*names: str, extra=None) -> None:
         )
 
 
-def cmd_download_list(_extra):
+def _print_catalog() -> None:
     """Print every catalog row with its install state, grouped by pack — the
     offline probe, no network."""
     for pack_id, rows in DL.by_pack().items():
@@ -79,89 +71,31 @@ def cmd_download_list(_extra):
             mark = "✓ installed" if a.installed else "✗ MISSING  "
             print(f"  {mark}  {a.id:<17} {a.repo:<46} → {a.location}")
     print(f"\nPacks: {', '.join(DL.by_pack())}")
-    print(f"Legacy aliases: {', '.join(DL.GROUP_ALIASES)}")
-    print("Fetch by pack, alias or row id: make download-model ARGS='ocr sam3 pe_core'")
+    print(f"Aliases: {', '.join(DL.GROUP_ALIASES)}")
+    print(f"Other Anima base DiTs: {', '.join(ANIMA_VARIANTS)}")
+    print("Fetch by any of these names: make download-model ARGS='ocr sam3 pe_core'")
 
 
 def cmd_download_model(extra):
-    """``make download-model ARGS='<pack|alias|id>...'`` — the generic front door.
+    """Download models by name; no name lists every one and whether it is installed.
 
-    This is what the GUI's per-row and per-pack Download buttons run, for both
-    panels (``DL.resolve`` does the expansion).
+      make download-model
+      make download-model ARGS="sam3 ocr"               packs, aliases or row ids
+      make download-model ARGS=anima-turbo-v1.0         another Anima base DiT
+      make download-model ARGS="vocab-pack --force"     fetch again
+
+    The GUI's Download buttons run this too.
     """
     names = [a for a in (extra or []) if not a.startswith("-")]
     if not names:
-        cmd_download_list(extra)
+        _print_catalog()
         return
-    _fetch(*names, extra=extra)
-
-
-def cmd_download_sam3(extra):
-    _fetch("sam3", extra=extra)
-
-
-def cmd_download_pe(extra):
-    """PE-Core plus PE-Spatial — the REPA/grouping tower ships beside it."""
-    _fetch("pe", extra=extra)
-
-
-def cmd_download_pe_spatial(extra):
-    _fetch("pe_spatial", extra=extra)
-
-
-def cmd_download_tagger(extra):
-    """The Anima Tagger checkpoint — vocab, rules, thresholds, sidecar head.
-
-    Small (the weights are the gated backbone, which ``download-tagger-model``
-    adds). ``preprocess`` auto-calls this when the caption-index vocab is
-    missing.
-    """
-    _fetch("tagger", extra=extra)
-
-
-def cmd_download_tagger_model(extra):
-    """The whole tagger — the checkpoint above plus its backbone.
-
-    The backbone is ``pixai-labs/pixai-tagger-v1.0`` (Apache-2.0, public, at
-    the commit the checkpoint pins). A dbv4-backed checkpoint names the gated
-    GPL-3.0 caformer instead, which the user's own token downloads after
-    accepting the repo terms. Either lands in the **hub cache**, not under
-    ``models/``, because that is where the loader looks.
-    """
-    _fetch("tagger-model", extra=extra)
-
-
-def _download_danbooru_base(extra):
-    """Base CSV only — ``preprocess`` calls this when the tag KB is missing."""
-    _fetch("danbooru_tags", extra=extra)
-
-
-def cmd_download_danbooru_tags(extra):
-    """The Danbooru tag table for caption correction, both languages.
-
-    The Korean-description base CSV from Localsmile, then the English sibling
-    built by joining tag names against the ``isek-ai/danbooru-wiki-2024`` mirror
-    so the GUI tag-explanation tooltip works for non-Korean UIs.
-    """
-    _fetch("danbooru-tags", extra=extra)
-
-
-def cmd_download_vocab_pack(extra):
-    """The shipped CJK vocab pack (.safetensors + .json pair).
-
-    Part of ``download-models`` (``configs/base.toml`` enables it by default);
-    kept as its own target for a re-fetch.
-    """
-    _fetch("vocab-pack", extra=extra)
-    print(
-        f'  → configs/base.toml selects it with vocab_pack = "{VOCAB_PACK_REL}/'
-        f'{VOCAB_PACK_STEM}" (the v2 default; "" turns it off)'
-    )
-
-
-def cmd_download_anima(extra):
-    """Anima base — DiT + text encoder + VAE (~5 GB)."""
-    _fetch("anima", extra=extra)
+    variants = [n for n in names if n in ANIMA_VARIANTS]
+    rows = [n for n in names if n not in ANIMA_VARIANTS]
+    if rows:
+        _fetch(*rows, extra=extra)
+    if variants:
+        _fetch_variants(variants, extra)
 
 
 # Alternate base DiTs, as name -> (repo_id, path within the repo). The
@@ -197,23 +131,12 @@ ANIMA_VARIANTS = {
 }
 
 
-def cmd_download_anima_variant(_extra):
-    """Download an alternate Anima base DiT (aesthetic / turbo / preview)."""
-    names = [a for a in (_extra or []) if not a.startswith("-")]
-    if not names:
-        print("Usage: make download-anima-variant ARGS=<name> [<name>...]")
-        print("Available: " + ", ".join(ANIMA_VARIANTS))
-        return
-    unknown = [n for n in names if n not in ANIMA_VARIANTS]
-    if unknown:
-        raise SystemExit(
-            f"Unknown Anima variant(s): {', '.join(unknown)}\n"
-            f"Available: {', '.join(ANIMA_VARIANTS)}"
-        )
+def _fetch_variants(names: list[str], extra) -> None:
+    """Download alternate Anima base DiTs (aesthetic / turbo / preview / 2.9B)."""
     models = ROOT / "models"
     dst = models / "diffusion_models"
     finals = [dst / f"{n}.safetensors" for n in names]
-    if _skip(f"Anima variant(s) {', '.join(names)}", finals, _extra):
+    if _skip(f"Anima variant(s) {', '.join(names)}", finals, extra):
         return
     dst.mkdir(parents=True, exist_ok=True)
     # Group by repo so one `hf download` covers every variant from the same repo.
@@ -249,8 +172,8 @@ def cmd_download_models(extra):
     checkpoint, the tag KB.
 
     Not the whole catalog: SAM3 is gated and masking is opt-in
-    (``download-sam3``), and the OCR stack is opt-in
-    (``download-model ocr``). See ``DEFAULT_SET`` in ``library/downloads.py``.
+    (``download-model sam3``), and the OCR reader is fetched by the first
+    ``make preprocess``. See ``DEFAULT_SET`` in ``library/downloads.py``.
     """
     failed = DL.fetch_all(DL.resolve(DL.DEFAULT_SET), force=_force(extra))
     if not failed:

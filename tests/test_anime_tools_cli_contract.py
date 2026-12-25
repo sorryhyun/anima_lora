@@ -218,12 +218,13 @@ def test_caption_autotag_target_builds_autotag_request(monkeypatch):
     assert _build(_argv("anime_tools.stages.cli.autotag_captions", req)) == req
 
 
-def test_caption_position_target_builds_position_request(monkeypatch):
+def test_position_step_builds_position_request(monkeypatch):
     from scripts.tasks import preprocess
 
     monkeypatch.setattr(preprocess, "_path", _fake_path)
-    monkeypatch.delenv("PREPROCESS_PATH_PATTERN", raising=False)
-    req = preprocess._caption_position_request(["--path_pattern", "g/*", "--apply"])
+    req = preprocess._position_request(
+        {"path_pattern": "g/*"}, ["--min_instances", "3"]
+    )
 
     assert req.src == "image_dataset"
     assert req.path_pattern == "g/*"
@@ -239,13 +240,12 @@ def test_in_pipeline_stages_build_apply_requests(monkeypatch):
 
     monkeypatch.setattr(preprocess, "_path", _fake_path)
     config = {
-        "autotag_mode": "merge",
         "autotag_min_confidence": 0.35,
         "path_pattern": "a/*",
     }
     autotag = preprocess._autotag_request(config)
     assert (autotag.mode, autotag.min_confidence, autotag.apply) == (
-        "merge",
+        "missing",
         0.35,
         True,
     )
@@ -261,7 +261,6 @@ def test_preprocess_captions_builds_correct_request(monkeypatch):
     from scripts.tasks import preprocess
 
     calls = _capture(monkeypatch, preprocess)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
     for name in (
         "CAPTION_SHUFFLE_VARIANTS",
         "CAPTION_TAG_DROPOUT_RATE",
@@ -269,17 +268,15 @@ def test_preprocess_captions_builds_correct_request(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    preprocess.cmd_preprocess_captions(
-        ["--path_pattern", "g/*"],
-        caption_config={
+    preprocess._run_captions(
+        {
+            "path_pattern": "g/*",
             "correct_order": True,
             "insert_no_artist": True,
             "trigger_word": "@dataset-trigger",
             "trigger_at_front": True,
             "drop_groups": "meta,artist",
-            "position_clauses": False,
-            "autotag": False,
-        },
+        }
     )
 
     assert len(calls) == 1
@@ -321,7 +318,6 @@ def test_caption_chain_under_a_daemon_job_runs_in_process_and_releases(
 
     events: list = []
     monkeypatch.setattr(preprocess, "_path", _fake_path)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
     monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
     monkeypatch.setattr(preprocess, "_stage", lambda sid: _StubStage(sid, events))
     monkeypatch.setattr(
@@ -335,7 +331,21 @@ def test_caption_chain_under_a_daemon_job_runs_in_process_and_releases(
     monkeypatch.setenv("ANIMA_DAEMON_JOB_DIR", str(tmp_path))
     monkeypatch.setenv("CAPTION_AUTOTAG", "1")
     monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-    monkeypatch.delenv("ANIMA_HOME", raising=False)
+    monkeypatch.setenv("CAPTION_OCR", "0")
+    # Set first, so the value the chain fills in is taken back afterwards.
+    monkeypatch.setenv("ANIMA_HOME", "x")
+    monkeypatch.delenv("ANIMA_HOME")
+    monkeypatch.setattr(preprocess, "_missing_model", lambda _rows: None)
+    from library.preprocess import caption_tree
+
+    monkeypatch.setattr(caption_tree, "has_uncaptioned", lambda *_a, **_k: True)
+    monkeypatch.setattr(preprocess, "ROOT", tmp_path)
+    monkeypatch.setattr(_common, "ROOT", tmp_path)
+    monkeypatch.setattr(preprocess, "_path", lambda _key, default: default)
+    image = tmp_path / "post_image_dataset/resized/1.png"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"pixels")
+    image.with_suffix(".txt").write_text("2girls, smile")
 
     preprocess.cmd_preprocess_te([])
 
@@ -343,9 +353,9 @@ def test_caption_chain_under_a_daemon_job_runs_in_process_and_releases(
     assert kinds == [
         "autotag",
         "position",
+        "release",
         "drop_groups",
         "correct",
-        "release",
         "child",
     ]
     from anime_tools.stages.requests import (
@@ -357,11 +367,11 @@ def test_caption_chain_under_a_daemon_job_runs_in_process_and_releases(
 
     assert isinstance(events[0][1], AutotagRequest) and events[0][1].apply
     assert isinstance(events[1][1], PositionRequest) and events[1][1].apply
-    assert isinstance(events[2][1], DropGroupRequest) and events[2][1].implied
-    assert events[2][1].apply
-    assert isinstance(events[3][1], CorrectRequest) and events[3][1].no_correct
+    assert isinstance(events[3][1], DropGroupRequest) and events[3][1].implied
+    assert events[3][1].apply
+    assert isinstance(events[4][1], CorrectRequest) and events[4][1].no_correct
     assert events[5][1][1] == "scripts/preprocess/cache_text_embeddings.py"
-    assert Path(os.environ["ANIMA_HOME"]) == ROOT
+    assert Path(os.environ["ANIMA_HOME"]) == tmp_path
 
 
 # ----- resize --------------------------------------------------------------------
@@ -384,7 +394,7 @@ def test_preprocess_resize_builds_resize_request_from_config_and_args(
     for name in ("TARGET_RES", "PREPROCESS_PATH_PATTERN", "FREEFIT_MAX_RATIO"):
         monkeypatch.delenv(name, raising=False)
 
-    preprocess.cmd_preprocess_resize(["--overwrite"])
+    preprocess._run_resize(["--overwrite"])
 
     assert len(calls) == 1
     assert calls[0][2] == "anime_tools.stages.cli.resize_images"
@@ -428,7 +438,7 @@ def test_preprocess_resize_turns_curation_decisions_into_skip(monkeypatch, tmp_p
     )
     monkeypatch.setenv("ANIMA_HOME", str(tmp_path))
 
-    preprocess.cmd_preprocess_resize([])
+    preprocess._run_resize([])
 
     req = _build(calls[0])
     assert req.skip == ("a/skip.png", "b/move.png", "c/gone.png")
@@ -567,7 +577,7 @@ def test_caption_index_argv_keeps_the_trainer_output_path(monkeypatch):
 
     calls = _capture(monkeypatch, preprocess)
     monkeypatch.delenv("PREPROCESS_PATH_PATTERN", raising=False)
-    preprocess.cmd_caption_index([])
+    preprocess._run_index([])
 
     assert len(calls) == 1
     cmd = calls[0]

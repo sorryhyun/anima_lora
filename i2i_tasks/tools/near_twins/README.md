@@ -22,7 +22,7 @@ The miner is step 1 of a three-step EasyControl flow, driven by a task file
 # 1. Mine the pair tree + (re)write the dataset blueprint
 make i2i-stage TASK=near_twins
 # 2. Resize → VAE/TE cache the pairs, then symlink each _tags latent in as the cond
-make easycontrol-preprocess EASYADAPTER=near_twins
+make i2i-preprocess TASK=near_twins
 # 3. Train the EasyControl adapter on the mined pairs
 make easycontrol            EASYADAPTER=near_twins
 ```

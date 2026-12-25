@@ -29,7 +29,7 @@ from library.preprocess import (
 from library.runtime.argparse_groups import add_io_args
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     add_io_args(
         parser,
@@ -136,7 +136,11 @@ def main() -> None:
             "from the original source directory."
         ),
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     from library.anima import weights as anima_utils
     from library.anima.strategy import AnimaTextEncodingStrategy

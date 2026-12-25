@@ -46,6 +46,10 @@ STRINGS: dict[str, str] = {
         "old bucket table's most-elongated reach and blocks degenerate 1:5 / 1:6 "
         "inputs."
     ),
+    "preprocess_caption_steps": "Caption steps",
+    "preprocess_caption_autotag": "Tag images with no caption",
+    "preprocess_caption_position_clauses": "Position clauses (SAM3)",
+    "preprocess_caption_ocr": "Read text in images (OCR)",
     "preprocess_text_caching": "Caching (VAE + text)",
     "preprocess_caption_shuffle_variants": "Shuffle variants per caption (N):",
     "preprocess_caption_shuffle_variants_tip": (
@@ -87,7 +91,7 @@ STRINGS: dict[str, str] = {
         "@no-artist insertion follows the normal no-artist option and existing "
         "artist tags."
     ),
-    "preprocess_run_te": "Run caching (VAE + text)",
+    "preprocess_run_te": "Run preprocessing",
     "preprocess_run_pe": "Run PE caching",
     "preprocess_add_to_queue": "Add to queue",
     "preprocess_queued": "Queued {label} (job {job_id}) — watch it in the Queue tab.",
@@ -448,7 +452,7 @@ STRINGS: dict[str, str] = {
     "visit_github": "Visit GitHub page",
     # Models dialog
     "models_title": "Download Models",
-    "models_intro": "The weights a training or inference run needs, grouped by pack. 'Download the first-run set' fetches the three Anima weights, PE-Spatial (REPA), the CJK vocab pack (on by default since v2), the tagger checkpoint and the tag DB. SAM3 (masking) and OCR are opt-in packs on the Curation tab. Files are saved under models/.",
+    "models_intro": "The weights a training or inference run needs, grouped by pack. 'Download the first-run set' fetches the three Anima weights, PE-Spatial (REPA), the CJK vocab pack (on by default since v2), the tagger checkpoint and the tag DB. SAM3 and the OCR reader are on the Curation tab; preprocessing uses both, downloads OCR on first use, and skips position clauses without SAM3 (gated). Files are saved under models/.",
     "models_download_all": "Download the first-run set",
     "models_download": "Download",
     "models_redownload": "Re-download",
@@ -472,7 +476,7 @@ STRINGS: dict[str, str] = {
     "moss_models_intro": "Weights for the MOSS-Image line, grouped by pack. 'Download the first-run set' fetches what the defaults load and only what is missing: the Base pack, the INT8 text encoder and the INT8 DiT (~41 GB in all). SFT and the fp8 text encoder are opt-in. Files are saved under models/moss_image/.",
     "models_first_run_installed": "✓ First-run set installed",
     "models_tab_curation": "Curation (anime_tools)",
-    "curation_models_intro": "Weights for the curation stages, grouped by pack — tagger, tag DB, masking (SAM3, opt-in), OCR (opt-in), grouping. Read straight from the anime_tools catalog. Each stage also fetches what it needs on first use; this only moves the wait.",
+    "curation_models_intro": "Weights for the curation stages, grouped by pack — tagger, tag DB, SAM3 (position clauses, masking), OCR, grouping. Read straight from the anime_tools catalog. Each stage also fetches what it needs on first use; this only moves the wait.",
     "models_download_missing": "Download all missing ({n})",
     "models_all_installed": "✓ Everything installed",
     "models_download_pack": "Download pack",
@@ -502,11 +506,11 @@ STRINGS: dict[str, str] = {
     "models_pack_tags": "Danbooru tag DB",
     "models_pack_tags_desc": "The ~114k-row tag table caption correction types against, and its English descriptions.",
     "models_pack_masking": "Masking",
-    "models_pack_masking_desc": "SAM3 subject masks (gated; masking is opt-in since v2), and the subject soft prompt the position stages detect with.",
+    "models_pack_masking_desc": "SAM3 (gated): finds the subjects for position clauses, which preprocessing adds by default, and draws masks for masked loss. Also the subject soft prompt the position step detects with.",
     "models_pack_ocr": "OCR",
-    "models_pack_ocr_desc": "The AnimeText text-block detector and the manga VL reader (PaddleOCR-VL-1.6 base + the SFX fine-tune). Opt-in.",
+    "models_pack_ocr_desc": "The AnimeText text-block detector and the manga VL reader (PaddleOCR-VL-1.6 base + the SFX fine-tune). Preprocessing reads the text in images with them and downloads the one it needs.",
     "models_pack_grouping": "Grouping",
-    "models_pack_grouping_desc": "PE-Spatial-B16-512: the REPA feature cache (preprocess-pe) and the near-twin grouping tower.",
+    "models_pack_grouping_desc": "PE-Spatial-B16-512: the REPA feature cache (Run PE caching) and the near-twin grouping tower.",
     "model_danbooru_tags": "Danbooru tag DB — caption order correction",
     "model_tagger": "Anima Tagger — pixai-tagger-v1.0 backbone",
     # HuggingFace authentication (Models dialog)

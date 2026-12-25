@@ -191,7 +191,6 @@ def test_saved_correct_form_builds_the_env_ladders_request(schemas, monkeypatch)
     from scripts.tasks import preprocess
 
     monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
     monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("4", "0.1", "0.0"))
     monkeypatch.delenv("ANIMA_DAEMON_JOB_DIR", raising=False)
     for name in ("PREPROCESS_PATH_PATTERN", "CAPTION_DROP_GROUPS"):
@@ -204,7 +203,8 @@ def test_saved_correct_form_builds_the_env_ladders_request(schemas, monkeypatch)
         preprocess, "_execute", lambda sid, req: built.append((sid, req))
     )
 
-    preprocess.cmd_preprocess_captions([])
+    config, _ = preprocess._caption_correction_config([])
+    preprocess._run_captions(config)
 
     # The implied cut (on by default) runs as drop_groups ahead of correct.
     assert [sid for sid, _ in built] == ["drop_groups", "correct"]

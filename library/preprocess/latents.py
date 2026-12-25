@@ -267,8 +267,8 @@ def cache_demoted_latents(
     Downscaling is in pixel space then re-encoded (SwD "strategy B"), not in
     latent space.
 
-    Requires the native latent cache to exist first (``make preprocess`` /
-    ``preprocess-vae``): an image without its native npz is counted in
+    Requires the native latent cache to exist first (the ``vae``
+    step): an image without its native npz is counted in
     ``stats.failed`` and skipped. Idempotent per-key; ``overwrite`` re-encodes.
     """
     from library.preprocess.images import resize_to_bucket

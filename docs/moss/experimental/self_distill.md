@@ -109,7 +109,7 @@ the latent's size (~1 vision row per 32² px) followed by every caption the stud
 (full, plain, variants), through Qwen3.5-9B with its vision tower. They are stamped with the
 captions, source, encoder and tail, and only changed files re-encode.
 
-**GUI** (`make gui-moss`, or `make gui` in MOSS mode):
+**GUI** (`make gui LINE=moss`, or `make gui` in MOSS mode):
 
 1. **Preprocess**: tick **distill_teacher** to write the teacher embeds after the TE and VAE
    passes (same `text_encoder` as the TE pass). Optional, see step 3.

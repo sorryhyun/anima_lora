@@ -680,7 +680,11 @@ def main():
             "No training items with cached TE + PE sidecars. The probe reads "
             f"'{{stem}}_anima_te.safetensors' and '{{stem}}{sidecar}' — run "
             "`make preprocess` on this dataset"
-            + ("" if args_cli.pe_encoder == "pe_spatial" else " (with preprocess-pe)")
+            + (
+                ""
+                if args_cli.pe_encoder == "pe_spatial"
+                else " and `make preprocess ARGS='--only pe --encoder pe'`"
+            )
             + "."
         )
     N = len(items)
@@ -692,7 +696,7 @@ def main():
         raise RuntimeError(
             f"PE pool ({ref_pool.shape[0]}) != items ({N}); some sidecars failed "
             "to load — the index alignment self/other relies on would be wrong. "
-            "Fill the PE cache (`make preprocess-pe`) and retry."
+            "Fill the PE cache (`make preprocess ARGS='--only pe --encoder pe'`) and retry."
         )
 
     # Choose the generated subset (NN search still spans all N).

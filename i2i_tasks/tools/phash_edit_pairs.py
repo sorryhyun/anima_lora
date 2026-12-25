@@ -20,7 +20,7 @@ Output shape
 ``pool/<artist>/<id>.<ext>`` — one symlink per **distinct** participating image
 — plus ``pairs.json``. The pool is what gets resized and VAE-encoded; every pair
 view is then materialized as symlinks over it by
-``make easycontrol-preprocess EASYADAPTER=phash_edit``:
+``make i2i-preprocess TASK=phash_edit``:
 
 * ``resized/<artist>/{pair}_no_tags.<ext>`` → the target's resized image, with a
   real ``.txt`` holding the **delta caption** (the only pair-specific artifact).
@@ -479,7 +479,7 @@ def build_colorize_pairs(
 ) -> list[dict]:
     """Synthetic colorize records: cond = mangafied B&W of the target.
 
-    The condition image does not exist yet — ``make easycontrol-preprocess``
+    The condition image does not exist yet — ``make i2i-preprocess``
     mangafies (XDoG + screentone, ``i2i_tasks/colorization``) each
     selected *resized* target into ``mono/`` and VAE-encodes it into
     ``mono_cache/``; the link step files that latent as the pair's cond. The
@@ -921,7 +921,7 @@ def main() -> None:
     )
     print(f"[phash_edit] blueprint rewritten in {cfg_out}")
     print(
-        "[phash_edit] next: make easycontrol-preprocess EASYADAPTER="
+        "[phash_edit] next: make i2i-preprocess TASK="
         f"{args.name}  →  make easycontrol EASYADAPTER={args.name}"
     )
 

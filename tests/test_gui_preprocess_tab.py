@@ -83,11 +83,10 @@ def test_preprocess_tab_source_dir_editable_and_persists():
 
 
 @pytest.mark.core
-def test_preprocess_tab_is_cache_only(monkeypatch):
-    """A ``preprocess.toml`` turning the curation stages on never reaches a
-    GUI run (env beats the config in ``tasks.py``), the job carries only the
-    cache-side stage forms, and an older GUI's curation tables survive a Save
-    untouched."""
+def test_caption_steps_follow_the_toml_and_reach_the_run(monkeypatch):
+    """The three caption steps are on unless ``preprocess.toml`` or the variant
+    turns one off; what the boxes show is what the run gets. An older GUI's
+    curation tables survive a Save untouched."""
     import json
 
     import toml
@@ -96,17 +95,14 @@ def test_preprocess_tab_is_cache_only(monkeypatch):
     from gui.tabs.preprocess import tab as preprocess_tab
 
     monkeypatch.setattr(
-        preprocess_tab,
-        "_load_preprocess_toml",
-        lambda: {"caption_position_clauses": True, "caption_autotag": True},
+        preprocess_tab, "_load_preprocess_toml", lambda: {"caption_ocr": False}
     )
     tab = None
-    with _temporary_custom_variant("__pytest_preprocess_cache_only__") as (
+    with _temporary_custom_variant("__pytest_preprocess_caption_steps__") as (
         variant,
         path,
     ):
         data = _load(path)
-        data["variant"]["caption_autotag"] = True
         data["variant"]["stages"] = {
             "masks_sam": [{"masks": ["ignore:text:bubble"]}],
             "autotag": {"mode": "merge"},
@@ -115,14 +111,22 @@ def test_preprocess_tab_is_cache_only(monkeypatch):
 
         tab = _make_tab()
         tab.set_variant(variant, method="lora")
+        shown = {
+            key: tab.widget(key).isChecked()
+            for key in ("caption_autotag", "caption_position_clauses", "caption_ocr")
+        }
+        assert list(shown.values()) == [True, True, False]
         env = tab.preprocess_env()
-        assert env["CAPTION_AUTOTAG"] == "0"
-        assert env["CAPTION_POSITION_CLAUSES"] == "0"
+        assert {k: env[k.upper()] == "1" for k in shown} == shown
         assert set(json.loads(env["PREPROCESS_STAGES_JSON"])) == {"resize", "correct"}
 
+        # Only what differs from the resolved default is written to the variant.
+        tab.widget("caption_position_clauses").setChecked(False)
+        assert tab.preprocess_env()["CAPTION_POSITION_CLAUSES"] == "0"
         assert tab._save_all()
         meta = _load(path)["variant"]
-        assert "caption_autotag" not in meta
+        assert meta["caption_position_clauses"] is False
+        assert "caption_autotag" not in meta and "caption_ocr" not in meta
         assert meta["stages"]["masks_sam"] == [{"masks": ["ignore:text:bubble"]}]
         assert meta["stages"]["autotag"] == {"mode": "merge"}
 

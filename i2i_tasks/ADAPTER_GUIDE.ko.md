@@ -35,8 +35,8 @@ colorize의 방식 — 재사용할 수 있는 아이디어입니다: **실제 �
 |---|---------|-------------------|--------------|
 | 1 | `i2i_tasks/<task>/` 프로젝트 | `colorization/` (`mangafy*.py`, `prep.py`) | 레퍼런스 이미지를 만들고 캐시 (선택적으로 짧은 텍스트 캐시도) |
 | 2 | `i2i_tasks/configs/<task>.toml` + `configs/easycontrol/<task>.toml` | `i2i_tasks/configs/colorize.toml` + `configs/easycontrol/colorize.toml` | 태스크 파일(`name` 슬러그, 선택적 `stage`, `[staging]`)과 EasyControl 디스크립터(`[preprocess]` / `[training]` 테이블, `[[datasets]]` 블루프린트, 선택적 `[variant]`) |
-| 3 | `scripts/tasks/training.py`의 `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | `make i2i-stage`에서 `TASK=<task>`가, `easycontrol-preprocess` / `easycontrol`에서 `EASYADAPTER=<task>`가 작동하게 함 |
-| 4 | `cmd_test_easycontrol`의 `_ADAPTERS` (`scripts/tasks/inference.py`) | `"colorize"` 행 | `make test-easycontrol`용 체크포인트 접두사, 출력 폴더, 레퍼런스 폴백 폴더, 빈 프롬프트 기본값 |
+| 3 | `scripts/tasks/training.py`의 `_I2I_STAGES` | `"colorize": {"stage": _colorize_stage, "preprocess": _colorize_preprocess}` | `make i2i-stage` / `make i2i-preprocess`에서 `TASK=<task>`가, `make easycontrol`에서 `EASYADAPTER=<task>`가 작동하게 함 |
+| 4 | `_test_easycontrol`의 `_ADAPTERS` (`scripts/tasks/inference.py`) | `"colorize"` 행 | `make test EASYCONTROL=1`용 체크포인트 접두사, 출력 폴더, 레퍼런스 폴백 폴더, 빈 프롬프트 기본값 |
 
 순서대로 살펴봅니다. 어느 것도 `networks/`를 건드리지 않습니다.
 
@@ -184,7 +184,7 @@ _I2I_STAGES = {
 `_easyadapter()`는 `i2i_tasks/configs/<task>.toml`이 없는 태스크를 거부하고, 태스크 파일의 `stage`가 이 dict에 없으면 stage 시점에 실패합니다.
 `make easycontrol EASYADAPTER=<task>`는 더 이상 편집할 필요가 없습니다.
 
-**`scripts/tasks/inference.py`** (`cmd_test_easycontrol`): `_ADAPTERS`에 행을 추가합니다:
+**`scripts/tasks/inference.py`** (`_test_easycontrol`): `_ADAPTERS`에 행을 추가합니다:
 
 ```python
 "<task>": {
@@ -209,13 +209,13 @@ make i2i-stage TASK=<task> ARGS="--limit 8"
 make i2i-stage TASK=<task>
 
 # 2. Encode the caches. Idempotent.
-make easycontrol-preprocess EASYADAPTER=<task>
+make i2i-preprocess TASK=<task>
 
 # 3. Train (DiT frozen, adapter only).
 make easycontrol EASYADAPTER=<task>
 
 # 4. Inference — give it a real, in-distribution reference image.
-REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
+REF_IMAGE=path/to/condition.png make test EASYADAPTER=<task>
 #    Steer with text:  ... ARGS='--prompt "..."'
 ```
 
@@ -223,7 +223,7 @@ REF_IMAGE=path/to/condition.png make test-easycontrol EASYADAPTER=<task>
 
 - 인퍼런스 시 레퍼런스는 빌드 단계 없이 그대로 VAE 인코딩됩니다. 빌더가 흉내 내려 했던 것을 입력하세요
   (colorize: 실제 스크린톤이 입혀진 페이지이지, 그레이스케일 사진이 아닙니다).
-- `make test-easycontrol`은 항상 `--easycontrol_image_match_size`를 전달하며, 이는
+- `make test EASYCONTROL=1`은 항상 `--easycontrol_image_match_size`를 전달하며, 이는
   레퍼런스의 종횡비에 맞는 토큰 버킷을 선택합니다.
 - `--easycontrol_scale` (`EC_SCALE=`)은 출력이 레퍼런스를 얼마나 따를지 정합니다;
   `1.0`이 학습 기본값입니다.

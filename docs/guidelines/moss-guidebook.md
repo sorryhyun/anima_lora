@@ -1,6 +1,6 @@
 # MOSS-Image LoRA Guidebook
 
-A guide to training and testing LoRAs for MOSS-Image in the GUI. Open it with `make gui` and set the top-bar **Model** dropdown to **MOSS-Image** (`make gui-moss` opens the same panel in its own window). The panel is in English, or in Chinese when the GUI language is Chinese.
+A guide to training and testing LoRAs for MOSS-Image in the GUI. Open it with `make gui` and set the top-bar **Model** dropdown to **MOSS-Image** (`make gui LINE=moss` opens the same panel in its own window). The panel is in English, or in Chinese when the GUI language is Chinese.
 
 The numbers below come from A/Bs on one style set (30 images of one artist) and from benchmarks on a 16 GB RTX 5070 Ti.
 

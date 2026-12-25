@@ -1,6 +1,6 @@
 """Resize a dataset directory into free-fit bucket resolutions.
 
-The resize pass is ``anime_tools.stages.resize``: ``make preprocess-resize`` runs it as a
+The resize pass is ``anime_tools.stages.resize``: ``make preprocess ARGS="--only resize"`` runs it as a
 ``ResizeRequest``. What stays here is the programmatic wrapper embedders and
 tests call — :func:`resize_to_buckets`, with the trainer's ``PreprocessStats``
 shape, ``curation_decisions`` (translated into the stage's ``skip`` set) and

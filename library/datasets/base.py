@@ -1249,7 +1249,7 @@ class BaseDataset(torch.utils.data.Dataset):
                     f"Condition latent cache missing for "
                     f"{image_info.absolute_path!r}: {npz_path} (and no free-fit "
                     f"sibling {stem_prefix}_*{suffix}). Run the cond prep step "
-                    f"first (e.g. `make easycontrol-preprocess EASYADAPTER=colorize`)."
+                    f"first (e.g. `make i2i-preprocess TASK=colorize`)."
                 )
             npz_path = matches[0]
             wxh = npz_path[: -len(suffix)].rsplit("_", 1)[1]  # "WWWWxHHHH"
@@ -1324,7 +1324,7 @@ class BaseDataset(torch.utils.data.Dataset):
 
     def _try_load_demoted_latent(self, info: ImageInfo) -> Optional[torch.Tensor]:
         """Sigma-demote sibling latent: the ``demoted_{H}x{W}`` key inside the
-        native npz (emitted by ``make preprocess-demote``). None when off-route,
+        native npz (emitted by ``make preprocess ARGS="--only demote"``). None when off-route,
         uncached, or the npz predates the emit — degrades to native, no crash."""
         return self._load_demoted_sibling(info, self._sigma_demote)
 
@@ -1361,7 +1361,7 @@ class BaseDataset(torch.utils.data.Dataset):
                 self._demote_warn_once(
                     route,
                     "sigma_lowres: no '%s' key (route %d:%d) in %s — run `make "
-                    "preprocess-demote` to emit the sibling latents; affected "
+                    "preprocess ARGS='--only demote'` to emit the sibling latents; affected "
                     "batches train native (warned once per route).",
                     key,
                     route[0],

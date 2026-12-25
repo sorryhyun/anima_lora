@@ -10,10 +10,9 @@ This is the byte-for-byte contract the ``knobs.py`` extraction (Phase 1) and
 the stage-form migration (P1–P3, regenerated
 2026-09-07 with the migrated keys — resize geometry, caption rewriting,
 autotag mode, SAM rules — moved out of the flat keys / env) must
-reproduce. Regenerated 2026-10-03 when the tab went cache-only: the autotag /
-position / SAM sections left, and every env pins ``CAPTION_AUTOTAG`` /
-``CAPTION_POSITION_CLAUSES`` to ``0`` (the populated ``preprocess.toml`` turns
-both on, so the pin shows). Regenerate deliberately, never to make a red run green::
+reproduce. The caption-step switches (``caption_autotag`` /
+``caption_position_clauses`` / ``caption_ocr``) are on in the bare scenario; the
+populated ``preprocess.toml`` turns two off. Regenerate deliberately, never to make a red run green::
 
     uv run python tests/test_gui_preprocess_characterization.py --write
 """
@@ -53,7 +52,8 @@ SCENARIOS: dict[str, dict[str, dict]] = {
             "min_pixels": 250000,
             "caption_shuffle_variants": 9,
             "caption_tag_dropout_rate": 0.9,
-            "caption_position_clauses": True,
+            "caption_position_clauses": False,
+            "caption_ocr": False,
             "caption_autotag": True,
             "caption_autotag_mode": "merge",
             "caption_autotag_min_confidence": 0.35,
@@ -78,6 +78,8 @@ def _flip_every_knob(tab) -> None:
     tab.widget("freefit_max_ratio").setValue(2.25)
     tab.image_section.widgets["overwrite"].setChecked(True)
     tab.image_section.widgets["workers"].setValue(2)
+    for key in ("caption_autotag", "caption_position_clauses", "caption_ocr"):
+        tab.widget(key).setChecked(not tab.widget(key).isChecked())
     tab.widget("caption_shuffle_variants").setValue(11)
     tab.widget("caption_tag_dropout_rate").setText("0.45")
     tab.widget("no_correct").setChecked(not tab.widget("no_correct").isChecked())

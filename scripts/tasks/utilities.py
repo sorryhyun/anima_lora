@@ -1,4 +1,4 @@
-"""Misc utility entry-points: merge, comfy-batch, test-unit, update,
+"""Misc utility entry-points: merge, test-unit, update,
 export-logs, print-config."""
 
 from __future__ import annotations
@@ -25,54 +25,9 @@ def cmd_merge(extra):
     )
 
 
-def cmd_comfy_batch(extra):
-    """Run a ComfyUI workflow as a batch.
-
-    Workflow via ``W=`` (bare names resolve under ``workflows/``) or positional
-    ``ARGS``. For workflows with a ``LoadImage`` node, ``IMAGES=<dir>`` switches
-    on per-image sequential mode (default ``../comfy/input/to_colorize4``):
-
-        make comfy-batch W=colorize.json
-        make comfy-batch W=colorize.json IMAGES=/path/to/imgs
-
-    ``PROMPTS=<file>`` (bare names resolve under ``workflows/``) iterates the
-    prompt text as a third axis alongside artist.txt / chara.txt:
-
-        make comfy-batch W=modhydra.json PROMPTS=preferred.txt
-
-    ``RANDOMS=<file>`` (default ``workflows/randoms.yaml``, bare names resolve
-    under ``workflows/``) is the grouped pool the ``__random__`` placeholders
-    draw from — ``__random:<group>__`` picks one group, bare ``__random__`` the
-    file's ``default:`` groups. Re-rolled per job, not an axis.
-    """
-    workflow = os.environ.get("W") or (
-        extra[0] if extra else "workflows/modhydra-simple.json"
-    )
-    if os.sep not in workflow and "/" not in workflow:
-        workflow = f"workflows/{workflow}"
-    remaining = extra[1:] if (extra and not os.environ.get("W")) else list(extra)
-
-    prompts = os.environ.get("PROMPTS")
-    if prompts and "--prompts" not in remaining:
-        if os.sep not in prompts and "/" not in prompts:
-            prompts = f"workflows/{prompts}"
-        remaining = ["--prompts", prompts, *remaining]
-
-    randoms = os.environ.get("RANDOMS")
-    if randoms and "--randoms" not in remaining:
-        if os.sep not in randoms and "/" not in randoms:
-            randoms = f"workflows/{randoms}"
-        remaining = ["--randoms", randoms, *remaining]
-
-    images_dir = os.environ.get("IMAGES", "../comfy/input/to_colorize4")
-    if images_dir and "--images_dir" not in remaining:
-        remaining = ["--images_dir", images_dir, *remaining]
-
-    run([PY, "scripts/toolkits/comfy_batch.py", workflow, *remaining])
-
-
 def cmd_test_unit(extra):
-    """Run smoke/unit tests, split for speed.
+    """Run smoke/unit tests, split for speed. ``ARGS="-m core"`` runs the
+    line-level invariants (the map is tests/README.md).
 
     The ``slow`` suites (daemon job queue) are sleep/subprocess-bound and run
     faster under xdist since their waits overlap; the fast unit tests run
@@ -88,11 +43,6 @@ def cmd_test_unit(extra):
         return
     run([PY, "-m", "pytest", "-q", "-m", "not slow", "tests/"])
     run([PY, "-m", "pytest", "-q", "-m", "slow", "-n", "auto", "tests/"])
-
-
-def cmd_test_core(extra):
-    """Run the tests marked ``core`` (the map is tests/README.md)."""
-    run([PY, "-m", "pytest", "-q", "-m", "core", "tests/", *extra])
 
 
 def cmd_update(extra):
@@ -147,6 +97,8 @@ def cmd_run_status(extra):
 
 
 def cmd_print_config(extra):
+    """Print the merged config of ``METHOD=<name> PRESET=<name>`` (lora, default),
+    each value with the file it came from."""
     method = os.environ.get("METHOD", "lora")
     preset = _preset()
     run(

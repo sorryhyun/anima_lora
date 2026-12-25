@@ -1,8 +1,7 @@
 """Unit tests for the Qt-free knob table (``gui/tabs/preprocess/knobs.py``).
 
-The table holds only the trainer-native rows — dataset roots / scope and the
-TE-cache variant knobs (the curation chain gates left with the tab's curation
-sections; the env pins them off); the stage forms are ``stage_form``'s and
+The table holds only the trainer-native rows — dataset roots / scope, the chain's
+caption-step switches and the TE-cache variant knobs; the stage forms are ``stage_form``'s and
 tested in ``test_gui_stage_form.py``.
 The full contract is pinned by ``test_gui_preprocess_characterization.py``;
 this file holds what that fixture cannot show: retired keys in an older
@@ -43,6 +42,8 @@ def _default_widget_values(scenario: str) -> dict:
 
 def _flipped_widget_values(scenario: str) -> dict:
     values = _default_widget_values(scenario)
+    for key in ("caption_autotag", "caption_position_clauses", "caption_ocr"):
+        values[key] = not values[key]
     values.update(FLIPPED_VALUES)
     return values
 
@@ -56,8 +57,8 @@ def _persistable(values: dict) -> dict:
 
 def test_retired_knob_loads_as_nothing_and_is_dropped_on_save():
     """A variant saved by an older GUI still carries ``drop_lowres_images`` or
-    a curation chain gate: none is a knob any more, so each loads as nothing,
-    the next save pops it, and ConfigTab still strips it from training."""
+    ``run_sam_mask``: neither is a knob any more, so each loads as nothing, the
+    next save pops it, and ConfigTab still strips it from training."""
     defaults = _defaults("populated")
     stale = {key: True for key in K.RETIRED_KEYS}
     loaded = K.load_values(stale, defaults)

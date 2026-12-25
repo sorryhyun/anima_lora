@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 
@@ -28,68 +30,6 @@ def _patch_run(monkeypatch, fn) -> None:
     monkeypatch.delenv("ANIMA_DAEMON_JOB_DIR", raising=False)
 
 
-@pytest.mark.core
-def test_preprocess_te_uses_corrected_resized_captions(monkeypatch):
-    from scripts.tasks import preprocess
-
-    calls: list[list[str]] = []
-
-    def fake_path(key: str, default: str) -> str:
-        values = {
-            "source_image_dir": "image_dataset",
-            "resized_image_dir": "post_image_dataset/resized",
-            "lora_cache_dir": "post_image_dataset/lora",
-        }
-        return values.get(key, default)
-
-    _patch_run(monkeypatch, lambda cmd: calls.append(cmd))
-    monkeypatch.setattr(preprocess, "_path", fake_path)
-
-    preprocess.cmd_preprocess_te(
-        ["--min_pixels", "500000", "--path_pattern", "group/*"],
-        caption_config={
-            "correct_order": True,
-            "insert_no_artist": True,
-            "trigger_word": "@dataset-trigger",
-            "trigger_at_front": False,
-        },
-    )
-
-    assert len(calls) == 2
-    caption_cmd, te_cmd = calls
-
-    assert caption_cmd[:3] == [
-        preprocess.PY,
-        "-m",
-        "anime_tools.stages.cli.correct_captions",
-    ]
-    # ``to_argv`` spells only what differs from the request default, and the
-    # trainer's master tree *is* the package's own default, so ``--src`` is
-    # elided rather than repeated. ``--dst`` differs and stays.
-    from anime_tools import workspace as WS
-
-    assert "--src" not in caption_cmd and WS.SOURCE_ROOT == "image_dataset"
-    assert caption_cmd[caption_cmd.index("--dst") + 1] == "post_image_dataset/resized"
-    assert caption_cmd[caption_cmd.index("--path_pattern") + 1] == "group/*"
-    # The correction is what TE is about to encode, so it always applies.
-    assert "--apply" in caption_cmd
-    assert "--caption_insert_no_artist" in caption_cmd
-    assert caption_cmd[caption_cmd.index("--caption_trigger_word") + 1] == (
-        "@dataset-trigger"
-    )
-
-    assert te_cmd[:2] == [
-        preprocess.PY,
-        "scripts/preprocess/cache_text_embeddings.py",
-    ]
-    assert te_cmd[te_cmd.index("--dir") + 1] == "post_image_dataset/resized"
-    assert "--match_images_from" not in te_cmd
-    assert te_cmd[te_cmd.index("--cache_dir") + 1] == "post_image_dataset/lora"
-    assert te_cmd[te_cmd.index("--path_pattern") + 1] == "group/*"
-    # The retired low-res flag is popped, never forwarded to the TE script.
-    assert "--min_pixels" not in te_cmd and "--min_pixels" not in caption_cmd
-
-
 def test_caption_correction_enabled_when_only_trigger_or_no_artist_set():
     from scripts.tasks.preprocess import _caption_correction_enabled
 
@@ -114,249 +54,6 @@ def _stub_overrides(monkeypatch, overrides: dict) -> None:
     from scripts.tasks import _common
 
     monkeypatch.setattr(_common, "_path_overrides", lambda: dict(overrides))
-
-
-def test_preprocess_skips_position_clauses_when_unset(monkeypatch):
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_repa_pe_encoder", lambda: None)
-    for name in ("cmd_preprocess_resize", "cmd_preprocess_vae", "cmd_preprocess_te"):
-        monkeypatch.setattr(preprocess, name, lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess, "cmd_caption_index", lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess.os.path, "exists", lambda _p: True)
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.delenv("CAPTION_POSITION_CLAUSES", raising=False)
-    monkeypatch.delenv("CAPTION_AUTOTAG", raising=False)
-
-    preprocess.cmd_preprocess([])
-
-    assert calls == []
-
-
-def test_preprocess_captions_runs_the_master_stages_when_configured(monkeypatch):
-    """`preprocess-captions` mirrors the master, so it owns the stages too.
-
-    Run on its own (not through the full chain) it must still honour
-    ``caption_position_clauses`` / ``caption_autotag`` — otherwise the mirror,
-    and every TE cache encoded from it, silently predates the rewrite.
-    """
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("4", "0.1", "0.0"))
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.setenv("CAPTION_AUTOTAG", "1")
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-
-    preprocess.cmd_preprocess_captions([])
-
-    scripts = [_entry(cmd) for cmd in calls]
-    assert scripts == [
-        "anime_tools.stages.cli.autotag_captions",
-        "anime_tools.stages.cli.position_captions",
-        "anime_tools.stages.cli.drop_group_captions",
-        "anime_tools.stages.cli.correct_captions",
-    ]
-    # In-pipeline stages write for real — a dry run here would leave the mirror
-    # encoding the un-rewritten caption.
-    assert "--apply" in calls[0]
-    assert "--apply" in calls[1]
-
-
-@pytest.mark.core
-def test_master_stages_inherit_an_explicit_path_pattern(monkeypatch):
-    """A scoped preprocess must not rewrite captions dataset-wide.
-
-    The caption-MASTER stages are driven from the caption-config dict alone —
-    the caller's ``extra`` never reaches them — so the resolved subset scope
-    has to ride in that dict. Without it, ``make preprocess-captions
-    ARGS="--path_pattern artistA/*"`` would cache the requested slice while
-    autotag ``merge``/``overwrite`` rewrote every caption in the master.
-    """
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.setenv("CAPTION_AUTOTAG", "1")
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-    monkeypatch.delenv("PREPROCESS_PATH_PATTERN", raising=False)
-
-    preprocess.cmd_preprocess_captions(["--path_pattern", "artistA/*"])
-
-    assert [_entry(cmd) for cmd in calls] == [
-        "anime_tools.stages.cli.autotag_captions",
-        "anime_tools.stages.cli.position_captions",
-        # The implied cut (on by default) rewrites `resized/` like the clauses.
-        "anime_tools.stages.cli.drop_group_captions",
-        # The mirror rides along whenever position clauses are on — they land in
-        # `resized/`, so every other caption has to be mirrored there too.
-        "anime_tools.stages.cli.correct_captions",
-    ]
-    for cmd in calls:
-        # Present, and emitted exactly once — the argv builder resolves the
-        # scope and drops it from the tail rather than splatting it twice.
-        assert cmd.count("--path_pattern") == 1
-        assert cmd[cmd.index("--path_pattern") + 1] == "artistA/*"
-
-
-@pytest.mark.core
-def test_preprocess_captions_runs_the_stages_even_with_correction_off(monkeypatch):
-    """The early "correction disabled" return must not swallow the stages.
-
-    With position clauses on, the mirror has to run as well even though nothing
-    is being corrected or shuffled: the clause rewrite lands in ``resized/`` and
-    the TE step therefore reads that tree, so every image the rewrite did *not*
-    touch still needs its master caption mirrored there.
-    """
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.delenv("CAPTION_AUTOTAG", raising=False)
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-
-    preprocess.cmd_preprocess_captions([])
-
-    assert [_entry(cmd) for cmd in calls] == [
-        "anime_tools.stages.cli.position_captions",
-        "anime_tools.stages.cli.drop_group_captions",
-        "anime_tools.stages.cli.correct_captions",
-    ]
-    # Nothing to correct and no variants — the mirror runs in passthrough.
-    assert "--no_correct" in calls[2]
-
-
-@pytest.mark.core
-def test_preprocess_te_reads_resized_when_position_clauses_are_on(monkeypatch):
-    """Clauses live in ``resized/``, so TE must encode that tree, not the master.
-
-    No correction + no variants would normally encode the caption master
-    directly with a match filter — which would silently train the pre-clause
-    caption, since the position pass never writes the master.
-    """
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.delenv("CAPTION_AUTOTAG", raising=False)
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-
-    preprocess.cmd_preprocess_te([])
-
-    assert [_entry(cmd) for cmd in calls] == [
-        "anime_tools.stages.cli.position_captions",
-        "anime_tools.stages.cli.drop_group_captions",
-        "anime_tools.stages.cli.correct_captions",
-        "scripts/preprocess/cache_text_embeddings.py",
-    ]
-    te_cmd = calls[-1]
-    assert te_cmd[te_cmd.index("--dir") + 1] == "post_image_dataset/resized"
-    assert "--match_images_from" not in te_cmd
-
-
-def test_preprocess_chain_runs_each_master_stage_once(monkeypatch):
-    """`preprocess` runs the stages early; the caption/TE steps must not repeat.
-
-    Both passes are idempotent on a rewritten caption, but each re-pays a SAM3 /
-    tagger load over the whole tree. The shared caption-config dict is what
-    carries "already ran" down the chain.
-    """
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_repa_pe_encoder", lambda: None)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("4", "0.1", "0.0"))
-    monkeypatch.setattr(preprocess, "cmd_preprocess_resize", lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess, "cmd_preprocess_vae", lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess, "cmd_caption_index", lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess.os.path, "exists", lambda _p: True)
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.setenv("CAPTION_AUTOTAG", "1")
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-
-    preprocess.cmd_preprocess([])
-
-    scripts = [_entry(cmd) for cmd in calls]
-    assert scripts.count("anime_tools.stages.cli.autotag_captions") == 1
-    assert scripts.count("anime_tools.stages.cli.position_captions") == 1
-    # Order is unchanged: the caption rewrites, then the mirror, then the encode.
-    assert scripts == [
-        "anime_tools.stages.cli.autotag_captions",
-        "anime_tools.stages.cli.position_captions",
-        "anime_tools.stages.cli.drop_group_captions",
-        "anime_tools.stages.cli.correct_captions",
-        "scripts/preprocess/cache_text_embeddings.py",
-    ]
-
-
-@pytest.mark.core
-def test_preprocess_chains_autotag_first(monkeypatch):
-    """Autotag *creates* the captions every later stage reads, so it goes first.
-
-    Ordering is the contract: position clauses append to the master, correction
-    and TE read it. An autotag that ran after any of them would leave this run
-    encoding the un-tagged caption.
-    """
-    from scripts.tasks import preprocess
-
-    order: list[str] = []
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_repa_pe_encoder", lambda: None)
-    monkeypatch.setattr(
-        preprocess, "cmd_preprocess_resize", lambda *_a, **_k: order.append("resize")
-    )
-    monkeypatch.setattr(
-        preprocess, "cmd_preprocess_vae", lambda *_a, **_k: order.append("vae")
-    )
-    monkeypatch.setattr(
-        preprocess, "cmd_preprocess_te", lambda *_a, **_k: order.append("te")
-    )
-    monkeypatch.setattr(preprocess, "cmd_caption_index", lambda *_a, **_k: None)
-    monkeypatch.setattr(preprocess.os.path, "exists", lambda _p: True)
-
-    calls: list[list[str]] = []
-
-    def fake_run(cmd, **_kwargs):
-        calls.append(cmd)
-        order.append("autotag" if "autotag_captions" in _entry(cmd) else "position")
-
-    _patch_run(monkeypatch, fake_run)
-    monkeypatch.setenv("CAPTION_AUTOTAG", "1")
-    monkeypatch.setenv("CAPTION_POSITION_CLAUSES", "1")
-    monkeypatch.delenv("PREPROCESS_STAGES_JSON", raising=False)
-
-    preprocess.cmd_preprocess([])
-
-    assert order == ["resize", "autotag", "vae", "position", "te"]
-    autotag_cmd = calls[0]
-    assert autotag_cmd[:3] == [
-        preprocess.PY,
-        "-m",
-        "anime_tools.stages.cli.autotag_captions",
-    ]
-    assert "--apply" in autotag_cmd
 
 
 def test_gui_forms_fold_into_the_caption_config(monkeypatch):
@@ -416,7 +113,7 @@ def test_resize_form_drives_the_resize_request(monkeypatch, tmp_path):
     built = []
     monkeypatch.setattr(preprocess, "_execute", lambda sid, req: built.append(req))
 
-    preprocess.cmd_preprocess_resize([])
+    preprocess._run_resize([])
 
     (req,) = built
     assert req.target_res == (1024, 896)  # the form, not the config's [512]
@@ -441,7 +138,7 @@ def test_sigma_demote_routes_comma_list_feeds_the_stacked_router(monkeypatch):
 
 
 def _demote_passes(monkeypatch, extra) -> list[str]:
-    """Run cmd_preprocess_demote with the subprocess stubbed; return the routes
+    """Run the demote step with the subprocess stubbed; return the routes
     each `cache_latents.py` invocation actually received."""
     from scripts.tasks import preprocess as pp
 
@@ -453,13 +150,12 @@ def _demote_passes(monkeypatch, extra) -> list[str]:
 
     monkeypatch.setattr(pp, "run", fake_run)
     monkeypatch.setattr(pp, "_path", lambda key, default="": default)
-    pp.cmd_preprocess_demote(list(extra))
+    pp._run_demote(list(extra))
     return seen
 
 
-def test_preprocess_demote_target_emits_every_configured_route(monkeypatch):
-    """`make preprocess-demote` must honor the SAME comma list as the automatic
-    chain — otherwise the stacked router's deep route silently degrades because
+def test_demote_step_emits_every_configured_route(monkeypatch):
+    """`--only demote` honors the same comma list as the vae step — otherwise the stacked router's deep route silently degrades because
     only 1024:896 ever landed on disk."""
     _stub_overrides(monkeypatch, {"sigma_demote": "1024:896,1024:768"})
     monkeypatch.delenv("SIGMA_DEMOTE", raising=False)
@@ -468,195 +164,539 @@ def test_preprocess_demote_target_emits_every_configured_route(monkeypatch):
     assert _demote_passes(monkeypatch, []) == ["1024:896", "1024:768"]
 
 
-def test_caption_full_chains_position_ocr_then_combine(monkeypatch):
-    """`make caption-full` runs the three stages in the one order that composes.
+# ----- the chain ------------------------------------------------------------------
 
-    Position first (the combine parses the caption it lands on and keeps its
-    position clauses), OCR before the combine (the combine reads the sidecars
-    the OCR pass writes).
-    """
+_STEP_OF = {
+    "anime_tools.stages.cli.resize_images": "resize",
+    "anime_tools.stages.cli.autotag_captions": "autotag",
+    "anime_tools.stages.cli.position_captions": "position",
+    "anime_tools.stages.cli.drop_group_captions": "implied",
+    "anime_tools.stages.cli.correct_captions": "correct",
+    "anime_tools.stages.cli.ocr_captions": "ocr",
+    "anime_tools.captions.index": "index",
+    "scripts/preprocess/cache_text_embeddings.py": "te",
+    "scripts/preprocess/cache_pe_encoder.py": "pe",
+    "scripts/preprocess/reconcile_caches.py": "reconcile",
+}
+
+CAPTIONS_ORDER = ["autotag", "position", "implied", "correct", "ocr", "combine"]
+
+
+class _Calls:
+    """What a stubbed run launched: step names in order, and each one's argv."""
+
+    def __init__(self):
+        self.order: list[str] = []
+        self.argv: dict[str, list[str]] = {}
+        self.missing: set[str] = set()
+        self.fail_on: str | None = None
+
+    def run(self, cmd, **_kw):
+        entry = _entry(cmd)
+        step = _STEP_OF.get(entry)
+        if entry == "scripts/preprocess/cache_latents.py":
+            step = "demote" if "--sigma_demote" in cmd else "vae"
+        assert step, cmd
+        if step == self.fail_on:
+            raise SystemExit(3)
+        self.order.append(step)
+        self.argv[step] = cmd
+
+    def combine(self, *_a, **kw):
+        self.order.append("combine")
+        self.argv["combine"] = kw
+        return 0
+
+
+@pytest.fixture
+def chain(monkeypatch, tmp_path):
+    """Every launch and model probe of the chain stubbed, over a home of its own
+    that holds one image with work for each caption step."""
+    from library.preprocess import caption_tree
     from scripts.tasks import preprocess
 
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd: calls.append(cmd))
+    calls = _Calls()
+    monkeypatch.setattr(preprocess, "ROOT", tmp_path)
+    monkeypatch.setenv("ANIMA_HOME", str(tmp_path))
+    image = tmp_path / "post_image_dataset/resized/a/1.png"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"pixels")
+    image.with_suffix(".txt").write_text("2girls, smile")
+    _patch_run(monkeypatch, calls.run)
+    for name in list(os.environ):
+        if name.startswith(("CAPTION_", "PREPROCESS_")) or name in preprocess._JOB_ENV:
+            monkeypatch.delenv(name)
+    _stub_overrides(monkeypatch, {"sigma_demote": "1024:896"})
     monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.delenv("PREPROCESS_PATH_PATTERN", raising=False)
-
-    preprocess.cmd_caption_full(["--inline"])
-
-    assert [_entry(c) for c in calls] == [
-        "anime_tools.stages.cli.position_captions",
-        "anime_tools.stages.cli.ocr_captions",
-        "anime_tools.stages.cli.export_workspace",
-    ]
-    # Writes by default — nothing here can reach the image_dataset/ master, so
-    # a plan nobody reads would just be a second GPU pass.
-    assert all("--apply" in c for c in calls)
-
-
-def test_caption_full_dry_run_reaches_every_stage(monkeypatch):
-    from scripts.tasks import preprocess
-
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd: calls.append(cmd))
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.delenv("PREPROCESS_PATH_PATTERN", raising=False)
-
-    preprocess.cmd_caption_full(["--inline", "--dry_run"])
-
-    assert len(calls) == 3
-    assert not any("--apply" in c for c in calls)
-
-
-def test_caption_full_combine_publishes_in_place(monkeypatch):
-    """The combine is an export of the trainer tree onto itself.
-
-    `out` must be the resized tree's PARENT — an export writes a caption to
-    `out/resized/<rel>.txt`, so anything else would publish the combined
-    captions into a tree TE never reads. The master root stays off the
-    trainer's trees so no row can write back over `image_dataset/`.
-    """
-    from pathlib import Path
-
-    from scripts.tasks import preprocess
-
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    req = preprocess._caption_combine_request(apply=True)
-
-    assert req.combine_ocr
-    assert Path(req.dst) == Path("post_image_dataset/resized")
-    assert Path(req.out) == Path("post_image_dataset/resized").parent
-    assert Path(req.ocr_dir) == Path(preprocess.DEFAULT_OCR_DIR)
-    assert Path(preprocess.ROOT, req.master) not in (
-        Path(preprocess.ROOT, req.src),
-        Path(preprocess.ROOT, req.dst),
-    )
-
-
-def test_caption_full_combine_never_publishes_originals_in_place(monkeypatch, tmp_path):
-    """Since anime_tools 0.7.5 the export's image row is the *original* under
-    ``src`` and the mask row is refitted to it. In place that would land
-    full-size originals in the resized tree (a second image per stem, or the
-    resized PNG overwritten) and rewrite the masks — so ``src`` is the resized
-    tree, and every pixel row plans as identical."""
-    from pathlib import Path
-
-    from anime_tools.masking._masks import mask_path_for
-    from anime_tools.stages import export_workspace as E
-    from PIL import Image
-
-    from scripts.tasks import preprocess
-
-    source = tmp_path / "image_dataset"
-    resized = tmp_path / "post_image_dataset" / "resized"
-    masks = tmp_path / "post_image_dataset" / "masks"
-    (source / "a").mkdir(parents=True)
-    (resized / "a").mkdir(parents=True)
-    Image.new("RGB", (400, 300)).save(source / "a" / "j.jpg")
-    Image.new("RGB", (400, 300)).save(source / "p.png")
-    for rel in ("a/j.png", "p.png"):
-        Image.new("RGB", (200, 150)).save(resized / rel)
-        (resized / rel).with_suffix(".txt").write_text("1girl")
-        mask = mask_path_for(resized / rel, resized, masks)
-        mask.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("L", (200, 150), 255).save(mask)
-
-    values = {
-        "source_image_dir": str(source),
-        "resized_image_dir": str(resized),
-        "mask_dir": str(masks),
-    }
+    monkeypatch.setattr(preprocess, "_repa_pe_encoder", lambda: None)
     monkeypatch.setattr(
-        preprocess, "_path", lambda key, default: values.get(key, default)
+        preprocess, "_curation_decisions_path", lambda: tmp_path / "none"
     )
-    req = preprocess._caption_combine_request(apply=True)
+    monkeypatch.setattr(preprocess, "_CAPTION_INDEX_VOCAB", str(tmp_path / "vocab"))
+    monkeypatch.setattr(caption_tree, "has_uncaptioned", lambda *_a, **_k: True)
+    monkeypatch.setattr(caption_tree, "mirror_missing", lambda *_a, **_k: 0)
+    monkeypatch.setattr(caption_tree, "combine_ocr", calls.combine)
 
-    rows = E.plan_export(
-        E.ExportPaths(
-            resized=Path(req.dst),
-            masks=Path(req.masks),
-            master=tmp_path / "workspace" / "master",
-            index=tmp_path / "none.json",
-            src=Path(req.src),
-            out=Path(req.out),
-        )
-    )
-    pixel = [r for r in rows if r.kind in ("image", "mask")]
-    assert len(pixel) == 4
-    assert {(r.kind, r.status) for r in pixel} == {
-        ("image", "identical"),
-        ("mask", "identical"),
-    }
+    from library import downloads as DL
+
+    def missing(rows):
+        row = next((r for r in rows if r in calls.missing), None)
+        return DL.by_id()[row] if row else None
+
+    monkeypatch.setattr(preprocess, "_missing_model", missing)
+    return calls
 
 
-def test_caption_full_warns_when_te_would_encode_the_masters(monkeypatch, capsys):
-    """`caption-full` writes only the derived tree; `preprocess-te` reads it only
-    when correction, variants, `caption_position_clauses` or the implied-tag cut
-    force the caption step. With all of them off the run would be silently
-    discarded — say so."""
-    from scripts.tasks import _common, preprocess
-
-    _patch_run(monkeypatch, lambda cmd: None)
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
-    for var in ("CAPTION_POSITION_CLAUSES", "CAPTION_AUTOTAG", "CAPTION_DROP_GROUPS"):
-        monkeypatch.delenv(var, raising=False)
-    # The implied cut defaults on; turn it off so nothing forces the caption step.
-    monkeypatch.setenv("CAPTION_IMPLIED", "0")
-    # Keep the live config chain and the GUI's saved correct form out of it:
-    # `_caption_correction_config` imports `_path_overrides` from `_common`.
-    monkeypatch.setattr(_common, "_path_overrides", lambda: {})
-    monkeypatch.setattr(preprocess, "gui_stage_values", lambda: {})
-
-    preprocess.cmd_caption_full(["--inline", "--skip_position", "--skip_ocr"])
-    assert "encodes the image_dataset/ MASTERS" in capsys.readouterr().out
-
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("4", "0.1", "0.0"))
-    preprocess.cmd_caption_full(["--inline", "--skip_position", "--skip_ocr"])
-    assert "MASTERS" not in capsys.readouterr().out
-
-
-def test_position_stages_use_the_thin_format(monkeypatch):
-    """Both position entry points (the in-pipeline stage and `caption-position`
-    / `caption-full`) build the thin clause format; ``ARGS`` still wins."""
+def _preprocess(*args):
     from scripts.tasks import preprocess
 
+    preprocess.cmd_preprocess(["--inline", *args])
+
+
+def _preprocess_te(*args):
+    from scripts.tasks import preprocess
+
+    preprocess.cmd_preprocess_te(["--inline", *args])
+
+
+@pytest.mark.core
+def test_preprocess_runs_every_step_in_order(chain, monkeypatch):
+    from scripts.tasks import preprocess
+
+    monkeypatch.setattr(preprocess, "_repa_pe_encoder", lambda: "pe_spatial")
+    _preprocess()
+
+    assert chain.order == [
+        "resize",
+        "autotag",
+        "vae",
+        "demote",
+        "position",
+        "implied",
+        "correct",
+        "ocr",
+        "combine",
+        "te",
+        "index",
+        "pe",
+    ]
+    for step in ("autotag", "position", "implied", "correct", "ocr"):
+        assert "--apply" in chain.argv[step], step
+    assert "reconcile" not in chain.order
+    # Autotag fills images with no caption; TE stays mtime-aware.
+    assert "--mode" not in chain.argv["autotag"]
+    assert "--keep_symbols" in chain.argv["ocr"]
+    assert (
+        "--skip_done" in chain.argv["position"] and "--skip_done" in chain.argv["ocr"]
+    )
+    te = chain.argv["te"]
+    assert "--overwrite" not in te
+    assert te[te.index("--dir") + 1] == "post_image_dataset/resized"
+    pe = chain.argv["pe"]
+    assert pe[pe.index("--encoder") + 1] == "pe_spatial"
+
+
+def test_pe_runs_only_with_repa_or_by_name(chain):
+    _preprocess()
+    assert "pe" not in chain.order
+    _preprocess("--only", "pe", "--encoder", "pe", "--path_pattern", "a/*")
+    assert chain.order[-1] == "pe"
+    pe = chain.argv["pe"]
+    assert pe[pe.index("--encoder") + 1] == "pe" and "--centroid" in pe
+    assert pe[pe.index("--path_pattern") + 1] == "a/*"
+
+
+@pytest.mark.core
+def test_a_missing_model_skips_only_its_own_step(chain, capsys):
+    chain.missing = {"sam3", "ocr_reader_18_v1_2"}
+    _preprocess()
+
+    assert "position" not in chain.order and "ocr" not in chain.order
+    assert chain.order[:4] == ["resize", "autotag", "vae", "demote"]
+    assert chain.order[4:] == ["implied", "correct", "combine", "te", "index"]
+    summary = capsys.readouterr().out.split("skipped, for want of a model:")[1]
+    assert "position: " in summary and "make download-model ARGS=sam3" in summary
+    assert "hf auth login" in summary  # SAM3 is gated
+    assert "ocr: " in summary and "ARGS=ocr_reader_18_v1_2" in summary
+
+
+def test_a_skipped_cache_fails_the_run_after_the_rest(chain):
+    """Training cannot start without latents, so a chained job must not."""
+    chain.missing = {"anima_vae"}
+    with pytest.raises(SystemExit) as exc:
+        _preprocess()
+    assert "vae" in str(exc.value)
+    assert "te" in chain.order and "vae" not in chain.order
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("step", ["position", "ocr", "te"])
+def test_an_error_inside_a_stage_ends_the_run(chain, step):
+    chain.fail_on = step
+    with pytest.raises(SystemExit) as exc:
+        _preprocess()
+    assert exc.value.code == 3
+    assert "index" not in chain.order
+
+
+def test_missing_model_fetches_and_reports_what_is_still_missing(monkeypatch):
+    from types import SimpleNamespace
+
+    from library import downloads as DL
+    from scripts.tasks import preprocess
+
+    rows = {
+        "here": SimpleNamespace(id="here", installed=True),
+        "gets": SimpleNamespace(id="gets", installed=False),
+        "fails": SimpleNamespace(id="fails", installed=False),
+    }
+    fetched = []
+
+    def fetch_all(assets, **_kw):
+        for a in assets:
+            fetched.append(a.id)
+            a.installed = a.id == "gets"
+        return []
+
+    monkeypatch.setattr(DL, "by_id", lambda: rows)
+    monkeypatch.setattr(DL, "fetch_all", fetch_all)
+    assert preprocess._missing_model(("here", "gets")) is None
+    assert preprocess._missing_model(("here", "fails")).id == "fails"
+    assert fetched == ["gets", "fails"]
+
+
+def test_every_step_model_row_is_in_the_catalog():
+    from library import downloads as DL
+    from scripts.tasks import preprocess as P
+
+    rows = {
+        step: P._stage_rows(step) for step in ("autotag", "position", "correct", "ocr")
+    }
+    assert set(rows["autotag"]) == {"tagger", "tagger_backbone"}
+    assert "sam3" in rows["position"]
+    assert set(rows["ocr"]) == {"ocr_reader_18_v1_2", "animetext_det"}
+    named = [r for ids in rows.values() for r in ids]
+    named += [*P._te_rows(), *(r for ids in P._PE_ROWS.values() for r in ids)]
+    assert all(r in DL.by_id() for r in (*named, "anima_vae", "tagger"))
+
+
+@pytest.mark.parametrize("source", ["config", "env", "flag"])
+@pytest.mark.parametrize(
+    "key, gone",
+    [
+        ("caption_autotag", {"autotag"}),
+        ("caption_position_clauses", {"position"}),
+        ("caption_ocr", {"ocr", "combine"}),
+    ],
+)
+def test_an_explicit_off_knob_is_honoured(chain, monkeypatch, source, key, gone):
+    args = []
+    if source == "config":
+        _stub_overrides(monkeypatch, {key: False})
+    elif source == "env":
+        monkeypatch.setenv(key.upper(), "0")
+    else:
+        args = [f"--no_{key}"]
+    _preprocess(*args)
+    assert not gone & set(chain.order)
+    assert set(CAPTIONS_ORDER) - gone <= set(chain.order)
+
+    # The same in preprocess-te, and a step named by hand still runs.
+    chain.order.clear()
+    _preprocess_te(*args)
+    assert not gone & set(chain.order)
+    chain.order.clear()
+    step = min(gone - {"combine"})
+    _preprocess("--only", step, *args)
+    assert chain.order == [step]
+
+
+def test_only_and_skip_pick_steps(chain):
+    _preprocess("--only", "vae,te", "--skip", "demote")
+    assert chain.order == ["vae", "te"]
+    chain.order.clear()
+    _preprocess("--skip", "ocr,position,vae")
+    # Skipping OCR still attaches the lines already read; demote goes with vae.
+    assert chain.order == [
+        "resize", "autotag", "implied", "correct", "combine", "te", "index",
+    ]  # fmt: skip
+    chain.order.clear()
+    _preprocess("--only", "demote")
+    assert chain.order == ["demote"]
+
+
+def test_unknown_steps_and_stray_flags_are_errors(chain, capsys):
+    with pytest.raises(SystemExit):
+        _preprocess("--only", "latents")
+    assert "unknown step latents" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        _preprocess("--only", "position,ocr", "--flatten")
+    assert "--flatten" in str(exc.value)
+    assert chain.order == []
+
+
+def test_a_step_named_alone_takes_its_own_flags(chain):
+    # --flatten only edits text, so it needs no model.
+    chain.missing = {"sam3"}
+    _preprocess("--only", "position", "--flatten", "--mask_dilate", "7")
+    assert chain.order == ["position"]
+    argv = chain.argv["position"]
+    assert "--flatten" in argv and argv[argv.index("--mask_dilate") + 1] == "7"
+
+
+@pytest.mark.core
+def test_path_pattern_scopes_every_step_once(chain, monkeypatch):
+    from library.preprocess import caption_tree
+
+    walks = []
+    walk = caption_tree.captioned
+
+    def captioned(*args, **scope):
+        walks.append(scope["pattern"])
+        return walk(*args, **scope)
+
+    monkeypatch.setattr(caption_tree, "captioned", captioned)
+    _preprocess("--path_pattern", "a/*", "--overwrite")
+    for step, argv in chain.argv.items():
+        if step == "combine":
+            continue  # over the images the walk found
+        elif step == "index":
+            # A subset would replace the index of the whole dataset.
+            assert "--path_pattern" not in argv
+        else:
+            assert argv.count("--path_pattern") == 1, step
+            assert argv[argv.index("--path_pattern") + 1] == "a/*"
+    assert walks and set(walks) == {"a/*"}
+    assert "--overwrite" in chain.argv["vae"] and "--overwrite" in chain.argv["te"]
+
+
+def test_reconcile_runs_alone_and_deletes_only_when_told(chain):
+    _preprocess("--reconcile")
+    assert chain.order == ["reconcile"]
+    assert "--delete" not in chain.argv["reconcile"]
+    _preprocess("--reconcile", "--delete")
+    assert "--delete" in chain.argv["reconcile"]
+    with pytest.raises(SystemExit):
+        _preprocess("--delete")
+
+
+def test_autotag_is_not_loaded_for_a_captioned_dataset(chain, monkeypatch):
+    from library.preprocess import caption_tree
+
+    monkeypatch.setattr(caption_tree, "has_uncaptioned", lambda *_a, **_k: False)
+    chain.missing = {"tagger"}
+    _preprocess("--only", "autotag")
+    assert chain.order == []
+
+
+@pytest.mark.core
+def test_te_reads_the_masters_only_with_every_caption_knob_off(chain, monkeypatch):
+    from scripts.tasks import preprocess
+
+    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("0", "0.0", "0.0"))
+    off = {
+        "caption_autotag": False,
+        "caption_position_clauses": False,
+        "caption_ocr": False,
+        "caption_implied": False,
+    }
+    _stub_overrides(monkeypatch, off)
+    _preprocess("--skip", "vae")
+    assert chain.order == ["resize", "te", "index"]
+    te = chain.argv["te"]
+    assert te[te.index("--dir") + 1] == "image_dataset"
+    assert te[te.index("--match_images_from") + 1] == "post_image_dataset/resized"
+
+    # Any one of them on writes into resized/, so that tree is encoded.
+    _stub_overrides(monkeypatch, {**off, "caption_position_clauses": True})
+    _preprocess("--only", "position,captions,te")
+    te = chain.argv["te"]
+    assert te[te.index("--dir") + 1] == "post_image_dataset/resized"
+    assert "--match_images_from" not in te
+    assert "--no_correct" in chain.argv["correct"]
+
+
+# ----- preprocess-te ---------------------------------------------------------------
+
+
+@pytest.mark.core
+def test_preprocess_te_rebuilds_captions_then_encodes_with_overwrite(chain):
+    _preprocess_te()
+    assert chain.order == [*CAPTIONS_ORDER, "te"]
+    for step in ("position", "ocr"):
+        assert "--skip_done" not in chain.argv[step]
+        _preprocess("--only", step)
+        assert "--skip_done" not in chain.argv[step]
+    te = chain.argv["te"]
+    assert te.count("--overwrite") == 1
+    assert te[te.index("--dir") + 1] == "post_image_dataset/resized"
+
+    _preprocess_te("--overwrite", "--skip_position", "--skip_ocr")
+    assert chain.order[-5:] == ["autotag", "implied", "correct", "combine", "te"]
+    assert chain.argv["te"].count("--overwrite") == 1
+
+
+@pytest.mark.core
+def test_preprocess_te_dry_run_and_no_te_stop_before_the_encode(chain):
+    _preprocess_te("--dry_run")
+    assert chain.order == CAPTIONS_ORDER
+    assert chain.argv.pop("combine")["apply"] is False
+    assert not any("--apply" in argv for argv in chain.argv.values())
+    chain.order.clear()
+    _preprocess_te("--no_te")
+    assert chain.order == CAPTIONS_ORDER
+    assert "--apply" in chain.argv["position"]
+
+
+def test_preprocess_te_routes_its_flags(chain):
+    _preprocess_te(
+        *("--ocr_min_det", "0.6", "--ocr_min_glyph", "20", "--strip_symbols"),
+        *("--device", "cuda:1", "--caption_trigger_word", "@t", "--batch_size", "4"),
+    )
+    combine = chain.argv["combine"]
+    assert (combine["min_det"], combine["min_glyph"]) == (0.6, 20.0)
+    # The package strips pictographs by default and the trainer keeps them.
+    assert "--keep_symbols" not in chain.argv["ocr"]
+    for step in ("autotag", "position", "ocr"):
+        argv = chain.argv[step]
+        assert argv[argv.index("--device") + 1] == "cuda:1", step
+    correct = chain.argv["correct"]
+    assert correct[correct.index("--caption_trigger_word") + 1] == "@t"
+    te = chain.argv["te"]
+    assert te[te.index("--batch_size") + 1] == "4" and "--device" not in te
+
+
+def test_preprocess_te_rejects_a_typo_before_any_stage(chain):
+    with pytest.raises(SystemExit):
+        _preprocess_te("--bach_size", "4")
+    assert chain.order == []
+
+
+# ----- one daemon job ---------------------------------------------------------------
+
+
+def test_gpu_steps_go_to_one_daemon_job(chain, monkeypatch):
+    from scripts.tasks import preprocess
+
+    jobs = []
+    monkeypatch.setattr(
+        preprocess, "run_command", lambda label, argv, **kw: jobs.append((argv, kw))
+    )
+    monkeypatch.setenv("CAPTION_OCR", "0")
+    preprocess.cmd_preprocess_te(["--queue", "--skip_position"])
+    ((argv, kw),) = jobs
+    assert argv == ["tasks.py", "preprocess-te", "--inline", "--skip_position"]
+    assert kw["mode"] == "detach" and kw["stall_timeout"] == 0
+    assert kw["extra_env"]["CAPTION_OCR"] == "0"
+    assert chain.order == []
+
+    # No GPU step: here. Already inside a job: here too, or it would wait on itself.
+    preprocess.cmd_preprocess(["--only", "resize,captions"])
+    assert chain.order == ["resize", "implied", "correct"]
+    monkeypatch.setenv("ANIMA_DAEMON_JOB_DIR", "/tmp/job")
+    monkeypatch.setattr(preprocess, "_execute", lambda *_a: None)
+    preprocess.cmd_preprocess(["--only", "te"])
+    assert len(jobs) == 1 and chain.order[-1] == "te"
+
+
+# ----- caption_tree ------------------------------------------------------------------
+
+
+def test_caption_tree_mirrors_the_masters(tmp_path):
+    from library.preprocess.caption_tree import has_uncaptioned, mirror_missing
+
+    source, resized = tmp_path / "src", tmp_path / "resized"
+    for d in (resized / "a", source / "a"):
+        d.mkdir(parents=True)
+    for rel in ("a/1.png", "a/2.png"):
+        (resized / rel).write_bytes(b"pixels")
+    (source / "a/1.txt").write_text("1girl, smile")
+    assert has_uncaptioned(resized, source)
+    (source / "a/2.txt").write_text("1boy")
+    assert not has_uncaptioned(resized, source)
+    (resized / "a/2.txt").write_text("1boy, solo")
+    assert mirror_missing(resized, source) == 1
+    assert (resized / "a/1.txt").read_text() == "1girl, smile"
+    assert (resized / "a/2.txt").read_text() == "1boy, solo"
+
+
+# ----- position format, implied cut -----------------------------------------------------
+
+
+def test_position_step_uses_the_thin_format(monkeypatch):
+    """The clause format is the base; the step's own flags still win."""
     from library.preprocess.position_format import position_fields
+    from scripts.tasks import preprocess
 
     monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    expected = position_fields()
-    for req in (
-        preprocess._position_request({"path_pattern": "*"}),
-        preprocess._caption_position_request([]),
-    ):
-        for key, value in expected.items():
-            assert getattr(req, key) == value, key
-    req = preprocess._caption_position_request(["--mask_dilate", "0"])
+    req = preprocess._position_request({"path_pattern": "*"})
+    for key, value in position_fields().items():
+        assert getattr(req, key) == value, key
+    req = preprocess._position_request({"path_pattern": "*"}, ["--mask_dilate", "0"])
     assert req.mask_dilate == 0
 
 
-def test_implied_cut_runs_before_the_mirror_and_can_be_turned_off(monkeypatch):
+def test_implied_cut_can_be_turned_off(chain, monkeypatch):
+    _preprocess("--only", "captions")
+    assert chain.order == ["implied", "correct"]
+    assert "--implied" in chain.argv["implied"]
+    chain.order.clear()
+    monkeypatch.setenv("CAPTION_IMPLIED", "0")
+    _preprocess("--only", "captions")
+    assert chain.order == ["correct"]
+
+
+# ----- target table -------------------------------------------------------------------
+
+
+@pytest.mark.core
+def test_every_moved_name_prints_a_command_that_exists(capsys, monkeypatch):
+    import importlib.util
+    import re
+    import shlex
+    import sys
+
+    import tasks
+    from library import downloads as DL
     from scripts.tasks import preprocess
 
-    monkeypatch.setattr(preprocess, "_path", lambda key, default: default)
-    monkeypatch.setattr(preprocess, "_ensure_danbooru_tags", lambda: None)
-    monkeypatch.setattr(preprocess, "_variant_settings", lambda: ("4", "0.1", "0.0"))
-    monkeypatch.delenv("CAPTION_AUTOTAG", raising=False)
-    monkeypatch.delenv("CAPTION_POSITION_CLAUSES", raising=False)
+    assert not set(tasks.MOVED) & set(tasks.COMMANDS)
+    for name, command in tasks.MOVED.items():
+        monkeypatch.setattr(sys, "argv", ["tasks.py", name, "--flag", "a b"])
+        with pytest.raises(SystemExit) as exc:
+            tasks.main()
+        assert exc.value.code
+        err = capsys.readouterr().err
+        assert command in err and "--flag 'a b'" in err
 
-    calls: list[list[str]] = []
-    _patch_run(monkeypatch, lambda cmd, **_k: calls.append(cmd))
-    monkeypatch.delenv("CAPTION_IMPLIED", raising=False)
-    preprocess.cmd_preprocess_captions([])
-    assert [_entry(cmd) for cmd in calls] == [
-        "anime_tools.stages.cli.drop_group_captions",
-        "anime_tools.stages.cli.correct_captions",
-    ]
-    assert "--implied" in calls[0] and "--apply" in calls[0]
+        words = shlex.split(re.sub(r"<[^>]*>", "x", command))
+        if words[0] == "python":
+            if words[1] == "-m":
+                assert importlib.util.find_spec(words[2]), command
+            else:
+                assert (preprocess.ROOT / words[1]).is_file(), command
+            continue
+        assert words[0] == "make" and words[1] in tasks.COMMANDS, command
+        args = next((w[5:].split() for w in words if w.startswith("ARGS=")), [])
+        if words[1] == "preprocess":
+            preprocess._chain_args("preprocess", args)
+        elif words[1] == "download-model" and args and args != ["x"]:
+            DL.resolve(args)
 
-    calls.clear()
-    monkeypatch.setenv("CAPTION_IMPLIED", "0")
-    preprocess.cmd_preprocess_captions([])
-    assert [_entry(cmd) for cmd in calls] == [
-        "anime_tools.stages.cli.correct_captions",
-    ]
+
+def test_every_target_resolves_and_help_lists_it_once(capsys, monkeypatch):
+    import sys
+
+    import tasks
+
+    for name, (fn, line) in tasks.COMMANDS.items():
+        assert callable(fn.resolve()), name
+        assert "\n" not in line and len(line) <= 85, name
+        assert fn.resolve().__doc__, name
+    assert set(tasks._HEADINGS) <= set(tasks.COMMANDS)
+    monkeypatch.setattr(sys, "argv", ["tasks.py", "--help"])
+    with pytest.raises(SystemExit):
+        tasks.main()
+    out = capsys.readouterr().out
+    for name in tasks.COMMANDS:
+        assert sum(row.split()[:1] == [name] for row in out.splitlines()) == 1, name

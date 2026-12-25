@@ -7,7 +7,7 @@ vae = "models/vae/qwen_image_vae.safetensors"
 # Path prefix of the .safetensors/.json pair; "" = off (stock tokenizer).
 # EN-only captions and prompts are unaffected either way. Changing
 # or disabling it changes every TE cache with CJK captions: re-run
-# `make preprocess-te ARGS=--overwrite` afterwards.
+# `make preprocess-te ARGS="--only te"` afterwards.
 vocab_pack = "models/vocab_packs/anima_cjk_vocab_pack_jp_v2"
 
 output_dir = "output/ckpt"

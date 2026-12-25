@@ -9,9 +9,9 @@ This implementation is the α-adaptive variant of the paper — the fixed switch
 ## Quick start
 
 ```bash
-make test-smc-cfg            # latest LoRA + SMC-CFG (λ=5, α=0.2)
-SPECTRUM=1 make test-smc-cfg # Spectrum + SMC-CFG composed
-MOD=1 make test-smc-cfg      # Mod-guidance + SMC-CFG composed
+make test SMC_CFG=1             # latest LoRA + SMC-CFG (λ=5, α=0.2)
+make test SMC_CFG=1 SPECTRUM=1  # Spectrum + SMC-CFG composed
+make test SMC_CFG=1 MOD=1       # Mod-guidance + SMC-CFG composed
 ```
 
 Or add `--smc_cfg` to any `inference.py` invocation:
@@ -112,4 +112,4 @@ All four can run together: `python inference.py --smc_cfg --spectrum --pooled_te
 | `library/inference/generation.py` | Constructs `SMCCFGState` and calls `.combine()` inside the per-step CFG combine |
 | `networks/spectrum.py` | Same `smc_cfg.combine()` call site inside Spectrum's per-step combine (cached-step path skips the forward but still runs the combine) |
 | `inference.py` | CLI surface (`--smc_cfg`, `--smc_cfg_lambda`, `--smc_cfg_alpha`) |
-| `scripts/tasks/inference.py` | `make test-smc-cfg` wrapper |
+| `scripts/tasks/inference.py` | the `SMC_CFG=1` switch of `make test` / `make gen` |

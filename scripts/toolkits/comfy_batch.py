@@ -7,8 +7,7 @@ Two modes, auto-selected by the workflow's contents:
   ``--images_dir`` is given, submit one job per image file in that directory,
   rewriting every ``LoadImage`` node's ``image`` input to point at the current
   file. Jobs are queued sequentially (``--wait``), so the server keeps the model
-  + block-compile graph warm across the whole folder. Used by
-  ``make comfy-batch W=colorize.json``.
+  + block-compile graph warm across the whole folder.
 
 * **Artist×chara mode** — otherwise, read ``__artist__`` / ``__chara__``
   placeholders and submit one job per cartesian-product pair. With

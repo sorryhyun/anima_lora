@@ -2,7 +2,7 @@
 
 | Command | Runs |
 |---|---|
-| `make test-core` | `pytest -m core`: the line-level promises below |
+| `make test-unit ARGS="-m core"` | `pytest -m core`: the line-level promises below |
 | `make test-unit` | everything: `-m "not slow"` serially, then `-m slow -n auto` (with `ARGS=…`, one serial run) |
 
 `-m core` is one list to read: if a core test fails, a promise of a line or of the shared
@@ -65,7 +65,8 @@ the `skipped` count.
 | int8 forward copies, checkpoints and LoRA stamps; swapped step equals resident (GPU) | `test_anima_int8.py` (core marks) |
 | Both TE cache formats load whatever the flag | `test_te_cache_pruned_load.py` |
 | CJK pack: ext rows through hooks, state dict untouched, EN prompts unchanged, max-padded, inert when off; digest and cache stamp; merge carries the pack | `test_vocab_pack.py` (core marks), `test_ext_vocab_iso.py::test_pack_digest_is_stable_and_regeneration_invariant` |
-| TE reads only the derived caption; chain order autotag → position → TE; scoped runs stay scoped; the mirror survives correction off | `test_preprocess_tasks.py` (core marks) |
+| TE reads only the derived caption; the default chain's order; a missing model skips only its step, an error ends the run; an off knob stays off; scoped runs stay scoped; `preprocess-te` overwrites once; every moved target name prints a command that exists | `test_preprocess_tasks.py` (core marks) |
+| A second `make preprocess` gives position and OCR only new or changed images, asks for no model and changes no file when there are none; a hand-edited caption stays | `test_preprocess_incremental.py` (core marks) |
 | Artist prefix survives shuffle and dropout; the sentinel is never encoded; clauses survive the mirror; the revised caption is the authority; sidecars reach the TE cache | `test_caption_shuffle.py`, `test_caption_variant_sidecars.py`, `test_ext_vocab_iso.py::test_caption_grammar_keeps_a_quoted_line_whole` (core marks) |
 | Stale caches re-encode; master read-only; resize idempotent, no upscale; reconcile removes only wrong-bucket caches; nested layout | `test_preprocess_dataset.py` (core marks), `test_nested_paths.py::test_resolve_cache_path_nested` |
 | `masked_loss` is the one switch | `test_masked_loss_gate.py::test_masked_loss_off_gates_before_construction` |
@@ -103,7 +104,7 @@ the `skipped` count.
 |---|---|---|
 | Daemon | One job at a time; a bad job cannot wedge the queue; exit codes truthful; stop kills the tree; restart recovers; stale code detected; only our own pid reaped; release pause; stdlib-only; `daemon-run` end to end | `test_daemon.py` (core marks) |
 | Daemon | A symlink cycle or a silent job cannot spin forever; a dead run does not read as running; `progress.jsonl` schema; a configured aux loss that never fires is an error | `test_hang_guards.py`, `test_progress_sink.py`, `test_liveness.py` (core marks) |
-| GUI | The Preprocess tab's contract, byte for byte; cache-only; no preprocess key reaches training; saved forms build the request; `path_scope` applied once; no hardware baked into a variant; no torch at launch; mode switch | `test_gui_preprocess_characterization.py`, `test_gui_preprocess_tab.py`, `test_gui_snapshot_preprocess_keys.py`, `test_gui_stage_form.py`, `test_gui_submit.py`, `test_gui_variant_form.py`, `test_gui_launch_speed.py`, `test_gui_model_mode.py` (core marks) |
+| GUI | The Preprocess tab's contract, byte for byte; the caption-step boxes match what runs; no preprocess key reaches training; saved forms build the request; `path_scope` applied once; no hardware baked into a variant; no torch at launch; mode switch | `test_gui_preprocess_characterization.py`, `test_gui_preprocess_tab.py`, `test_gui_snapshot_preprocess_keys.py`, `test_gui_stage_form.py`, `test_gui_submit.py`, `test_gui_variant_form.py`, `test_gui_launch_speed.py`, `test_gui_model_mode.py` (core marks) |
 | Curation | Trainer → `anime_tools`, never the reverse; every import and `-m` string the trainer spells exists at the pin | `test_curation_boundary.py`, `test_anime_tools_cli_contract.py` (core marks) |
 | Catalog | Rows land where the loaders and `base.toml` look; the first-run set is the mandatory set | `test_downloads.py` (core marks) |
 | Install | `uv sync` works, no silent demotion to ROCm or CPU torch | `test_repo_hygiene.py`, `test_rocm_backend.py` (core marks) |

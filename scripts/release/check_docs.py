@@ -6,7 +6,7 @@ machine-checkable reference against the live tree:
 
   * file paths   — ``library/config/io.py``, ``configs/methods/lora.toml``,
                    ``scripts/preprocess/`` … must exist on disk.        (ERROR)
-  * make targets — ``make test-hydra``, ``python tasks.py turbo`` … must be
+  * make targets — ``make test-unit``, ``python tasks.py turbo`` … must be
                    a real ``tasks.py`` COMMANDS key or a Makefile target. (ERROR)
   * CLI flags    — ``--infer_steps``, ``--dave_tau`` … should be a flag the code
                    actually declares.                  (WARN — see caveat below)
@@ -327,7 +327,7 @@ def collect_issues(include_bench: bool = False) -> list[Issue]:
                 for m in _MAKE_RE.finditer(frag):
                     tgt = m.group(1)
                     # a trailing '-' is brace-expansion shorthand truncated at
-                    # '{' (`make preprocess-{resize,vae,…}`), not a real target.
+                    # '{' (`make daemon-{jobs,log,…}`), not a real target.
                     if tgt.endswith("-") or tgt in targets:
                         continue
                     issues.append(

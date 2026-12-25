@@ -29,5 +29,5 @@ Module map:
 * :mod:`scripts.distill_turbo.resume`     — crash-resume state.
 * :mod:`scripts.distill_turbo.diversity`  — same-prompt diversity validation.
 
-Output: ``<output_dir>/<output_name>.safetensors``, a plain LoRA (``make test-turbo``).
+Output: ``<output_dir>/<output_name>.safetensors``, a plain LoRA (``make test TURBO=1``).
 """

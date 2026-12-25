@@ -1,6 +1,6 @@
 ---
 name: captions
-description: Caption pipeline — position-clause grammar (never hand-split a caption), make caption-autotag modes, make caption-position (v2 rewrite rules and gates), and the preprocess-stage wiring for both. Load before parsing/editing captions or caption code, running either target, or touching the caption preprocess stages.
+description: Caption pipeline — position-clause grammar (never hand-split a caption), make caption-autotag modes, and the caption steps of make preprocess / preprocess-te (position clauses, OCR, correction). Load before parsing/editing captions or caption code, running one of these targets, or touching the caption preprocess stages.
 ---
 
 # Caption pipeline (trainer-side wiring)
@@ -25,42 +25,65 @@ Request and stage mechanics (`ARGS` → `request_with_args`, the shared tagger l
 
 | Target | Request (stage id) | Notes |
 |---|---|---|
-| `make caption-autotag` | `AutotagRequest` (`autotag`) | dry-run default; `ARGS="--mode missing\|merge\|overwrite"`; `ARGS="--apply"` then **`make preprocess-te`**. Writes the **revised** caption (`resized/`), master read-only |
-| `make caption-position` | `PositionRequest` (`position`) | SAM3 → tagger → v2 rewrite in the **thin** format (`library/preprocess/position_format.py`: thin bag, bind_males, free groups, mask_dilate 16, cap 32, no novel tags — the MOSS format, Anima since 2026-11-15; `ARGS` overrides a field); dry-run default; GPU, runs as a daemon job |
-| `make caption-full` | `PositionRequest` → `OcrRequest` (`ocr`) → `ExportRequest` (`export`) | the whole derived-caption chain, one daemon job (re-enters `tasks.py caption-full --inline` inside it, so the stages share a process). **Applies by default** (`--dry_run` to plan); every step writes the derived tree, not the master. `--skip_position` / `--skip_ocr` re-combine from the sidecars already read; `--ocr_min_det` / `--ocr_min_glyph` are the floors |
-| `make preprocess-captions` | `CorrectRequest` (`correct`) | corrects the revised caption in place (mirrors the master only for an image with none) + `.variants.txt` under `post_image_dataset/resized/`; `--caption_drop_groups` |
-| `make caption-index` | plain CLI `anime_tools.captions.index` | `post_image_dataset/captions/caption_index.json` (`--out` spelled by the trainer) |
-| `make autotag` / `make tagger*` | plain CLIs `anime_tools.tagger.cli.*` | single-image / vocab build / backbone ckpt (`make tagger-build`) |
+| `make caption-autotag` | `AutotagRequest` (`autotag`) | dry-run default; `ARGS="--mode missing\|merge\|overwrite"`; `ARGS="--apply"` then **`make preprocess-te`**. `make preprocess` runs the `missing` mode by itself. Writes the **revised** caption (`resized/`), master read-only |
+| `make preprocess ARGS="--only position"` | `PositionRequest` (`position`) | SAM3 → tagger → v2 rewrite in the **thin** format (`library/preprocess/position_format.py`: thin bag, bind_males, free groups, mask_dilate 16, cap 32, no novel tags — the MOSS format, Anima since 2026-11-15; the step's own flags override a field, e.g. `--flatten`); writes, `--dry_run` plans; GPU, runs as a daemon job |
+| `make preprocess ARGS="--only ocr"` | `OcrRequest` (`ocr`) | writes `post_image_dataset/ocr/{stem}.ocr.txt`, no caption |
+| `make preprocess ARGS="--only combine"` | `library/preprocess/caption_tree.py::combine_ocr` | attaches those lines to the caption and its variants; named like this it also replaces an edited text clause |
+| `make preprocess-te` | autotag (`missing`) → position → captions → ocr → combine → TE `--overwrite` | the captions in full, then every embedding, one daemon job. Writes the derived tree, never the master; `--dry_run` plans the captions. `--skip_position` / `--skip_ocr` keep what is on disk; `--no_te` stops before the encode; `--only te` encodes the captions as they are; `--ocr_min_det` / `--ocr_min_glyph` are the combine floors |
+| `make preprocess ARGS="--only captions"` | `CorrectRequest` (`correct`) | corrects the revised caption in place (mirrors the master only for an image with none) + `.variants.txt` under `post_image_dataset/resized/`; `--caption_drop_groups` |
+| `make preprocess ARGS="--only index"` | plain CLI `anime_tools.captions.index` | `post_image_dataset/captions/caption_index.json` (`--out` spelled by the trainer) |
+| `python -m anime_tools.tagger.cli.{autotag,main,build_ckpt}` | plain CLIs, no target | single image / vocab build and predict / backbone ckpt |
 
-Stage wiring (`scripts/tasks/preprocess.py`), each rewrite stage gated by its `caption_*`
-knob: autotag runs **first** (right after resize, `apply=True`; `caption_autotag`, off by
-default), then position clauses (`caption_position_clauses`), then the implied cut
-(`drop_groups --implied`, `caption_implied`, on by default: `long hair` beside `very long
-hair`), then correction/variants, then TE —
-chain order pinned by `tests/test_preprocess_tasks.py`; the request fields the trainer
+Step wiring (`scripts/tasks/preprocess.py::_Chain`), every step on unless its knob is off:
+autotag **first** (right after resize; `caption_autotag`), then position clauses
+(`caption_position_clauses`), then `captions`: the implied cut (`drop_groups --implied`,
+`caption_implied`: `long hair` beside `very long hair`), correction and variants; then OCR
+and combine (`caption_ocr`), then TE. `captions` runs after position, whose rewrite drops
+the variant sidecars, and before combine, which reads only captions already in `resized/`
+and writes the text clause onto the variant lines too. Tag-order correction itself stays off
+(`caption_correct_order`): it lowercases prose and moves a leading trigger word. Chain order
+is pinned by `tests/test_preprocess_tasks.py`; the request fields the trainer
 sets are pinned by `tests/test_anime_tools_cli_contract.py`. TE caches **are** mtime-aware
 (`library/preprocess/text.py::_cache_is_current` re-encodes a stem whose cache is older
-than its caption `.txt` or `.variants.txt`), so a plain `make preprocess-te` after an
-`--apply` picks up exactly the stems that changed — `--overwrite` is needed only for what
-mtime cannot see (a vocab-pack or variant-count change). Always run it: a stale
-`.variants.txt` keeps training the old caption. Once an image has a revised caption, a
+than its caption `.txt` or `.variants.txt`), so `make preprocess ARGS="--only te"` after a
+caption edit picks up exactly the stems that changed; `make preprocess-te ARGS="--only te"`
+re-encodes all, for what mtime cannot see (a vocab-pack change). An edited caption needs its
+`.variants.txt` rebuilt too (`--only captions,combine,te`): a stale one keeps training the
+old text. Once an image has a revised caption, a
 hand-edit of its master no longer reaches it — edit the revised caption, or delete it to
 re-mirror.
 
-## The OCR clause is a publish, not a caption stage
+## What a rerun does
+
+`make preprocess` runs position and OCR with `skip_done=True`: the stages themselves leave out
+the images they finished, unless the pixels, the settings or the caption changed since
+(`anime_tools/stages/_done.py`; records `.position_done.jsonl` in `resized/` and
+`.ocr_done.jsonl` in `ocr/`). `_Chain` asks `anime_tools.stages.images_left(req)` before it
+looks for a model, so a step with nothing left fetches and skips nothing. `preprocess-te` and a
+step named in `--only` do not set the field, and update the same record.
+
+- A caption that has position clauses is bound again only under `skip_done`, for new pixels or
+  settings, and only if the stage wrote the clauses and nobody edited the caption since. A full
+  run leaves it alone: `--only position --flatten`, then `--only position`, rebinds everything.
+- A tree with no record: captions with position clauses stay, an OCR sidecar newer than its
+  image counts as read, the rest is done once.
+- A new pass that rewrites captions between position and TE has to pass its change on
+  (`follow_rows` in the package) or position takes it for an edit; one that only touches the
+  text clause does not.
+
+## The OCR clause
 
 `with_ocr_clause` (`anime_tools.captions.ocr_sidecar`) is the one place an
-`{stem}.ocr.txt` meets a caption, and it is reachable only through the **export**
-stage's `--combine_ocr`. The trainer is its own workspace (the caption stages write
-`post_image_dataset/resized` directly), so `_caption_combine_request` runs that export
-**in place**: `out` is the resized tree's *parent*, because an export writes a caption to
-`out/resized/<rel>.txt`. Every row but `caption`/`variants` then compares identical and is
-skipped — no pixel, mask or index churn — and `master`/`excluded_dir` keep the package's
-(absent) workspace defaults, so **no row can write back over the hand-written masters
-under `image_dataset/`**. Pinned by `test_caption_full_combine_publishes_in_place`.
+`{stem}.ocr.txt` meets a caption. In the package's own workspace the **export** stage calls
+it (`--combine_ocr`); the trainer's captions already live in `post_image_dataset/resized`, so
+the `combine` step calls it there (`library/preprocess/caption_tree.py`), honours
+`--path_pattern`, and rewrites only files that change.
 
-The combine is idempotent: a text clause the caption already carries is replaced, and a
-re-run whose sidecar lost its lines *removes* the clause. Two floors decide which lines
+The combine replaces the text clause it wrote when the sidecar is newer than the caption, and
+removes it when a new read finds no text. It tells its own clause by its hand (`combine`) in
+`{stem}.history.txt`, or by the clause being what the sidecar spells. A clause somebody typed or
+edited stays, and a deleted one stays away, until `preprocess-te` or `--only combine`; the
+caption they replace goes to `.history.txt`. Two floors decide which lines
 reach a caption (`--ocr_min_det` 0.5, `--ocr_min_glyph` 16.0) — the sidecar always keeps
 every line. **A dry run of the full chain reports the combine against the sidecars already
 on disk**, not against what its own OCR step would have written.

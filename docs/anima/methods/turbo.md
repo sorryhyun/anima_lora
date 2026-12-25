@@ -26,12 +26,12 @@ make turbo ARGS="--single_prompt_idx 0"          # single-prompt overfit
 make turbo PRESET=graft                           # a preset's blocks_to_swap / sample_ratio / gradient_checkpointing carry over
 make turbo ARGS="--no-band --p_last 0"           # the loop before the 2026-12-08 recipe
 
-make test-turbo                                   # infer latest student LoRA @ 4 steps, cfg=1.0
+make test TURBO=1                                   # infer latest student LoRA @ 4 steps, cfg=1.0
 ```
 
 A ready-made 4-step student is published at
 [huggingface.co/sorryhyun/anima-turbo-4step](https://huggingface.co/sorryhyun/anima-turbo-4step);
-point `--lora_weight` (or `make test-turbo`'s `output/ckpt/`) at its `.safetensors`.
+point `--lora_weight` (or `make test TURBO=1`'s `output/ckpt/`) at its `.safetensors`.
 The published student was trained with terms the loop no longer has (the GAN, L_CDM, MFD, the
 transition-aware fake and the dynamic schedule); `make turbo` now runs the base DP-DMD loop only.
 A TOML that sets a removed key to a non-default value is refused (`scripts/distill_turbo/config.py::_REMOVED_KEYS`).

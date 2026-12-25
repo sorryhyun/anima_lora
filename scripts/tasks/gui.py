@@ -10,16 +10,15 @@ from pathlib import Path
 from ._common import PY, ROOT, run
 
 
+_LINE_WINDOWS = {"": "gui", "anima": "gui", "moss": "gui.moss", "qwen": "gui.qwen21"}
+
+
 def cmd_gui(_extra):
-    run([PY, "-m", "gui"])
-
-
-def cmd_gui_qwen(_extra):
-    run([PY, "-m", "gui.qwen21"])
-
-
-def cmd_gui_moss(_extra):
-    run([PY, "-m", "gui.moss"])
+    """Launch the GUI. ``LINE=moss`` / ``LINE=qwen`` opens that model's own window."""
+    line = os.environ.get("LINE", "").strip().lower()
+    if line not in _LINE_WINDOWS:
+        raise SystemExit(f"LINE={line!r}; known: moss, qwen.")
+    run([PY, "-m", _LINE_WINDOWS[line]])
 
 
 def _ensure_shortcut_icon() -> Path | None:

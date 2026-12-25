@@ -1,4 +1,4 @@
-"""The model catalog and the ``make download-*`` targets that drive it.
+"""The model catalog and the download targets that drive it.
 
 The behaviour worth pinning is the *wiring*: rows land where loaders look, every
 target resolves to real ids, and a present file is not re-fetched. Downloading itself is ``anime_tools``' tested
@@ -184,10 +184,10 @@ def test_fetch_all_continues_past_a_failure_and_reports_it():
     assert failed == ["b"]
 
 
-def test_every_download_target_resolves(monkeypatch):
-    """Each ``make download-<x>`` must name rows that exist — the failure mode
-    is a target that prints nothing and exits 0."""
-    import tasks
+def test_download_targets_name_rows_that_exist(monkeypatch):
+    """``download-models`` and every alias fetch something — the failure mode is
+    a command that prints nothing and exits 0."""
+    from scripts.tasks import downloads
 
     picked: list[list[str]] = []
     monkeypatch.setattr(
@@ -195,17 +195,28 @@ def test_every_download_target_resolves(monkeypatch):
         "fetch_all",
         lambda assets, **_kw: picked.append([a.id for a in assets]) or [],
     )
-    targets = [
-        n
-        for n in tasks.COMMANDS
-        if n.startswith("download-")
-        and n not in ("download-anima-variant", "download-list", "download-model")
-    ]
-    assert len(targets) >= 8
-    assert "download-mit" not in tasks.COMMANDS
-    for name in targets:
-        tasks.COMMANDS[name][0]([])
-    assert all(ids for ids in picked)
+    downloads.cmd_download_models([])
+    for alias in DL.GROUP_ALIASES:
+        downloads.cmd_download_model([alias])
+    assert len(picked) == 1 + len(DL.GROUP_ALIASES)
+    assert all(picked)
+
+
+def test_download_model_takes_variants_beside_rows(monkeypatch):
+    from scripts.tasks import downloads
+
+    rows, variants = [], []
+    monkeypatch.setattr(
+        DL, "fetch_all", lambda assets, **_kw: rows.extend(a.id for a in assets) or []
+    )
+    monkeypatch.setattr(
+        downloads, "_fetch_variants", lambda names, _extra: variants.extend(names)
+    )
+    name = next(iter(downloads.ANIMA_VARIANTS))
+    downloads.cmd_download_model(["sam3", name])
+    assert rows == ["sam3"] and variants == [name]
+    with pytest.raises(SystemExit, match="no-such-model"):
+        downloads.cmd_download_model(["no-such-model"])
 
 
 def test_every_title_key_exists_in_every_language():

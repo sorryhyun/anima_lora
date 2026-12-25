@@ -1,5 +1,6 @@
 <h2 style='margin:0 0 10px 0; font-size:18px;'>预处理</h2>
-<p>此标签页构建训练读取的缓存：</p>
+<p>此标签页整理标注，并构建训练读取的缓存：</p>
 <p><b>缓存</b> &mdash; 将图像调整至固定令牌桶（或在<i>自由适配</i>启用时，在令牌频段内缩放至原始宽高比尺寸——无裁剪），并通过 Qwen3 + T5 对字幕进行分词，写入 <code>{stem}_anima.npz</code> 潜变量和 <code>{stem}_anima_te.safetensors</code> 附属文件。当<i>洗牌变体数</i> &gt; 0 时，每个 TE 缓存存储 N 条字幕，数据加载器在每个训练步中抽取一条（需在方法配置中开启 <code>use_shuffled_caption_variants</code>）。</p>
-<p><b>数据整理在 anime_tools 中完成</b> &mdash; 自动打标、位置子句和 SAM3/MIT 遮罩在 anime_tools 面板中运行，而不是这里。即使 <code>configs/preprocess.toml</code> 启用了这些阶段，此标签页也不会运行它们。<code>post_image_dataset/masks/</code> 下的遮罩仅在方法配置中 <code>masked_loss = true</code> 时使用。</p>
+<p><b>标注步骤</b> &mdash; 在构建文本缓存之前，为没有标注的图像打标，为多人标注添加位置子句（SAM3），并读取图像中的文字、引用到标注里（OCR）。结果都写入 <code>post_image_dataset/</code>，源标注不会改动。不需要的步骤可取消勾选。模型在首次使用时下载；无法下载的模型所对应的步骤会被跳过，并列在日志末尾。</p>
+<p><b>遮罩</b> &mdash; 在 anime_tools 面板或用 <code>make mask</code> 生成。<code>post_image_dataset/masks/</code> 下的遮罩仅在方法配置中 <code>masked_loss = true</code> 时使用。</p>
 <p style='color:#888; font-style:italic; margin-top:12px;'>点击左侧字段标签，可在此处查看其说明。</p>

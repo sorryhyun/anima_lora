@@ -13,7 +13,7 @@ is the retired discrete pool.
 **Ownership**: `freefit_bucket` / `freefit_band_for_edge` are **owned by
 `anime_tools.buckets`**, re-exported by `library/datasets/buckets.py` the way
 `library/models/pe.py` re-exports the PE tower. The resize pass itself is the package's
-`anime_tools.stages.resize`, which `make preprocess-resize` runs as a `ResizeRequest`
+`anime_tools.stages.resize`, which `make preprocess ARGS="--only resize"` runs as a `ResizeRequest`
 (see the `anime-tools` skill). Design:
 `_archive/proposals/free_aspect_token_band_resize.md`.
 
@@ -67,6 +67,6 @@ skipped with a warning at sample time.
 **Snap-era caches still train fine** — a snap pool is just a free-fit pool that landed
 only on the old discrete counts. Re-preprocess only to gain the reduced-crop benefit.
 
-After a `target_res` tier change run `make preprocess-reconcile` (dry-run;
-`ARGS="--delete"` to act) to drop the orphaned latent npz / stale resized PNG / PE sidecar
+After a `target_res` tier change run `make preprocess ARGS=--reconcile` (dry-run;
+add `--delete` to act) to drop the orphaned latent npz / stale resized PNG / PE sidecar
 / mask for every image whose bucket moved. TE caches are text-only and never touched.

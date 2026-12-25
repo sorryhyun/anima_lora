@@ -39,7 +39,7 @@ during subspace selection is amplified). `_span2` is the same for rule 2.
 
 - Needs sibling latents precached: `sigma_demote = "1024:896,1024:768"` in
   `configs/preprocess.toml` chains one emit per route onto every VAE pass; `make
-  preprocess-demote` emits them. Siblings are **keys inside** the native VAE npz
+  preprocess ARGS="--only demote"` emits them alone. Siblings are **keys inside** the native VAE npz
   (`demoted_{H}x{W}`, one per route, outside the latents namespace) — not separate files.
 - Validation stays native; output is an ordinary LoRA.
 - Soup pipeline handling of `--sigma_lowres*`: `soup` skill § Knobs.

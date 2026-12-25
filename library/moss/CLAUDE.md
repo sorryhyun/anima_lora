@@ -41,7 +41,7 @@ list in `tests/test_moss_boundary.py`.
 
 Sidecars `scripts/moss/{cache,captions,colorize_cache,distill_cache,generate,quantize_te_fp8,train,tune_swap}.py`
 are thin argparse over the requests, submitted as `make daemon-run ARGS="--stall-timeout 900
-scripts/moss/<sidecar>.py …"`; `make gui` (Model: MOSS-Image) or `make gui-moss` (its own window)
+scripts/moss/<sidecar>.py …"`; `make gui` (Model: MOSS-Image) or `make gui LINE=moss` (its own window)
 submits the same jobs (i2i tabs: `gui/moss/i2i.py`). `--config <file.toml>` is a flat TOML of field
 names, layered field default → TOML → CLI; shipped defaults `configs/moss/{cache,lora}.toml`.
 Caches land in `post_image_dataset/moss[/<set>]` (flat, two files per image), LoRAs in

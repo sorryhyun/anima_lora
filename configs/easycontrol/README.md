@@ -24,7 +24,7 @@ in `easycontrol.toml` mirrors (`configs/CLAUDE.md`).
 
 `near_twins.toml` carries two hand-edited tables above the generated
 blueprint: `[preprocess]` (VAE/TE caching knobs, read by
-`make easycontrol-preprocess EASYADAPTER=near_twins`) and the optional
+`make i2i-preprocess TASK=near_twins`) and the optional
 `[training]` table (folded into `--key value` CLI overrides by
 `make easycontrol EASYADAPTER=near_twins`). Both survive re-runs of the miner
 verbatim; only the blueprint tail (below the sentinel) is rewritten. The mining
@@ -35,7 +35,7 @@ Train on the mined tree with:
 
 ```bash
 make i2i-stage TASK=near_twins   # mine pair tree
-make easycontrol-preprocess EASYADAPTER=near_twins   # VAE/TE caches
+make i2i-preprocess TASK=near_twins   # VAE/TE caches
 make easycontrol            EASYADAPTER=near_twins   # train (easycontrol method
                                                     #   + near_twins blueprint
                                                     #   + [training] overrides)
@@ -56,7 +56,7 @@ method defaults (CLI wins the merge chain).
   generates. `path_pattern = '*_no_tags.*'` keeps only these as targets.
 - **cond** = the paired `_tags` latent (the text-bearing reference), symlinked
   into `cond/` under the `_no_tags` stem by the preprocess step (step 4 of
-  `make easycontrol-preprocess EASYADAPTER=near_twins` — `_near_twins_build_cond`).
+  `make i2i-preprocess TASK=near_twins` — `_near_twins_build_cond`).
   Same-bucket twins only; a member that bucketed to a different resolution is
   skipped with a warning.
 

@@ -789,6 +789,7 @@ class ConfigTab(DaemonJobMixin, DirtyTrackingMixin, QWidget):
             lambda: gui_daemon.submit_command(
                 label="preprocess",
                 argv=["tasks.py", "preprocess"],
+                stall_timeout=0,  # a first-use model download prints nothing
                 extra_env=self._preprocess_env(variant),
                 chain_train=chain_train,
                 config_snapshot=self._preprocess_config_snapshot(variant),
@@ -914,6 +915,7 @@ class ConfigTab(DaemonJobMixin, DirtyTrackingMixin, QWidget):
             lambda: gui_daemon.submit_command(
                 label="preprocess",
                 argv=["tasks.py", "preprocess"],
+                stall_timeout=0,  # a first-use model download prints nothing
                 extra_env=self._preprocess_env(variant),
                 chain_train=chain_train,
                 config_snapshot=preprocess_snapshot,

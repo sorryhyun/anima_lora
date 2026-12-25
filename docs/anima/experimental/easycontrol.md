@@ -260,9 +260,9 @@ prompt auto-colorizes; a color prompt (`pink hair, blue eyes`) steers.
 
 ```bash
 make i2i-stage TASK=colorize   # stage 1: mangafy cond tree
-make easycontrol-preprocess EASYADAPTER=colorize   # stages 2-3: VAE-encode cond + color text
+make i2i-preprocess TASK=colorize   # stages 2-3: VAE-encode cond + color text
 make easycontrol            EASYADAPTER=colorize   # train (frozen DiT, adapter-only)
-REF_IMAGE=page.png make test-easycontrol EASYADAPTER=colorize   # inference
+REF_IMAGE=page.png make test EASYADAPTER=colorize   # inference
 ```
 
 In the GUI, the EasyControl experimental tab lists Colorize in its Variant
@@ -312,7 +312,7 @@ near-twins, colorize):
   For ref==target subject control it would instead reward layout copying — use
   with care. Needs `{stem}_anima_pe_spatial.safetensors` sidecars (near_twins:
   `[preprocess] pe_encoder = "pe_spatial"` → re-run
-  `make easycontrol-preprocess EASYADAPTER=near_twins`); the loader walks a
+  `make i2i-preprocess TASK=near_twins`); the loader walks a
   fallback chain (`_repa_pe_sidecar_candidates`) so the colorize
   `text_cache_dir` redirect still finds the sidecars in the shared latent cache.
   On cond-dropped steps the term has no trainable path (frozen target stream) —
@@ -328,15 +328,15 @@ near-twins, colorize):
 ### Inference
 
 ```bash
-make test-easycontrol REF_IMAGE=post_image_dataset/foo.png \
-                          PROMPT="a girl drinking coffee at a cafe"
+make test EASYCONTROL=1 REF_IMAGE=post_image_dataset/foo.png \
+          PROMPT="a girl drinking coffee at a cafe"
 ```
 
 Equivalents:
 
 ```bash
-python tasks.py test-easycontrol post_image_dataset/foo.png \
-                                     --prompt "a girl drinking coffee at a cafe"
+EASYCONTROL=1 python tasks.py test post_image_dataset/foo.png \
+                              --prompt "a girl drinking coffee at a cafe"
 ```
 
 Optional `EC_SCALE=0.8` to override the saved scale at test time.

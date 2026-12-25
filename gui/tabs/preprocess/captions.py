@@ -1,8 +1,7 @@
 """Caption-mirror section drawn from the ``correct`` stage schema: order
 correction, @no-artist, trigger word, tag groups to drop. The stage writes the
-revised caption (and its variant sidecars) TE encodes; curation stages that
-rewrite captions (autotag, position clauses) run from the ``anime_tools``
-panel."""
+revised caption (and its variant sidecars) TE encodes; the chain's other
+caption steps are switched in ``caption_steps.py``."""
 
 from __future__ import annotations
 
