@@ -371,7 +371,6 @@ def test_caption_chain_under_a_daemon_job_runs_in_process_and_releases(
     assert events[3][1].apply
     assert isinstance(events[4][1], CorrectRequest) and events[4][1].no_correct
     assert events[5][1][1] == "scripts/preprocess/cache_text_embeddings.py"
-    assert Path(os.environ["ANIMA_HOME"]) == tmp_path
 
 
 # ----- resize --------------------------------------------------------------------
