@@ -7,7 +7,7 @@ frame in the last slot. See ``_archive/bench/qwen_vae_2d/`` and
 ``AutoencoderKLQwenImage.convert_to_2d``.
 
 Contracts pinned here:
-  1. per-layer fold is bit-exact in fp64,
+  1. per-layer fold equals the 3D conv up to fp64 rounding,
   2. (gated on the VAE weights being present) the whole VAE's bf16 latents
      match the 3D path within bf16 quantization noise.
 """
@@ -41,8 +41,8 @@ _LAYER_CONFIGS = [
 
 
 @pytest.mark.parametrize("kt,kh,kw,pad,stride", _LAYER_CONFIGS)
-def test_folded_conv_bit_exact_fp64(kt, kh, kw, pad, stride):
-    """Per-layer: folded 2D == 3D causal conv for T=1 (bit-exact in fp64)."""
+def test_folded_conv_matches_3d(kt, kh, kw, pad, stride):
+    """Per-layer: folded 2D == 3D causal conv for T=1, up to fp64 rounding."""
     torch.manual_seed(0)
     c3d = QwenImageCausalConv3d(
         8, 16, (kt, kh, kw), stride=stride, padding=pad
@@ -51,7 +51,8 @@ def test_folded_conv_bit_exact_fp64(kt, kh, kw, pad, stride):
     y3d = c3d(x)
     y2d = Folded2DConv(c3d).double()(x)
     assert y3d.shape == y2d.shape
-    assert torch.equal(y3d, y2d), (y3d - y2d).abs().max().item()
+    # conv2d and conv3d may add in another order
+    torch.testing.assert_close(y2d, y3d, rtol=0, atol=1e-12)
 
 
 @pytest.mark.core
