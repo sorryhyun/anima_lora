@@ -21,6 +21,7 @@ from scripts.distill_turbo.anchor_cache import (
     pair_path,
     pair_seed,
     sample_key,
+    resolve_int8_mean,
     teacher_signature,
 )
 
@@ -104,6 +105,18 @@ def test_sample_key_keeps_subdir(tmp_path):
     te = f"{cfg.data_dir}/artist/123_anima_te.safetensors"
     assert sample_key(te, cfg.data_dir) == "artist__123"
     assert key_stem("artist__123") == "123"
+
+
+def test_int8_mean_is_fixed_by_the_first_build():
+    assert resolve_int8_mean(None, None, True) is True
+    assert resolve_int8_mean(None, None, False) is False
+    assert resolve_int8_mean("off", None, True) is False
+    assert resolve_int8_mean(None, {}, True) is False  # a cache from before the flag
+    assert resolve_int8_mean(None, {"int8_mean": True}, True) is True
+    assert resolve_int8_mean("on", {}, True) is False
+    assert resolve_int8_mean("off", {"int8_mean": True}, True) is True
+    assert resolve_int8_mean("on", None, False) is False
+    assert resolve_int8_mean(None, {"int8_mean": True}, False) is False
 
 
 def test_pair_eps_is_reproducible_and_distinct():

@@ -204,7 +204,9 @@ make daemon-run ARGS="--queue -m scripts.distill_turbo.anchor_cache \
 
 The builder reads the teacher settings (`dit_path`, `dit_nonquant_path`, `int8`, `int8_file`,
 `stream`, `teacher_cfg`, `flow_shift`, `k_anchor`, `teacher_anchor_steps`, `teacher_negative`),
-`data_dir` and `seed` from `--config`. A flag of the same name overrides each one. It writes
+`data_dir` and `seed` from `--config`. A flag of the same name overrides each one. An int8 teacher
+runs with `--int8_mean` as in generation (`optimizations/int8.md`; on for a new cache, fixed by its
+first build), which the training teacher does not. It writes
 `--draws` targets for each of `--prompts` samples of `data_dir` (0: all of them). It resumes
 where it stopped, and `--grow` / a larger `--draws` extend a cache in place. The noise of a pair
 is regenerated from a seed hashed from (seed, sample key, draw), so only the target is stored,

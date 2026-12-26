@@ -28,7 +28,10 @@ negative prompt was used; caches built before it may name a ``crossattn_emb`` fi
 
 The builder is no-grad, so an int8 teacher loads straight from the int8 checkpoint as
 ``infer`` linears (``library.anima.int8.infer_load_file``); every int8 mode runs the
-same forward copies.
+same forward copies. Those linears then run as generation's do (``--int8_mean``, on by
+default): fp16 in and out, a calibrated mean off each kernel's input. The training
+teacher has neither. The manifest records it, and a cache keeps the setting it was
+first built with.
 """
 
 from __future__ import annotations
@@ -89,6 +92,26 @@ def manifest_negative(teacher: dict) -> str | None:
             return (f.metadata() or {}).get("prompt")
     except FileNotFoundError:
         return None
+
+
+def resolve_int8_mean(flag: str | None, held: dict | None, supported: bool) -> bool:
+    """Whether the builder's int8 kernels run in fp16 with input means. ``held``: the
+    teacher record of the cache being resumed, whose setting stays (absent: off)."""
+    want = flag != "off"
+    if held is not None:
+        rolled = bool(held.get("int8_mean", False))
+        if flag is not None and want != rolled:
+            logger.warning(
+                f"--int8_mean {flag} ignored: the cache was rolled with it "
+                f"{'on' if rolled else 'off'}"
+            )
+        want = rolled
+    if want and not supported and (flag == "on" or held is not None):
+        logger.warning(
+            "--int8_mean is off: it needs an int8 file made from the DiT, --stream fp32 "
+            "and --attn_mode flash with fp16 O"
+        )
+    return want and supported
 
 
 def sample_key(te_path: str, data_dir: str) -> str:
@@ -283,17 +306,33 @@ def _grow_keys(data_dir: str, held: list[str], n: int, seed: int) -> list[str]:
     return sorted(set(held) | set(rest))
 
 
-def _load_teacher(a, device, dtype, token_counts):
+def _int8_infer_file(a) -> str:
+    from library.anima.int8 import infer_load_file
+
+    return infer_load_file(a.int8_file, a.dit_path) if a.int8 != "off" else ""
+
+
+def _takes_int8_mean(a) -> bool:
+    from networks.attention_dispatch import takes_fp16_blocks
+
+    return (
+        a.stream == "fp32"
+        and takes_fp16_blocks(a.attn_mode)
+        and bool(_int8_infer_file(a))
+    )
+
+
+def _load_teacher(a, device, dtype, token_counts, int8_mean: bool):
     """The frozen DiT the loop's teacher view runs: int8 base, fp32 stream, compiled."""
     from library.anima import weights as anima_utils
-    from library.anima.int8 import convert_for_turbo, infer_load_file
+    from library.anima.int8 import convert_for_turbo, infer_blocks_fp16_
     from library.anima.stream import stream_fp32_
     from library.runtime.dynamo import pin_dynamo_limit
 
     from .setup import compile_turbo_dit
 
     logger.info(f"loading teacher DiT: {a.dit_path}")
-    infer_file = infer_load_file(a.int8_file, a.dit_path) if a.int8 != "off" else ""
+    infer_file = _int8_infer_file(a)
     model = anima_utils.load_anima_model(
         device,
         a.dit_path,
@@ -307,6 +346,8 @@ def _load_teacher(a, device, dtype, token_counts):
     model.requires_grad_(False)
     if a.int8 != "off" and not infer_file:
         convert_for_turbo(model, a.int8, a.int8_file, a.dit_path)
+    if int8_mean:
+        infer_blocks_fp16_(model, True)
     if a.stream == "fp32":
         stream_fp32_(model)
     model.prepare_block_swap_before_forward(free_cache=False)
@@ -318,7 +359,7 @@ def _load_teacher(a, device, dtype, token_counts):
         dynamic_seq=True,
         n_token_families=len(token_counts),
         seq_range=(min(token_counts), max(token_counts)),
-        int8=a.int8,
+        int8=a.int8 + (";int8_mean" if int8_mean else ""),
         stream=a.stream,
     )
     return model
@@ -343,8 +384,13 @@ def _build(a) -> None:
     if a.teacher_negative:
         teacher["negative"] = a.teacher_negative
 
-    if man_path.exists():
-        man = read_manifest(cache_dir)
+    man = read_manifest(cache_dir) if man_path.exists() else None
+    int8_mean = resolve_int8_mean(
+        a.int8_mean, man and man["teacher"], _takes_int8_mean(a)
+    )
+    teacher["int8_mean"] = int8_mean
+
+    if man is not None:
         teacher = man["teacher"]
         rolled = manifest_negative(teacher)
         if rolled != a.teacher_negative:
@@ -425,7 +471,11 @@ def _build(a) -> None:
         f"CFG unconditional input: {a.teacher_negative or 'the empty prompt'!r}"
     )
     model = _load_teacher(
-        a, device, dtype, latent_token_counts(npz for npz, _ in dataset.samples)
+        a,
+        device,
+        dtype,
+        latent_token_counts(npz for npz, _ in dataset.samples),
+        int8_mean,
     )
     state_dtype = latent_dtype(model, dtype)
     sigmas = get_timesteps_sigmas(a.teacher_anchor_steps, a.flow_shift, "cpu")[1]
@@ -554,6 +604,14 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--dit_nonquant_path", default=None)
     p.add_argument("--int8", default=None, choices=["off", "fwd", "full", "stream"])
     p.add_argument("--int8_file", default=None)
+    p.add_argument(
+        "--int8_mean",
+        default=None,
+        choices=["on", "off"],
+        help="int8 kernels in fp16 in and out with a calibrated mean off their input, as "
+        "inference.py's (default: on for a new cache where the setup takes it, else "
+        "what the cache was built with).",
+    )
     p.add_argument("--stream", default=None, choices=["fp32", "bf16"])
     p.add_argument("--teacher_cfg", type=float, default=None)
     p.add_argument("--flow_shift", type=float, default=None)
