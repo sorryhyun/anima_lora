@@ -97,13 +97,14 @@ class _Norm16(torch.autograd.Function):
 
 
 def block_fp16_train_(dit: Anima, dy_exp: int = DY_EXP) -> None:
-    """The blocks' linears to :class:`Fp16TrainLinear` and the q / k norms to a form that
+    """The blocks' float linears to :class:`Fp16TrainLinear` (on the int8 base ``kv_proj``;
+    ``library.anima.int8.train_blocks_fp16_`` runs this) and the q / k norms to a form that
     keeps fp16. FA2 follows v's fp32 (``networks.attention_dispatch``). Runs where int8
     converts, after :func:`stream_fp32_`; the weights load by :func:`fp16_block_dtype`.
     ``dy_exp``: a linear's dY is times ``2**dy_exp`` in its fp16 GEMM; the default is for a
     loss that is a mean."""
     for name, m in dit.named_modules():
-        if _BLOCK_LINEAR.match(name):
+        if _BLOCK_LINEAR.match(name) and not hasattr(m, "int8_mode"):
             m.weight.data = m.weight.data.to(torch.float16)
             m.__class__ = Fp16TrainLinear
             m.dy_exp = dy_exp
@@ -253,9 +254,7 @@ def settle_block_dtype(args) -> None:
     from library.runtime.backend import resolve_attention_mode
     from networks.attention_dispatch import takes_fp16_blocks
 
-    if args.int8 != "off":
-        why = f"--int8 {args.int8} runs them as int8 GEMMs"
-    elif args.stream != "fp32":
+    if args.stream != "fp32":
         why = "the stream is bf16"
     elif not takes_fp16_blocks(resolve_attention_mode(args.attn_mode, torch)):
         why = "it needs attn_mode='flash' on a FlashAttention wheel with out_dtype"

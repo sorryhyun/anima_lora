@@ -106,7 +106,11 @@ def load_dit(args, weight_dtype, accelerator, *, swapping: bool) -> nn.Module:
         lora_multipliers = [args.lora_multiplier]
 
     dtype_fn = None
-    if getattr(args, "block_dtype", "bf16") == "fp16":
+    # on the int8 base the block weights load in bf16, which its forward copies are matched on
+    if (
+        getattr(args, "block_dtype", "bf16") == "fp16"
+        and getattr(args, "int8", "off") == "off"
+    ):
         from library.anima.stream import fp16_block_dtype as dtype_fn
 
     attn_softmax_scale = getattr(args, "attn_softmax_scale", None)

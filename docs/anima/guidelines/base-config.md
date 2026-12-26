@@ -127,7 +127,7 @@ disk; training reads only the caches.
 | `channel_scaling_alpha` | `0.5` | SmoothQuant-style per-channel input pre-scaling, baked into the adapter at training-init time (not an inference knob). `0.0` disables; `0.5` = sqrt balance; `1.0` = fully flatten channel dominance. Calibration is vendored at `networks/calibration/channel_stats.safetensors` (cond-stream sibling for EasyControl). See `docs/anima/optimizations/channel_scaling.md`. |
 | `int8` | `"off"` | Run the frozen DiT's large linears as int8 GEMMs: `fwd` (forward only) or `full` (forward and input gradient, base weight dropped). Runs with `blocks_to_swap`. See `docs/anima/optimizations/int8.md`. |
 | `stream` | `"fp32"` | Residual stream precision. `fp32` runs the stream, modulation, q / k norms, RoPE, embedder and head in fp32 around the block GEMMs. EasyControl stays on `bf16`, with a warning. See `docs/anima/optimizations/fp32_stream.md`. |
-| `block_dtype` | `"bf16"` | Experimental, commented out in `base.toml`. `fp16` runs the frozen block linears and FlashAttention's output in fp16, with `int8 = "off"`, `stream = "fp32"` and FlashAttention; elsewhere the blocks stay bf16, with a warning. See `docs/anima/experimental/fp16_training.md`. |
+| `block_dtype` | `"bf16"` | Experimental, commented out in `base.toml`. `fp16` runs the frozen block linears and FlashAttention's output in fp16, the int8 kernels' input and output included, with `stream = "fp32"` and FlashAttention; elsewhere the blocks stay bf16, with a warning. See `docs/anima/experimental/fp16_training.md`. |
 | `dataloader_pin_memory` | `true` | Pin DataLoader tensors in host RAM for faster GPU transfer. |
 | `persistent_data_loader_workers` | `true` | Keep DataLoader workers alive across epochs. |
 

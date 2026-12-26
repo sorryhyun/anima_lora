@@ -31,6 +31,7 @@ import torch.nn.functional as F
 from safetensors import safe_open
 from torch.utils.flop_counter import register_flop_formula
 
+from library.anima.fp16_linear import proj_grad16
 from library.int8.stream import WqtStream
 from library.int8.convrot import INT8_MAX, rotate, row_scale
 
@@ -116,7 +117,8 @@ def _(x, wq, s):
 def int8_mm16(
     x: torch.Tensor, wq: torch.Tensor, s: torch.Tensor, bias: torch.Tensor | None
 ) -> torch.Tensor:
-    """:func:`int8_mm` with an fp16 output, plus ``bias`` (N). Inference only."""
+    """:func:`int8_mm` with an fp16 output, plus ``bias`` (N). No gradient of its own:
+    training calls it inside :class:`_Int8Linear16`."""
     y = comfy_kitchen.int8_linear(
         x.reshape(-1, x.shape[-1]),
         wq,
@@ -365,19 +367,22 @@ def _proj_setup(ctx, inputs, output):
     ctx.mode = mode
 
 
+def _base_dx(dy, mode, bwd, bwd_s, sid) -> torch.Tensor:
+    """The base linear's ``dY W`` in :data:`_PROJ_MODES`' ``mode``."""
+    if mode == 1:
+        return int8_mm(dy, bwd, bwd_s)
+    if mode == 2:
+        return dx_stream(dy, bwd_s, sid)
+    if mode == 3:
+        return dy.to(bwd.dtype) @ bwd
+    raise RuntimeError("int8 base linear: no input gradient in mode infer")
+
+
 def _proj_backward(ctx, dy, dh):
     x, p, bwd, bwd_s, sid = ctx.saved_tensors
     dx = dp = None
     if ctx.needs_input_grad[0]:
-        if ctx.mode == 1:
-            dx = int8_mm(dy, bwd, bwd_s)
-        elif ctx.mode == 2:
-            dx = dx_stream(dy, bwd_s, sid)
-        elif ctx.mode == 3:
-            dx = dy.to(bwd.dtype) @ bwd
-        else:
-            raise RuntimeError("int8_train::proj: no input gradient in mode infer")
-        dx = dx.to(x.dtype)
+        dx = _base_dx(dy, ctx.mode, bwd, bwd_s, sid).to(x.dtype)
         if dh is not None:
             dx = dx + (dh.to(p.dtype) @ p).to(x.dtype)
     if ctx.needs_input_grad[3] and dh is not None:
@@ -400,6 +405,7 @@ def _proj_flops(x_shape, wq_shape, s_shape, p_shape, *args, **kwargs) -> int:
 @register_flop_formula(
     [torch.ops.int8_train.linear_full, torch.ops.int8_train.linear_stream]
     + [torch.ops.int8_train.linear_fwd, torch.ops.int8_train.mm]
+    + [torch.ops.int8_train.mm16]
 )
 def _int8_flops(x_shape, wq_shape, *args, **kwargs) -> int:
     return int(0.5 * math.prod(x_shape[:-1]) * wq_shape[0] * wq_shape[1])
@@ -427,9 +433,11 @@ class Int8TrainLinear(nn.Linear):
         return self.held_wq_t.weight
 
     def _apply(self, fn, recurse=True):
-        # the trainer's unet.to(dtype=bf16) would round the fp32 row scales; keep
-        # them fp32 and follow wq (int8, so dtype casts skip it) to its device
-        scales = {k: v for k, v in self._buffers.items() if k in ("s", "s_t")}
+        # the trainer's unet.to(dtype=bf16) would round the fp32 row scales and the
+        # input mean; keep them and follow wq (int8, so dtype casts skip it) to its device
+        kept = ("s", "s_t", "mean", "mean_out")
+        scales = {k: self._buffers.get(k) for k in kept}
+        scales = {k: v for k, v in scales.items() if v is not None}
         sid = self._buffers.get("sid")
         super()._apply(fn, recurse)
         for k, v in scales.items():
@@ -453,11 +461,8 @@ class Int8TrainLinear(nn.Linear):
             return linear_stream(x, self.wq, self.s, self.s_t, self.sid)
         return linear_fwd(x, self.wq, self.s, self.weight)
 
-    def forward_proj(
-        self, x: torch.Tensor, p: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """``(self(x), x @ pᵀ)`` from one read of ``x`` (:func:`proj_op`); needs
-        :func:`proj_available`."""
+    def _backward_copy(self) -> tuple:
+        """``(bwd, bwd_s, sid, mode)`` of :func:`_base_dx`."""
         mode = self.int8_mode
         bwd = bwd_s = sid = None
         if mode == "full":
@@ -466,7 +471,14 @@ class Int8TrainLinear(nn.Linear):
             bwd_s, sid = self.s_t, self.sid
         elif mode == "fwd":
             bwd = self.weight
-        return proj_op(x, self.wq, self.s, p, bwd, bwd_s, sid, _PROJ_MODES[mode])
+        return bwd, bwd_s, sid, _PROJ_MODES[mode]
+
+    def forward_proj(
+        self, x: torch.Tensor, p: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(self(x), x @ pᵀ)`` from one read of ``x`` (:func:`proj_op`); needs
+        :func:`proj_available`."""
+        return proj_op(x, self.wq, self.s, p, *self._backward_copy())
 
 
 class Int8Fp16Linear(Int8TrainLinear):
@@ -485,6 +497,83 @@ class Int8Fp16Linear(Int8TrainLinear):
         return int8_mm16(x, self.wq, self.s, self.mean_out)
 
 
+def _mm16(x16: torch.Tensor, wq, s, mean_out) -> torch.Tensor:
+    # a stock kernel rounds a 16-bit input around its division (kernel_divides_fp32)
+    return int8_mm16(x16 if _fp32_division else x16.float(), wq, s, mean_out)
+
+
+def _centred16(x: torch.Tensor, mean: torch.Tensor | None) -> torch.Tensor:
+    return (x if mean is None else x.float() - mean).to(torch.float16)
+
+
+class _Int8Linear16(torch.autograd.Function):
+    """The base linear with fp16 values handed on in fp32, so that dY arrives in fp32
+    (``library.anima.fp16_linear``). The backward GEMM reads dY in bf16 and scales each row
+    of it, so a small one needs no exponent."""
+
+    @staticmethod
+    def forward(ctx, x, wq, s, mean, mean_out, bwd, bwd_s, sid, mode):
+        ctx.save_for_backward(bwd, bwd_s, sid)
+        ctx.mode = mode
+        return _mm16(_centred16(x, mean), wq, s, mean_out).float()
+
+    @staticmethod
+    def backward(ctx, dy):
+        with torch.autocast(dy.device.type, enabled=False):
+            dx = _base_dx(dy.to(torch.bfloat16), ctx.mode, *ctx.saved_tensors)
+        return dx.float(), *(None,) * 8
+
+
+class _Int8LinearProj16(torch.autograd.Function):
+    """:class:`_Int8Linear16` and the projection ``x @ pᵀ``. Both GEMMs read ``x − mean`` in
+    fp16, the one copy kept, and ``mean @ pᵀ`` goes back on the projection in fp32."""
+
+    @staticmethod
+    def forward(ctx, x, wq, s, p, mean, mean_out, bwd, bwd_s, sid, mode):
+        x16 = _centred16(x, mean)
+        ctx.save_for_backward(x16, p, mean, bwd, bwd_s, sid)
+        ctx.mode = mode
+        h = F.linear(x16, p.to(torch.float16)).float()
+        if mean is not None:
+            h = h + p.float() @ mean
+        return _mm16(x16, wq, s, mean_out).float(), h
+
+    @staticmethod
+    def backward(ctx, dy, dh):
+        x16, p, mean, *copy = ctx.saved_tensors
+        bf16 = torch.bfloat16
+        with torch.autocast(dy.device.type, enabled=False):
+            dx = _base_dx(dy.to(bf16), ctx.mode, *copy).float()
+            dx = dx + (dh.to(bf16) @ p.to(bf16)).float()
+            dp = proj_grad16(dh, x16)
+            if mean is not None:
+                dp = dp + dh.flatten(0, -2).sum(0)[:, None] * mean
+        return dx, None, None, dp, *(None,) * 6
+
+
+class Int8Fp16TrainLinear(Int8TrainLinear):
+    """The training modes with the kernel's input and output in fp16 and, with ``mean``, the
+    input centred, as :class:`Int8Fp16Linear` generates; made by :func:`train_fp16_`. A LoRA
+    down on it is of ``x``, the mean included."""
+
+    fp16_values = True  # what a LoRA module reads (networks.lora_modules.base)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        with torch.autocast(x.device.type, enabled=False):
+            return _Int8Linear16.apply(
+                x, self.wq, self.s, self.mean, self.mean_out, *self._backward_copy()
+            )
+
+    def forward_proj(
+        self, x: torch.Tensor, p: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(self(x), x @ pᵀ)`` from one rounded ``x``; fp32 in and out."""
+        with torch.autocast(x.device.type, enabled=False):
+            return _Int8LinearProj16.apply(
+                x, self.wq, self.s, p, self.mean, self.mean_out, *self._backward_copy()
+            )
+
+
 def infer_fp16_(
     module: Int8TrainLinear,
     mean: torch.Tensor | None = None,
@@ -492,15 +581,33 @@ def infer_fp16_(
 ) -> None:
     """A mode ``infer`` linear to :class:`Int8Fp16Linear`. ``mean`` (K) is taken off its
     input, ``mean_out`` (N) is the float weight's product with it."""
-    if module.int8_mode != "infer" or (mean is None) != (mean_out is None):
-        raise ValueError("infer_fp16_: a mode infer linear, mean and mean_out together")
+    if module.int8_mode != "infer":
+        raise ValueError("infer_fp16_: a mode infer linear")
+    _hold_mean(module, mean, mean_out)
+    module.__class__ = Int8Fp16Linear
+
+
+def train_fp16_(
+    module: Int8TrainLinear,
+    mean: torch.Tensor | None = None,
+    mean_out: torch.Tensor | None = None,
+) -> None:
+    """:func:`infer_fp16_` for the training modes."""
+    if module.int8_mode == "infer":
+        raise ValueError("train_fp16_: a linear in a training mode")
+    _hold_mean(module, mean, mean_out)
+    module.__class__ = Int8Fp16TrainLinear
+
+
+def _hold_mean(module, mean, mean_out) -> None:
+    if (mean is None) != (mean_out is None):
+        raise ValueError("an int8 linear takes mean and mean_out together")
     device = module.wq.device
     if mean is not None:
         mean = mean.to(device, torch.float32)
         mean_out = mean_out.to(device, torch.float16)
     module.register_buffer("mean", mean, persistent=False)
     module.register_buffer("mean_out", mean_out, persistent=False)
-    module.__class__ = Int8Fp16Linear
 
 
 def load_int8_file(path: str, name_keys) -> tuple[dict, dict]:

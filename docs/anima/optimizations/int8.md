@@ -70,7 +70,8 @@ Prediction error against fp32, over int8 with neither, 18 states on the base (pr
 | fp16 | 0.94 | 0.92 |
 | fp16 and means | 0.81 | 0.77 |
 
-A seed renders slightly differently from before. Training is unchanged.
+A seed renders slightly differently from before. Training takes the same base with `block_dtype = "fp16"`, off by
+default ([fp16_training.md](../experimental/fp16_training.md#on-the-int8-base)).
 
 ## Limits
 

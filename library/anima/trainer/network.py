@@ -258,9 +258,12 @@ def create_and_apply_network(
         stream_fp32_(unet)
 
     if block_dtype == "fp16":
-        from library.anima.stream import block_fp16_train_
+        if int8 != "off":
+            from library.anima.int8 import train_blocks_fp16_ as blocks_fp16_
+        else:
+            from library.anima.stream import block_fp16_train_ as blocks_fp16_
 
-        block_fp16_train_(unet)
+        blocks_fp16_(unet)
 
     # DiT only: the text encoder is never trained.
     network.apply_to(text_encoders, unet, False, True)

@@ -15,11 +15,10 @@ make lora ARGS="--block_dtype fp16"
 
 | needs | why |
 |---|---|
-| `int8 = "off"` | an int8 block has no fp16 weight to use |
 | `stream = "fp32"` (default) | fp16 values are handed on in fp32 around the blocks |
 | `attn_mode = "flash"` on our FlashAttention wheel | the wheel can write its output in fp16; `make sync` installs it on RTX 30 to 50 |
 
-If one is missing, the blocks stay bf16 with a warning. Turbo does not take the flag. The LoRA records
+If one is missing, the blocks stay bf16 with a warning. Turbo takes the same key. The LoRA records
 `ss_block_dtype` and loads anywhere a bf16 one does. Generation already runs fp16 blocks by default
 ([fp32_stream.md](../optimizations/fp32_stream.md)); this page is about training only.
 
@@ -44,7 +43,26 @@ the backward in fp16:
 The constant 2^16 (`DY_EXP`; `block_fp16_train_(dit, dy_exp)` takes another) assumes a loss that is a mean over the latent, as the trainer's is. A summed loss
 would overflow it and show as NaN.
 
+## On the int8 base
+
+With `int8 = "stream"` (or `full`, `fwd`) the int8 kernels take and give fp16, and each rounds its input
+minus a calibrated mean, as generation does ([int8.md](../optimizations/int8.md)): the LoRA trains on the
+base it is generated on. `kv_proj`, the norms and FlashAttention are as above, and the backward's int8
+kernel reads its gradient in bf16 with a scale per row, so it needs no 2^16.
+
+Distance from fp32 at the first step, median of 18 states, a rank 32 LoRA:
+
+| | prediction | gradient, blocks 0 – 6 | 7 – 13 | 14 – 20 | 21 – 27 | step | peak |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| int8 | 0.0048 | 0.843 | 0.695 | 0.085 | 0.051 | 340 ms | 11.5 GB |
+| int8, fp16 and means | 0.0035 | 0.653 | 0.399 | 0.072 | 0.043 | 344 ms | 12.0 GB |
+
+The prediction is nearer on all 18 and the gradient of blocks 14 – 27 on 17; in blocks 0 – 13 the states
+are split. No trained LoRA has been compared yet.
+
 ## Results
+
+These are with int8 off.
 
 **Cost**, RTX 5070 Ti, plain LoRA at the default recipe:
 

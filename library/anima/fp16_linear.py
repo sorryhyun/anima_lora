@@ -56,6 +56,15 @@ class _Linear16(torch.autograd.Function):
             return _dx16(dy, w, ctx.exp), None, None
 
 
+def proj_grad16(dh: torch.Tensor, x16: torch.Tensor) -> torch.Tensor:
+    """``dhᵀ @ x16`` over the M tokens, the gradient of a projection's weight, by an fp16
+    GEMM. ``dh`` is scaled by its maximum and M: with ``|dh| <= 32 / M`` the sum stays under
+    ``32 max|x|`` (``|x| < 1,000``)."""
+    dh, x16 = dh.flatten(0, -2), x16.flatten(0, -2)
+    s = dh.abs().amax().clamp_min(1e-30) * (dh.shape[0] / 32)
+    return ((dh / s).to(torch.float16).t() @ x16).float() * s
+
+
 class _LinearProj16(torch.autograd.Function):
     """:class:`_Linear16` and the projection ``x @ pᵀ``, both fp16 GEMMs on one ``x``, the
     only copy kept; a bf16 projection would cast ``x`` again in each direction."""
@@ -73,11 +82,7 @@ class _LinearProj16(torch.autograd.Function):
         bf16 = torch.bfloat16
         with torch.autocast(dy.device.type, enabled=False):
             dx = _dx16(dy, w, ctx.exp) + (dh.to(bf16) @ p.to(bf16)).float()
-            # dp sums over the M tokens: with |dh| <= 32 / M it stays under 32 max|x|
-            # (|x| < 1,000)
-            dh, x16 = dh.flatten(0, -2), x16.flatten(0, -2)
-            s = dh.abs().amax().clamp_min(1e-30) * (dh.shape[0] / 32)
-            dp = ((dh / s).to(torch.float16).t() @ x16).float() * s
+            dp = proj_grad16(dh, x16)
         return dx, None, dp, None
 
 
@@ -86,6 +91,7 @@ class Fp16TrainLinear(nn.Linear):
     ``dy_exp``: :data:`DY_EXP`'s, set by the loss it trains on."""
 
     dy_exp = DY_EXP
+    fp16_values = True  # what a LoRA module reads (``networks.lora_modules.base``)
 
     def _apply(self, fn, recurse=True):
         # the trainer's unet.to(dtype=bf16) would round the fp16 weight

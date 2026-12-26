@@ -47,6 +47,7 @@ from library.int8.linear import (
     convert_,
     infer_fp16_,
     stream_compacted_,
+    train_fp16_,
 )
 
 logger = logging.getLogger(__name__)
@@ -278,11 +279,14 @@ def convert_for_training(unet: nn.Module, network, args) -> None:
     _prepare_compile()
 
 
-def convert_for_turbo(model: nn.Module, mode: str, int8_file, dit_path: str) -> str:
+def convert_for_turbo(
+    model: nn.Module, mode: str, int8_file, dit_path: str, save_ops: bool = True
+) -> str:
     """Convert the placed DiT; returns the id the student LoRA is stamped with. Under
-    block swap the tail converts on the host; the next ``prepare`` settles its devices."""
+    block swap the tail converts on the host; the next ``prepare`` settles its devices.
+    ``save_ops``: ``qkv_save.prepare_training_compile``'s."""
     base_id = _convert(model, mode, int8_file, dit_path)
-    _prepare_compile()
+    _prepare_compile(save_ops)
     return base_id
 
 
@@ -300,13 +304,10 @@ def load_input_means(names: list[str]) -> dict[str, torch.Tensor]:
     return out
 
 
-def infer_blocks_fp16_(dit: nn.Module, centred: bool) -> None:
-    """The blocks of a DiT converted in mode ``infer`` to fp16 in and out, FA2 following.
-    ``centred``: each int8 kernel rounds ``x − μ`` and adds ``W μ``, for the calibrated
-    input means. ``W`` is the int8 copy itself, so no float weight is read: the copies
-    were fitted on ``x``, and an exact ``W μ`` gives the same error."""
-    from library.anima.stream import block_fp16_
-
+def _linears_fp16_(dit: nn.Module, centred: bool, swap_) -> bool:
+    """``swap_(linear, μ, W μ)`` over the converted linears; returns whether they run
+    centred. ``W`` is the int8 copy itself, so no float weight is read: the copies were
+    fitted on ``x``, and an exact ``W μ`` gives the same error."""
     targets = convert_targets(dit)
     means = load_input_means([name for name, _ in targets]) if centred else {}
     for name, mod in targets:
@@ -314,19 +315,37 @@ def infer_blocks_fp16_(dit: nn.Module, centred: bool) -> None:
         if means:
             mean = means[name].to(mod.wq.device)
             mean_out = (mod.wq.float() * mod.s) @ rotate(mean[None])[0]
-        infer_fp16_(mod, mean, mean_out)
+        swap_(mod, mean, mean_out)
+    return bool(means)
+
+
+def infer_blocks_fp16_(dit: nn.Module, centred: bool) -> None:
+    """The blocks of a DiT converted in mode ``infer`` to fp16 in and out, FA2 following.
+    ``centred``: each int8 kernel rounds ``x − μ`` and adds ``W μ``, for the calibrated
+    input means."""
+    from library.anima.stream import block_fp16_
+
+    on = _linears_fp16_(dit, centred, infer_fp16_)
     block_fp16_(dit)
-    logger.info(
-        f"int8 infer: fp16 in and out, input means {'off' if not means else 'on'}"
-    )
+    logger.info(f"int8 infer: fp16 in and out, input means {'on' if on else 'off'}")
 
 
-def _prepare_compile() -> None:
+def train_blocks_fp16_(dit: nn.Module, centred: bool = True) -> None:
+    """:func:`infer_blocks_fp16_` for the training modes: the base a LoRA trains on is the
+    one generation runs. After ``stream_fp32_``, before the adapters attach."""
+    from library.anima.stream import block_fp16_train_
+
+    on = _linears_fp16_(dit, centred, train_fp16_)
+    block_fp16_train_(dit)
+    logger.info(f"int8 base: fp16 in and out, input means {'on' if on else 'off'}")
+
+
+def _prepare_compile(save_ops: bool = True) -> None:
     """Training's flag reads and q|k|v pass, before ``compile_blocks``
     (``library.int8.qkv_save.prepare_training_compile``)."""
     from library.int8.qkv_save import prepare_training_compile
 
-    fused, save = prepare_training_compile()
+    fused, save = prepare_training_compile(save_ops)
     logger.info(
         f"int8 base: LoRA down read by the quantizer {'on' if fused else 'off'}, "
         f"q|k|v saved {'on' if save else 'off'}"

@@ -29,18 +29,23 @@ from library.anima.int8 import (
     forward_file,
     infer_blocks_fp16_,
     load_input_means,
+    train_blocks_fp16_,
 )
+from library.anima.fp16_linear import Fp16TrainLinear
 from library.anima.models import Anima
 from library.anima.stream import Fp16Linear, stream_fp32_
 from library.anima.trainer.trainer import AnimaTrainer
 from library.anima.weights import is_int8_checkpoint
 from library.int8.linear import (
     Int8Fp16Linear,
+    Int8Fp16TrainLinear,
     _int8_flops,
     close_stream,
     convert_,
+    infer_fp16_,
     quantize,
     stream_wqt_,
+    train_fp16_,
 )
 from library.int8.qkv_save import QKVSave
 from library.runtime.dynamo import _flash_flops, set_activation_memory_budget
@@ -691,6 +696,128 @@ def test_a_module_off_an_int8_linear_never_takes_the_read():
     assert mods[1]._proj_down() is None
 
 
+@pytest.mark.core
+@needs_cuda
+@pytest.mark.parametrize("mode", ["fwd", "full", "stream"])
+@pytest.mark.parametrize("centred", [False, True])
+def test_fp16_training_linear(mode, centred):
+    """The forward is generation's fp16 kernel handed on in fp32; dX comes from a dY that
+    is zero in fp16; the projection and its gradient are of ``x``, not ``x − mean``. The
+    trainer's ``.to(bf16)`` rounds no scale and no mean."""
+    lin, ref = proj_linear(), proj_linear()
+    w = lin.weight.detach().float()
+    mean = mean_out = None
+    if centred:
+        mean = 3 * torch.randn(PK, device="cuda")
+        mean_out = w @ mean
+    convert_(ref, "infer")
+    infer_fp16_(ref, mean, mean_out)
+    convert_(lin, "full" if mode == "stream" else mode)
+    if mode == "stream":
+        stream_wqt_([[lin]])
+    train_fp16_(lin, mean, mean_out)
+    if mode != "fwd":  # its float weight is the caller's to place
+        nn.Sequential(lin).to(dtype=torch.bfloat16)
+    x = torch.randn(1, PM, PK, device="cuda") + (mean if centred else 0)
+    x.requires_grad_()
+    p = (torch.randn(8, PK, device="cuda") / PK**0.5).requires_grad_()
+    gy = 1e-9 * torch.randn(1, PM, PN, device="cuda")
+    gh = 1e-9 * torch.randn(1, PM, 8, device="cuda")
+    try:
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            y0 = lin(x)
+            y, h = lin.forward_proj(x, p)
+        (dx0,) = torch.autograd.grad(y0, x, gy)
+        dx, dp = torch.autograd.grad([y, h], [x, p], [gy, gh])
+    finally:
+        close_stream()
+    assert y.dtype == h.dtype == dx.dtype == dp.dtype == torch.float32
+    assert torch.equal(y0, ref(x.detach()).float()) and torch.equal(y, y0)
+    assert rel(y, x @ w.T) < 2e-2
+    assert rel(h, x @ p.T) < 2e-3
+    assert rel(dx0, gy @ w) < 2e-2 and rel(dx, gy @ w + gh @ p) < 2e-2
+    assert rel(dp, gh[0].T @ x[0]) < 2e-3
+
+
+@needs_cuda
+@pytest.mark.parametrize("lora_on_base", [True, False])
+def test_fp16_training_blocks_on_the_int8_base(lora_on_base, monkeypatch):
+    """``train_blocks_fp16_`` compiled as turbo runs it: every block linear hands on fp16
+    values in fp32, the LoRA sum is rounded, the int8 GEMMs with a down stay out of the
+    backward, and the gradient follows the bf16 form's."""
+    import torch._functorch.config as functorch_config
+    import torch._inductor.compile_fx as compile_fx
+    import torch._inductor.config as inductor_config
+
+    import library.int8.linear as int8_linear
+
+    monkeypatch.setattr(functorch_config, "activation_memory_budget", 1.0)
+    monkeypatch.setattr(functorch_config, "is_non_builtin_to_include", False)
+    set_activation_memory_budget(0.1)
+    monkeypatch.setattr(
+        anima_int8,
+        "load_input_means",
+        lambda names: {n: torch.randn(512 if "layer2" in n else 256) for n in names},
+    )
+    backward = []
+    partition = compile_fx.min_cut_rematerialization_partition
+
+    def capture(*args, **kwargs):
+        fw, bw = partition(*args, **kwargs)
+        backward.append(bw)
+        return fw, bw
+
+    monkeypatch.setattr(compile_fx, "min_cut_rematerialization_partition", capture)
+
+    def run(fp16):
+        model = tiny_dit(1).to("cuda").requires_grad_(False)
+        block = model.blocks[0]
+        lins = [block.self_attn.qkv_proj, block.self_attn.output_proj]
+        lins += [block.mlp.layer1, block.mlp.layer2]
+        loras = [lora_on(lin, "lora", 8) for lin in lins] if lora_on_base else []
+        convert_dit_(model, "full")
+        stream_fp32_(model)
+        if fp16:
+            train_blocks_fp16_(model)
+            assert type(block.cross_attn.kv_proj) is Fp16TrainLinear
+            assert all(type(lin) is Int8Fp16TrainLinear for lin in lins)
+        for lora in loras:
+            lora.apply_to()
+            lora.train()
+        torch.manual_seed(1)
+        x, c = torch.randn(1, 16, 1, 32, 32), torch.randn(1, 8, 64)
+        x = x.to("cuda").requires_grad_()
+        torch._dynamo.reset()
+        backward.clear()
+        block.forward = torch.compile(block.forward)
+        save = QKVSave()
+        with (
+            inductor_config.patch(joint_custom_pre_pass=save, fx_graph_cache=False),
+            functorch_config.patch(enable_autograd_cache=False),
+        ):
+            out = model(x, torch.tensor([0.5], device="cuda"), c.to("cuda"))
+            out.float().square().mean().backward()
+        return out.detach(), [x.grad, *grads(*loras)], save.marked, list(backward)
+
+    int8_linear.proj_available()
+    y, g, marked, graphs = run(True)
+    y0, g0, marked0, _ = run(False)
+    assert rel(y, y0) < 0.05
+    assert len(g) == len(g0) == 1 + 2 * 4 * lora_on_base
+    assert all(rel(a, b) < 0.1 for a, b in zip(g, g0)), [
+        rel(a, b) for a, b in zip(g, g0)
+    ]
+    assert marked == (4 if lora_on_base else 1)
+    tagged = [
+        n
+        for bw in graphs
+        for n in bw.graph.nodes
+        if n.target is torch.ops.int8_train.mm16.default
+        and n.meta.get("custom", {}).get("int8_save")
+    ]
+    assert not tagged
+
+
 @pytest.mark.parametrize(
     "fused",
     [pytest.param(True, marks=needs_proj), pytest.param(False, marks=needs_cuda)],
@@ -772,13 +899,16 @@ def test_qkv_save_marks_every_op_that_carries_a_down(fused, marked, monkeypatch)
     assert save.marked == marked
 
 
-@pytest.mark.parametrize(("env", "installed"), [("1", True), ("0", False)])
+@pytest.mark.parametrize(
+    ("env", "save_ops", "installed"),
+    [("1", True, True), ("0", True, False), ("1", False, True), ("", False, False)],
+)
 def test_turbo_conversion_reads_the_flag_and_installs_the_pass(
-    env, installed, monkeypatch
+    env, save_ops, installed, monkeypatch
 ):
     """``convert_for_turbo`` (and the trainer's ``convert_for_training``) read
     ``proj_available()`` before the compile and install ``QKVSave`` on
-    ``ANIMA_INT8_QKV_SAVE``."""
+    ``ANIMA_INT8_QKV_SAVE``; turbo's ``int8_save`` off leaves it out."""
     import torch._inductor.config as inductor_config
 
     import library.int8.linear as int8_linear
@@ -789,7 +919,8 @@ def test_turbo_conversion_reads_the_flag_and_installs_the_pass(
     before = (inductor_config.joint_custom_pre_pass, entry.default)
     try:
         inductor_config.joint_custom_pre_pass = None  # an earlier conversion's pass
-        convert_for_turbo(tiny_dit(1), "full", ROUND_TO_NEAREST, "/nowhere/dit.st")
+        dit = "/nowhere/dit.st"
+        convert_for_turbo(tiny_dit(1), "full", ROUND_TO_NEAREST, dit, save_ops)
         assert int8_linear._proj_ok is not None
         assert isinstance(inductor_config.joint_custom_pre_pass, QKVSave) is installed
     finally:

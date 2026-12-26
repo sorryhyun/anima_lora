@@ -254,6 +254,8 @@ def _student_metadata(cfg: TurboConfig, ctx: RunContext, step: int) -> dict[str,
         md["ss_int8_base_id"] = ctx.int8_base_id
     if cfg.stream != "bf16":
         md["ss_stream"] = cfg.stream
+    if cfg.block_dtype != "bf16":
+        md["ss_block_dtype"] = cfg.block_dtype
     md.update(
         ss_turbo_objective="dpdmd",
         ss_turbo_student_rank=str(cfg.student_rank),

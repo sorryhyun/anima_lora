@@ -51,7 +51,7 @@ class QKVSave(CustomGraphPass):
     def __call__(self, graph: torch.fx.Graph) -> None:
         forward_ops = {
             getattr(torch.ops.int8_train, name).default
-            for name in ("proj", "linear_stream", "linear_full", "linear_fwd")
+            for name in ("proj", "linear_stream", "linear_full", "linear_fwd", "mm16")
         }
         for node in graph.nodes:
             if node.target in forward_ops and node.meta.get("custom", {}).get(QKV_TAG):
@@ -78,13 +78,17 @@ def install_qkv_save() -> QKVSave:
     return save
 
 
-def prepare_training_compile() -> tuple[bool, bool]:
+def prepare_training_compile(save_ops: bool = True) -> tuple[bool, bool]:
     """Before a line's training compiles its blocks: :func:`proj_available` read here,
     outside the block trace (set inside it, the flag's first read is a guard that fails
     on the next call and recompiles the block), and :class:`QKVSave` installed when
-    :func:`qkv_save_on`. Returns ``(fused read on, q|k|v saved on)``."""
+    :func:`qkv_save_on`. ``save_ops`` False leaves the ops to ``activation_memory_budget``,
+    which does not reach a marked one; ``ANIMA_INT8_QKV_SAVE=1`` still marks them. Returns
+    ``(fused read on, q|k|v saved on)``."""
     fused = proj_available()
-    save = qkv_save_on()
+    save = qkv_save_on() and (
+        save_ops or os.environ.get("ANIMA_INT8_QKV_SAVE", "") == "1"
+    )
     if save:
         install_qkv_save()
     return fused, save

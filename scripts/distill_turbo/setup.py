@@ -86,6 +86,7 @@ def compile_turbo_dit(
     seq_range: tuple[int, int] | None,
     int8: str,
     stream: str,
+    block_dtype: str = "bf16",
 ) -> None:
     """Compile the blocks under a compile cache isolated per signature.
 
@@ -107,6 +108,7 @@ def compile_turbo_dit(
                 else f";int8={int8};int8_in={int8_input_tag()};flops=fa2,int8"
             )
             + ("" if stream == "bf16" else f";stream={stream}")
+            + ("" if block_dtype == "bf16" else f";blocks={block_dtype}")
         )
     compile_dit_blocks(
         model,
@@ -139,10 +141,17 @@ def _build_model(cfg: TurboConfig, device, dtype) -> tuple[Anima, TurboDMDNetwor
             from library.anima.int8 import convert_for_turbo
 
             int8_base_id = convert_for_turbo(
-                model, cfg.int8, cfg.int8_file, cfg.dit_path
+                model, cfg.int8, cfg.int8_file, cfg.dit_path, cfg.int8_save
             )
         if cfg.stream == "fp32":
             stream_fp32_(model)
+        if cfg.block_dtype == "fp16":
+            if cfg.int8 != "off":
+                from library.anima.int8 import train_blocks_fp16_ as blocks_fp16_
+            else:
+                from library.anima.stream import block_fp16_train_ as blocks_fp16_
+
+            blocks_fp16_(model)
         # the conversion placed the tail's new tensors on the device of each weight
         model.prepare_block_swap_before_forward(free_cache=False)
 
@@ -233,6 +242,7 @@ def _compile(cfg: TurboConfig, model: Anima) -> None:
         seq_range=seq_range,
         int8=cfg.int8,
         stream=cfg.stream,
+        block_dtype=cfg.block_dtype,
     )
     if cfg.torch_compile:
         # accumulated_recompile_limit over the real block count (max(), never lowers).

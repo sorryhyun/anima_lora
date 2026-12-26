@@ -729,7 +729,7 @@ def test_fp16_training_blocks_reach_a_lora():
     ("int8", "stream", "attn", "kept"),
     [
         ("off", "fp32", "flash", "fp16"),
-        ("full", "fp32", "flash", "bf16"),
+        ("full", "fp32", "flash", "fp16"),
         ("off", "bf16", "flash", "bf16"),
         ("off", "fp32", "torch", "bf16"),
     ],

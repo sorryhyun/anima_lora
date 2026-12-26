@@ -299,12 +299,27 @@ class TurboConfig:
         "GPTQ forward copies; unset: <dit>_int8_gptq.safetensors beside the DiT, "
         "else round to nearest; 'rtn' forces round to nearest.",
     )
+    int8_save: bool = knob(
+        "int8_save",
+        True,
+        "Keep every int8 output that carries a LoRA down for the backward. "
+        "activation_memory_budget does not reach those; off, the budget covers them and "
+        "recomputes some, for less VRAM.",
+    )
     stream: str = knob(
         "stream",
         "fp32",
         "Residual stream precision, teacher included "
         "(docs/anima/optimizations/fp32_stream.md).",
         choices=("bf16", "fp32"),
+    )
+    block_dtype: str = knob(
+        "block_dtype",
+        "bf16",
+        "What the frozen block linears and FlashAttention hand on, teacher included. fp16 "
+        "on the int8 base also takes the calibrated input means off, as generation does; "
+        "it needs stream fp32 and FlashAttention with fp16 output, else bf16.",
+        choices=("bf16", "fp16"),
     )
 
 
@@ -411,6 +426,12 @@ def resolve_config(args: argparse.Namespace, cfg: dict) -> TurboConfig:
             "(the fake is never queried)."
         )
         values["fake_warmup_steps"] = 0
+    if values["block_dtype"] == "fp16":
+        from library.anima.stream import settle_block_dtype
+
+        settled = argparse.Namespace(**values)
+        settle_block_dtype(settled)
+        values["block_dtype"] = settled.block_dtype
 
     c = TurboConfig(**values)
     _validate(c)

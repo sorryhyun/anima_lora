@@ -5,7 +5,7 @@
 import random
 
 import torch
-from library.anima.fp16_linear import Fp16TrainLinear, Round16
+from library.anima.fp16_linear import Round16
 from library.log import setup_logging
 
 setup_logging()
@@ -50,7 +50,7 @@ class BaseLoRAModule(torch.nn.Module):
     the kernel (``ANIMA_INT8_PROJ=0`` turns it off) and the variant gives
     ``_proj_down``; eval forwards keep the separate down.
 
-    An fp16 base linear (``--block_dtype fp16``) takes the same call. Its output is fp16
+    An fp16 base linear (``--block_dtype fp16``, an int8 one included) takes the same call. Its output is fp16
     values in fp32, so the up (and a down of its own) runs in bf16 (``_work_dtype``) and the
     sum is rounded to fp16 again (``_residual``)."""
 
@@ -102,7 +102,9 @@ class BaseLoRAModule(torch.nn.Module):
         # between this one and it, which must all be off for the read (_proj_base).
         self._proj_base_ref: list[torch.nn.Module] = []
         self._proj_inner: tuple["BaseLoRAModule", ...] = ()
-        self._base_fp16 = False  # set by apply_to: the base is an Fp16TrainLinear
+        # set by apply_to: the base hands on fp16 values in fp32 (Fp16TrainLinear,
+        # Int8Fp16TrainLinear)
+        self._base_fp16 = False
 
     def _register_channel_scale(
         self,
@@ -125,7 +127,7 @@ class BaseLoRAModule(torch.nn.Module):
     def apply_to(self):
         self.org_forward = self.org_module.forward
         self._find_proj_base(self.org_module)
-        self._base_fp16 = isinstance(self.org_module, Fp16TrainLinear)
+        self._base_fp16 = getattr(self.org_module, "fp16_values", False)
         self.org_module.forward = self.forward
         del self.org_module
 
@@ -265,10 +267,10 @@ class BaseLoRAModule(torch.nn.Module):
         from library.lines.adapters import PROJ_DTYPE
 
         p = self._fold_scale(self._proj_down())
-        if self._base_fp16:  # the linear rounds p itself
-            return base.forward_proj(x, p.float())
+        # an fp16 linear rounds p itself
+        p = p.float() if self._base_fp16 else p.to(PROJ_DTYPE)
         with torch.fx.traceback.annotate({SAVE_TAG: True}):
-            return base.forward_proj(x, p.to(PROJ_DTYPE))
+            return base.forward_proj(x, p)
 
     def _proj_down(self) -> torch.Tensor | None:
         """The ``(rank, in)`` down weight an int8 base linear can apply on its own read
