@@ -38,6 +38,7 @@ from library.inference import generation
 from library.inference.args import build_default_args
 from library.inference.models import load_dit_model
 from library.inference.request import GenerationRequest
+from library.runtime import flash16
 from networks import attention_dispatch
 from networks.lora_modules.hydra import HydraLoRAModule
 from networks.lora_modules.lora import LoRAModule
@@ -689,8 +690,8 @@ def test_fp16_attention_hands_dout_on_unrounded(monkeypatch):
         dq.copy_(dout), dk.zero_(), dv.copy_(dout)
 
     ad = attention_dispatch
-    monkeypatch.setattr(ad, "_wrapped_flash_attn_forward_f16in", fwd)
-    monkeypatch.setattr(ad, "_wrapped_flash_attn_backward", bwd)
+    monkeypatch.setattr(flash16, "_wrapped_flash_attn_forward_f16in", fwd)
+    monkeypatch.setattr(flash16, "_wrapped_flash_attn_backward", bwd)
     monkeypatch.setattr(ad, "flash_attn_f16in_func", object())
     monkeypatch.setattr(ad, "flash_attn_f16in_takes", lambda *a: True)
     monkeypatch.setattr(ad, "_F16IN_OUT_DTYPE", True)

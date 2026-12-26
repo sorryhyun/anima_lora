@@ -35,6 +35,7 @@ from library.int8.linear import (
     load_int8_file,
     proj_available,
     stream_compacted_,
+    train_fp16_,
 )
 
 # QKVSave, install_qkv_save and qkv_save_on moved to library.int8.qkv_save; named here too
@@ -134,13 +135,13 @@ def convert_blocks_(transformer, mode: str, copies: dict) -> None:
 
 def load_input_means(targets) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
     """``{module name: (mean, W · mean)}`` for :func:`blocks_fp16_`, from the calibrated
-    input means. Reads the float weights, so before :func:`convert_blocks_`."""
+    input means. Reads the float weights on the card, so before :func:`convert_blocks_`."""
     means = load_file(str(resolve_under_home(CHANNEL_MEAN)))
     out = {}
     for name, m in targets:
-        w = m.weight.detach()
+        w = m.weight.detach().to("cuda", torch.float32)
         mean = means[name].to(w.device, torch.float32)
-        out[name] = mean, w.float() @ mean
+        out[name] = mean, w @ mean
     return out
 
 
@@ -148,7 +149,21 @@ def blocks_fp16_(transformer, means: dict) -> None:
     """The converted blocks (mode ``infer``) to fp16 in and out, and ``means``
     (:func:`load_input_means`, or empty) taken off the kernels' inputs."""
     # the dtype the block casts its stream to: the mean is taken off in fp32
-    dtype = torch.float32 if means else torch.float16
+    _fp16_(transformer, means, infer_fp16_, torch.float32 if means else torch.float16)
+
+
+def train_blocks_fp16_(transformer, means: dict) -> None:
+    """:func:`blocks_fp16_` for the training modes: the base a LoRA trains on is the one it
+    is generated on. The blocks hand fp16 values on in fp32, so gradients arrive in fp32
+    (``library.anima.fp16_linear``)."""
+    _fp16_(transformer, means, train_fp16_, torch.float32)
+    for block in transformer.layers:
+        block.train_fp16_()
+        for part in QKV:  # for the adapters patched on it
+            block.proj[part].fp16_values = True
+
+
+def _fp16_(transformer, means: dict, convert, dtype: torch.dtype) -> None:
     for i, block in enumerate(transformer.layers):
         name = f"layers.{i}.proj"
         kernels = [(block.qkv, QKV)] + [(block.proj[p], (p,)) for p in REST]
@@ -157,7 +172,7 @@ def blocks_fp16_(transformer, means: dict) -> None:
             if means:
                 mean = means[f"{name}.{parts[0]}"][0]  # q, k and v read one input
                 mean_out = torch.cat([means[f"{name}.{p}"][1] for p in parts])
-            infer_fp16_(mod, mean, mean_out)
+            convert(mod, mean, mean_out)
         for mod in (block.qkv, *block.proj.values()):
             _empty_weight(mod, dtype)
 
@@ -174,6 +189,10 @@ def check_plan(req: TrainRequest) -> None:
     if req.algo == "loha":
         raise SystemExit(
             f"int8 base: loha builds W + ΔW against the base weight; {_BF16_PLAN}"
+        )
+    if req.block_dtype == "fp16" and req.stream != "fp32":
+        raise SystemExit(
+            "--block_dtype fp16 hands its values on in fp32: --stream fp32"
         )
 
 
@@ -203,9 +222,13 @@ class TrainBase:
     mode: str
     base_id: str
     stream: WqtStream | None = None
+    block_dtype: str = "bf16"
 
     def metadata(self) -> dict[str, str]:
-        return {"int8_base": self.mode, "int8_base_id": self.base_id}
+        meta = {"int8_base": self.mode, "int8_base_id": self.base_id}
+        if self.block_dtype != "bf16":
+            meta["block_dtype"] = self.block_dtype
+        return meta
 
     def close(self) -> None:
         """The stream's counters, then its host buffers."""
@@ -225,17 +248,23 @@ def convert_for_training(transformer, req: TrainRequest) -> TrainBase:
     targets = moss_targets(transformer)
     if copies:
         check_base(meta, dict(targets))
+    fp16 = req.block_dtype == "fp16"
+    # the means are Base's
+    means = load_input_means(targets) if fp16 and req.model == "base" else {}
     convert_blocks_(transformer, "full" if req.int8 == "stream" else req.int8, copies)
     stream = stream_targets(transformer) if req.int8 == "stream" else None
+    if fp16:
+        train_blocks_fp16_(transformer, means)
     torch.cuda.empty_cache()
     fused, save = prepare_training_compile()
     print(
         f"int8 {req.int8}: converted {len(targets)} linears, forward copies "
         f"{base_id[:16] if copies else 'round to nearest'}; LoRA down read by the "
-        f"quantizer {'on' if fused else 'off'}, q|k|v saved {'on' if save else 'off'}",
+        f"quantizer {'on' if fused else 'off'}, q|k|v saved {'on' if save else 'off'}; "
+        f"{req.block_dtype} in and out{', input means on' if means else ''}",
         flush=True,
     )
-    return TrainBase(req.int8, base_id, stream)
+    return TrainBase(req.int8, base_id, stream, req.block_dtype)
 
 
 def generate_base(req: GenerateRequest) -> Callable[[torch.nn.Module], None]:

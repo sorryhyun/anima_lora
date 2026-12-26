@@ -44,8 +44,8 @@ With the stream in fp32, what the block GEMMs, FA2 and the LoRA round to is the 
 Generation runs them in fp16, 3 mantissa bits more than bf16 at the same speed: the largest input or
 output of a block linear is near 1,300, against fp16's 65,504 (the stream, at 61,000, would not fit).
 On the int8 base the kernels take and give fp16 (`dit_int8.base.blocks_fp16_`), off it the weights are
-cast (`loader.block_fp16_`). There is no flag; `--stream bf16` keeps bf16 throughout. Training stays on
-bf16, where a gradient that came back in fp16 would lose its small values.
+cast (`loader.block_fp16_`). There is no flag; `--stream bf16` keeps bf16 throughout. Training runs them
+in bf16 by default ([fp16 in training](#fp16-blocks-in-training)).
 
 Prediction error against fp32, over the same blocks in bf16 (CFG velocity, σ 0.1 – 0.9, private
 experiment; one LoRA each for t2i and i2i):
@@ -57,6 +57,17 @@ experiment; one LoRA each for t2i and i2i):
 | int8 (Base's default) | 0.84 | 0.84 | 0.86 | 0.81 |
 
 `--int8_mean`: [int8.md](../optimization/int8.md#input-means).
+
+## fp16 blocks in training
+
+`--block_dtype fp16` (off by default) trains a LoRA on the int8 base generation runs: the kernels, FA2's
+output and the LoRA's forward GEMMs in fp16, with the input means on Base. It needs the int8 base and
+`--stream fp32`. The LoRA records `block_dtype` and loads anywhere a bf16 one does.
+
+A gradient takes its output's dtype, and a small one is zero in fp16. So each fp16 value is handed on in
+fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/anima/fp16_linear.py`,
+`library/runtime/flash16.py`). The LoRA's up goes over its largest value before its GEMM, since it starts at
+zero. The backward's int8 kernels and FA2 read their gradient in bf16, as before.
 
 ## Accuracy
 

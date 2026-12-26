@@ -61,9 +61,11 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import nn
 from torch.nn import functional as F
 
+from library.anima.fp16_linear import Norm16
 from library.int8 import QKV_TAG
 from library.lines.adapters import int8_proj_qkv
 from library.moss.requests import DEFAULT_SHIFT
+from library.runtime.flash16 import FlashAttn16
 
 try:
     from flash_attn import flash_attn_func
@@ -112,6 +114,8 @@ def block_s_acc(num_layers, block):
 # global and not an argument: probes replace ``_attention`` with wrappers of its nine-argument
 # call. Under ``torch.compile`` it is a constant of the block's graph.
 _S_ACC = None
+# Set beside it: the block's q, k and v are fp16 values in fp32 (``_Block.train_fp16_``).
+_FP16_VALUES = False
 
 
 class _RMSNorm(nn.Module):
@@ -122,6 +126,13 @@ class _RMSNorm(nn.Module):
     def forward(self, x):
         y = x.float() * torch.rsqrt(x.float().square().mean(-1, keepdim=True) + 1e-6)
         return y.to(x.dtype) * self.weight
+
+
+class _Fp16KeptRMSNorm(_RMSNorm):
+    """On fp16 values in fp32: fp32 out, and the input kept in fp16 for the backward."""
+
+    def forward(self, x):
+        return Norm16.apply(x.float(), self.weight.float(), 1e-6)
 
 
 def _situ(hidden, gate):
@@ -178,7 +189,8 @@ def _attention(
     queries ``rows`` read only the reference keys ``keep`` (``_gate_rows``). Unmasked
     CUDA half-precision calls run FA2, the rest SDPA (the ref-only call is unmasked:
     its keys are all reference tokens), with the running block's ``_S_ACC`` on the sm_120
-    build's fp16-input call. O comes back in ``v``'s dtype."""
+    build's fp16-input call. O comes back in ``v``'s dtype. Under ``_FP16_VALUES`` q, k and
+    v are fp32 holding fp16 values, and FA2 takes them so (``FlashAttn16``)."""
     shape = (*q.shape[:2], heads, q.shape[-1] // heads)
     q = rotate(q.reshape(shape), rope).to(v.dtype)
     k = rotate(k.reshape(shape), rope).to(v.dtype)
@@ -191,19 +203,27 @@ def _attention(
         v = torch.cat((v, ref_v.reshape(ref_shape)), 1)
         if key_mask is not None:
             key_mask = torch.cat((key_mask, key_mask.new_ones(ref_shape[:2])), 1)
-    flash = _flash_ok(v)
+    fp16_values = _FP16_VALUES
+    flash = _flash_ok(v) or (fp16_values and flash_attn_func is not None and v.is_cuda)
     mask = None if key_mask is None else key_mask[:, None, None, :]
 
     def attend(q, k, v, mask=None):
+        # flat, [B, L, H*D], as FlashAttn16 returns it
+        if mask is None and flash and fp16_values:
+            if _F16IN_OUT_DTYPE and flash_attn_f16in_takes(q, k, v):
+                s_acc = -1 if _S_ACC is None else _S_ACC
+                return FlashAttn16.apply(q, k, v, q.shape[-1] ** -0.5, s_acc)
+            q, k, v = (t.to(torch.bfloat16) for t in (q, k, v))
+            return flash_attn_func(q, k, v).float().flatten(2)
         if mask is None and flash:
             if flash_attn_f16in_func is not None and flash_attn_f16in_takes(q, k, v):
                 extra = {} if _S_ACC is None else {"s_acc": _S_ACC}
                 if v.dtype == torch.float16 and _F16IN_OUT_DTYPE:
                     extra["out_dtype"] = torch.float16
                 # bf16 where the wheel has no out_dtype
-                return flash_attn_f16in_func(q, k, v, **extra).to(v.dtype)
-            return flash_attn_func(q, k, v)
-        return _sdpa(q, k, v, mask)
+                return flash_attn_f16in_func(q, k, v, **extra).to(v.dtype).flatten(2)
+            return flash_attn_func(q, k, v).flatten(2)
+        return _sdpa(q, k, v, mask).flatten(2)
 
     if not ref_isolate or ref_start is None:
         out = attend(q, k, v, mask)
@@ -216,7 +236,7 @@ def _attention(
         if ref_gate is not None:
             main = _gate_rows(main, q[:, :s], k, v, mask, s, ref_gate, attend)
         out = torch.cat((main, attend(q[:, s:], k[:, s:], v[:, s:])), 1)
-    return out.flatten(2)
+    return out
 
 
 def _gate_rows(out, q, k, v, mask, s, ref_gate, attend):
@@ -304,15 +324,22 @@ class _Block(nn.Module):
         self.ref_bank = None
         # QKᵀ's accumulation on the sm_120 FlashAttention build (block_s_acc); the model sets it.
         self.s_acc = None
+        self.fp16_values = False
+
+    def train_fp16_(self):
+        """The linears hand on fp16 values in fp32, so that gradients arrive in fp32
+        (``dit_int8.base.train_blocks_fp16_``): the q / k norms and FA2 keep fp16."""
+        self.fp16_values = True
+        self.q_norm.__class__ = self.k_norm.__class__ = _Fp16KeptRMSNorm
 
     def _attend(self, *args, **kw):
-        """``_attention`` with this block's ``s_acc`` as the running one."""
-        global _S_ACC
-        _S_ACC = self.s_acc
+        """``_attention`` with this block's ``s_acc`` and dtype as the running ones."""
+        global _S_ACC, _FP16_VALUES
+        _S_ACC, _FP16_VALUES = self.s_acc, self.fp16_values
         try:
             return _attention(*args, **kw)
         finally:
-            _S_ACC = None
+            _S_ACC, _FP16_VALUES = None, False
 
     def forward(
         self,

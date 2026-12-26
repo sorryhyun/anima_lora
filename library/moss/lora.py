@@ -135,11 +135,14 @@ class LoRANetwork(_LoRANetwork):
     def apply_to(self) -> int:
         patched = super().apply_to()
         for block, pair in self._ref_banks:
+            for adapter in pair:
+                adapter.fp16_base = block.fp16_values
             block.ref_bank = pair
         for model in self._holder:
             model.ref_scope = self.reference
             self._row_banks = []
             for module, main, ref in self._pairs:
+                ref.fp16_base = main.fp16_base
                 banks = _RowBanks(main, ref)
                 module.forward = _patched_forward(module, banks)
                 self._row_banks.append(banks)

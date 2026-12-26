@@ -25,10 +25,7 @@ try:
     from flash_attn import flash_attn_f16in_func, flash_attn_f16in_takes
 except ImportError:
     flash_attn_f16in_func = flash_attn_f16in_takes = None
-try:
-    from flash_attn.flash_attn_interface import _wrapped_flash_attn_forward_f16in
-except ImportError:
-    _wrapped_flash_attn_forward_f16in = None
+from library.runtime.flash16 import FlashAttn16
 
 
 # Self-attention blocks whose S = QKᵀ stays on fp32 accumulation, by DiT depth. Block 25 of the
@@ -58,37 +55,6 @@ _F16IN_OUT_DTYPE = (
     flash_attn_f16in_func is not None
     and "out_dtype" in inspect.signature(flash_attn_f16in_func).parameters
 )
-
-
-class _FlashAttn16(torch.autograd.Function):
-    """flash_attn's ``FlashAttnF16inFunc`` with fp16 O, kept so and handed on in fp32: its own
-    fp16 return would bring dO back in fp16, where a small one is zero. O leaves flattened to
-    ``[B, L, H*D]``: with no view between them the compiler drops this widening and the
-    output linear's rounding, which otherwise copy O."""
-
-    @staticmethod
-    def forward(ctx, q, k, v, scale, s_acc):
-        q16, k16, v16 = (t.to(torch.float16) for t in (q, k, v))
-        out, lse, rng = _wrapped_flash_attn_forward_f16in(
-            q16, k16, v16, scale, s_acc, True
-        )
-        ctx.save_for_backward(q16, k16, v16, out, lse, rng)
-        ctx.scale, ctx.s_acc = scale, s_acc
-        return out.flatten(2).float()
-
-    @staticmethod
-    def backward(ctx, dout):
-        q16, k16, v16, out, lse, rng = ctx.saved_tensors
-        dout = dout.unflatten(-1, out.shape[-2:])
-        # the backward kernel reads O and dO in bf16
-        out, dout = out.to(torch.bfloat16), dout.to(torch.bfloat16)
-        dq, dk, dv = (torch.empty_like(t, dtype=out.dtype) for t in (q16, k16, v16))
-        _wrapped_flash_attn_backward(
-            dout, q16, k16, v16, out, lse, dq, dk, dv,
-            0.0, ctx.scale, False, -1, -1, 0.0, None, False,
-            rng_state=rng, s_acc=ctx.s_acc,
-        )  # fmt: skip
-        return dq, dk, dv, None, None
 
 
 def takes_fp16_blocks(attn_mode: str) -> bool:
@@ -378,7 +344,7 @@ def dispatch_attention(
             ):
                 if _F16IN_OUT_DTYPE and v.dtype == torch.float32:
                     # fp16 values in fp32 (library.anima.stream.Fp16TrainLinear)
-                    x = _FlashAttn16.apply(
+                    x = FlashAttn16.apply(
                         q,
                         k,
                         v,
@@ -438,7 +404,7 @@ def dispatch_attention(
     else:
         raise ValueError(f"Unsupported attention mode: {attn_params.attn_mode}")
 
-    if x.dim() == 4:  # _FlashAttn16's is flat
+    if x.dim() == 4:  # FlashAttn16's is flat
         x = transpose_fn(x)  # [B, L, H, D]
         x = x.flatten(2)  # [B, L, H*D]
 

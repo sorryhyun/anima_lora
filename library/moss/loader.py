@@ -295,6 +295,7 @@ def compile_blocks(blocks, seq_range=None, ref_range=None) -> None:
             )
             + f";line=moss;static;flops=fa2,int8;int8_in={int8_input_tag()}"
             + (f";ref={ref_range[0]}-{ref_range[1]}" if ref_range else "")
+            + (";blocks=fp16" if blocks[0].fp16_values else "")
         )
         # A Python int is a constant under dynamic=False: ref_start would specialise
         # per sample and contradict the strict mark.

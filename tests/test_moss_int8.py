@@ -17,9 +17,11 @@ from library.moss.dit_int8.base import (
     QKVPart,
     QKVSave,
     check_plan,
+    convert_moss_,
     forward_file,
     fuse_qkv_,
     qkv_save_on,
+    train_blocks_fp16_,
 )
 from library.int8.linear import (
     Int8TrainLinear,
@@ -31,6 +33,8 @@ from library.int8.linear import (
     quantize,
     stream_wqt_,
 )
+from library.moss.loader import compile_blocks
+from library.moss.lora import LoRANetwork
 from library.moss.model import _Block
 from library.moss.requests import TrainRequest
 from library.moss.train import ema_step, ema_step_card
@@ -730,3 +734,105 @@ def test_int8_mm16_is_the_kernel_with_an_fp16_output():
     assert torch.equal(y.bfloat16(), int8_mm(x, lin.wq, lin.s)) or (
         (y.float() - int8_mm(x, lin.wq, lin.s).float()).norm() < 4e-3 * y.float().norm()
     )
+
+
+def test_block_dtype_fp16_needs_the_int8_base_and_the_fp32_stream():
+    from library.moss.dit_int8.base import TrainBase
+
+    assert TrainRequest().block_dtype == "bf16"
+    check_plan(TrainRequest(block_dtype="fp16"))
+    with pytest.raises(SystemExit, match="fp32"):
+        check_plan(TrainRequest(block_dtype="fp16", stream="bf16"))
+    assert TrainBase("stream", "x", None, "fp16").metadata()["block_dtype"] == "fp16"
+    assert "block_dtype" not in TrainBase("stream", "x").metadata()
+
+
+def test_adapter_on_fp16_values_keeps_small_weights_and_gradients():
+    """``fp16_base``: the sum is fp16 in fp32, an ``up`` near its zero start is not rounded
+    at fp16's floor, and a dY that is zero in fp16 still gives every gradient."""
+    torch.manual_seed(0)
+    adapter = LoRAAdapter(32, 24, 4, 4.0, torch.float32)
+    nn.init.normal_(adapter.up.weight, std=1e-7)
+    x = torch.randn(2, 8, 32, requires_grad=True)
+    dy = 1e-9 * torch.randn(2, 8, 24)
+
+    def run(fp16):
+        adapter.fp16_base = fp16
+        adapter.zero_grad(set_to_none=True)
+        x.grad = None
+        y = adapter(x, torch.zeros(2, 8, 24))
+        y.backward(dy)
+        return [x.grad, adapter.down.weight.grad, adapter.up.weight.grad]
+
+    for got, want in zip(run(True), run(False)):
+        assert want.abs().sum() > 0 and rel(got, want) < 0.02
+    lx = F.linear(x, adapter.down.weight)
+    from library.anima.fp16_linear import LoraUp16
+
+    up = adapter.up.weight
+    assert rel(LoraUp16.apply(lx, up), F.linear(lx, up)) < 2e-3
+    y = adapter(x, torch.randn(2, 8, 24).half().float())
+    adapter.fp16_base = True
+    y = adapter(x, torch.randn(2, 8, 24).half().float())
+    assert y.dtype == torch.float32 and torch.equal(y.half().float(), y)
+
+
+class ToyDiT(nn.Module):
+    def __init__(self, blocks):
+        super().__init__()
+        self.layers = nn.ModuleList(blocks)
+
+
+@pytest.mark.core
+@needs_cuda
+@pytest.mark.parametrize("compiled", [False, True])
+def test_a_block_trains_in_fp16_nearer_the_float_block(compiled):
+    """A whole block with a reference part, its LoRA hooked on: ``train_blocks_fp16_``
+    against the bf16 int8 base, both by their distance from the block in fp32."""
+    length, ref = 192, 64
+    torch.manual_seed(3)
+    shared = 3.0 * torch.randn(TOY_DIM, device=DEV)
+    x0 = torch.randn(1, length, TOY_DIM, device=DEV) + shared
+    rope = torch.randn(1, length, TOY_DIM // 4, device=DEV)
+    mod = 0.1 * torch.randn(1, 6, 2, TOY_DIM, device=DEV)
+    g = 1e-6 * torch.randn(1, length, TOY_DIM, device=DEV)
+
+    def run(arm):
+        torch._dynamo.reset()
+        dit = ToyDiT([fuse_block()])
+        block = dit.layers[0]
+        torch.manual_seed(4)
+        net = LoRANetwork(dit, rank=4, alpha=4.0).to(DEV)
+        for a in net.adapters.values():
+            nn.init.normal_(a.up.weight, std=1e-2)
+        if arm == "fp32":
+            block.float()
+        else:
+            for m in (block.norm1, block.norm2, block.q_norm, block.k_norm):
+                m.float()
+            means = {}
+            if arm == "fp16":
+                y = block.norm1(x0).mean((0, 1))
+                for p, m in block.proj.items():
+                    w = m.weight.float()
+                    mean = y if p in "qkv" else torch.zeros(w.shape[1], device=DEV)
+                    means[f"layers.0.proj.{p}"] = mean, w @ mean
+            fuse_qkv_(block, "full", {}, "layers.0")
+            for p in ("o", "ffn_up_gate", "ffn_down"):
+                convert_moss_(block.proj[p], "full")
+            if arm == "fp16":
+                train_blocks_fp16_(dit, means)
+        net.apply_to()
+        if compiled and arm != "fp32":
+            compile_blocks(dit.layers, (length - 32, length + 32))
+        x = x0.clone().requires_grad_()
+        y = block(x, rope, mod, None, length - ref, True)
+        y.backward(g)
+        assert y.dtype == torch.float32
+        return [y.detach(), x.grad] + [p.grad for p in net.parameters()]
+
+    want, bf16, fp16 = run("fp32"), run("bf16"), run("fp16")
+    assert all(torch.isfinite(t).all() and t.abs().sum() > 0 for t in fp16)
+    errs = [[rel(a, w) for a, w in zip(arm, want)] for arm in (bf16, fp16)]
+    assert errs[1][0] < errs[0][0], errs
+    assert sum(errs[1]) < sum(errs[0]) and max(errs[1]) < 0.1, errs

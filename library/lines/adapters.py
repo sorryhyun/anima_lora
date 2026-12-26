@@ -65,11 +65,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from library.anima.fp16_linear import LoraUp16, Round16
+
 SAVED_DTYPES = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
 DOWN_INITS = ("kaiming", "weight_svd", "weight_svd_nodc")
 _SVD_INITS = ("weight_svd", "weight_svd_nodc")
 ALGOS = ("lora", "lokr", "loha")
 FILE_PREFIX = "lora_unet_"
+# The rank GEMMs' dtype on a base that hands on fp16 values in fp32 (``fp16_base``), but for
+# LoRA's own, which run in fp16 (``LoraUp16``, ``forward_proj``)
+_FP16_BASE_WORK = torch.bfloat16
 _LORA_FILE_KEYS = {"down.weight": "lora_down.weight", "up.weight": "lora_up.weight"}
 _LORA_STATE_KEYS = {v: k for k, v in _LORA_FILE_KEYS.items()}
 
@@ -79,6 +84,16 @@ def _masked(delta: torch.Tensor, row_mask: torch.Tensor | None) -> torch.Tensor:
     if row_mask is None or delta.ndim != 3:
         return delta
     return delta * row_mask.to(delta.dtype)
+
+
+def _work_dtype(adapter: nn.Module, base_out: torch.Tensor) -> torch.dtype:
+    return _FP16_BASE_WORK if adapter.fp16_base else base_out.dtype
+
+
+def _add(adapter: nn.Module, base_out: torch.Tensor, delta: torch.Tensor):
+    """``delta`` on the base output, in the precision its values have."""
+    y = base_out + delta
+    return Round16.apply(y) if adapter.fp16_base else y
 
 
 def _drop_directions(
@@ -105,7 +120,13 @@ class LoRAAdapter(nn.Module):
     activation to fp32; same policy as ``networks/lora_modules/base.py``.
     ``multiplier == 0`` returns the base output untouched — the base model
     exactly, not a zeroed delta.
+
+    ``fp16_base`` (set by ``apply_to``): the base output holds fp16 values in fp32
+    (``library.anima.fp16_linear``). The rank GEMMs then run in fp16, and gradients
+    arrive in fp32.
     """
+
+    fp16_base = False
 
     def __init__(self, in_features, out_features, rank, alpha, dtype):
         super().__init__()
@@ -162,11 +183,15 @@ class LoRAAdapter(nn.Module):
         """``lx``: ``down(x)`` when the base linear computed it (:func:`int8_down`)."""
         if self.multiplier == 0.0:
             return base_out
-        work = base_out.dtype
+        work = _work_dtype(self, base_out)
         if lx is None:
             lx = F.linear(x.to(work), self.down.weight.to(work))
-        delta = F.linear(lx.to(work), self.up.weight.to(work))
-        return base_out + _masked(delta, self.row_mask) * (self.scale * self.multiplier)
+        if self.fp16_base:
+            delta = LoraUp16.apply(lx.float(), self.up.weight.float())
+        else:
+            delta = F.linear(lx.to(work), self.up.weight.to(work))
+        delta = _masked(delta, self.row_mask) * (self.scale * self.multiplier)
+        return _add(self, base_out, delta)
 
     def fused_down(self) -> torch.Tensor | None:
         """The down weight for an int8 base linear to apply on its own read of ``x``."""
@@ -176,7 +201,7 @@ class LoRAAdapter(nn.Module):
         self, module: nn.Linear, base, x: torch.Tensor, lx: torch.Tensor | None = None
     ) -> torch.Tensor:
         if lx is None and self.multiplier != 0.0 and int8_proj_ok(module):
-            out, lx = module.forward_proj(x, self.down.weight.to(PROJ_DTYPE))
+            out, lx = module.forward_proj(x, _proj_weight(module, self.down.weight))
             return self(x, out, lx)
         return self(x, base(module, x), lx)
 
@@ -185,10 +210,22 @@ class LoRAAdapter(nn.Module):
 PROJ_DTYPE = torch.bfloat16
 
 
+def _proj_weight(module: nn.Module, down: torch.Tensor) -> torch.Tensor:
+    # a base with fp16 values rounds the weight itself
+    return down.float() if fp16_values(module) else down.to(PROJ_DTYPE)
+
+
+def fp16_values(module: nn.Module) -> bool:
+    """``module`` hands on fp16 values in fp32 (``Int8Fp16TrainLinear``)."""
+    return getattr(module, "fp16_values", False)
+
+
 def int8_proj_ok(module: nn.Module) -> bool:
     """``module`` is an int8 base linear that can hand a LoRA its ``down(x)``."""
     if getattr(module, "forward_proj", None) is None:
         return False
+    if fp16_values(module):
+        return True  # two GEMMs, no kernel of the wheel's
     from library.int8.linear import proj_available
 
     return proj_available()
@@ -212,7 +249,7 @@ def int8_proj_qkv(
     used = [d for d in downs if d is not None]
     if not used:
         return None
-    out, h = fused.forward_proj(x, torch.cat([d.to(PROJ_DTYPE) for d in used]))
+    out, h = fused.forward_proj(x, torch.cat([_proj_weight(fused, d) for d in used]))
     hs = iter(h.split([d.shape[0] for d in used], -1))
     return out.chunk(len(parts), -1), [None if d is None else next(hs) for d in downs]
 
@@ -225,6 +262,8 @@ class LoKrAdapter(nn.Module):
     (LyCORIS's huge-dim convention), and with both halves full the scale is 1
     whatever alpha says. ``factor`` caps ``a`` / ``c`` (-1 = near-square).
     """
+
+    fp16_base = False
 
     def __init__(self, base: nn.Linear, rank, alpha, factor, dtype):
         super().__init__()
@@ -252,7 +291,7 @@ class LoKrAdapter(nn.Module):
             return base_out
         from lycoris.functional import lokr
 
-        work = base_out.dtype
+        work = _work_dtype(self, base_out)
         full = hasattr(self, "lokr_w2")
         delta = lokr.kron_bypass(
             x.to(work),
@@ -266,7 +305,7 @@ class LoKrAdapter(nn.Module):
             scale=self.scale * self.multiplier,
             backend="torch",
         )
-        return base_out + _masked(delta, self.row_mask)
+        return _add(self, base_out, _masked(delta, self.row_mask))
 
     def patched(self, module: nn.Linear, base, x: torch.Tensor) -> torch.Tensor:
         return self(x, base(module, x))
@@ -475,9 +514,9 @@ class LoRANetwork(nn.Module):
         if self._applied:
             raise RuntimeError("already applied")
         for name, module in self._targets:
-            module.forward = _patched_forward(
-                module, self.adapters[name.replace(".", "_")]
-            )
+            adapter = self.adapters[name.replace(".", "_")]
+            adapter.fp16_base = fp16_values(module)
+            module.forward = _patched_forward(module, adapter)
         self._applied = True
         return len(self._targets)
 

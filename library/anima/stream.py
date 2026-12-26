@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from library.anima.fp16_linear import DY_EXP, Fp16TrainLinear
+from library.anima.fp16_linear import DY_EXP, Fp16TrainLinear, Norm16
 from library.anima.models import Anima, LLMAdapterRMSNorm, RMSNorm
 
 logger = logging.getLogger(__name__)
@@ -78,24 +78,6 @@ def block_fp16_(dit: Anima) -> None:
             m.__class__ = Fp16Linear
 
 
-class _Norm16(torch.autograd.Function):
-    """RMSNorm in fp32 on an fp16-valued ``x``, kept in fp16."""
-
-    @staticmethod
-    def forward(ctx, x, w, eps):
-        ctx.save_for_backward(x.to(torch.float16), w)
-        ctx.eps = eps
-        return x * torch.rsqrt(x.square().mean(-1, keepdim=True) + eps) * w
-
-    @staticmethod
-    def backward(ctx, dy):
-        x16, w = ctx.saved_tensors
-        x, g = x16.float(), dy * w
-        r = torch.rsqrt(x.square().mean(-1, keepdim=True) + ctx.eps)
-        dx = r * (g - x * r.square() * (g * x).mean(-1, keepdim=True))
-        return dx, None, None
-
-
 def block_fp16_train_(dit: Anima, dy_exp: int = DY_EXP) -> None:
     """The blocks' float linears to :class:`Fp16TrainLinear` (on the int8 base ``kv_proj``;
     ``library.anima.int8.train_blocks_fp16_`` runs this) and the q / k norms to a form that
@@ -124,7 +106,7 @@ class Fp16KeptRMSNorm(Fp32RMSNorm):
     """:class:`Fp32RMSNorm` after an :class:`Fp16TrainLinear`."""
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return _Norm16.apply(x.float(), self.weight.float(), self.eps)
+        return Norm16.apply(x.float(), self.weight.float(), self.eps)
 
 
 def fp32_linears(dit: Anima) -> Iterator[nn.Linear]:

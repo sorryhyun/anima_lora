@@ -65,6 +65,43 @@ def proj_grad16(dh: torch.Tensor, x16: torch.Tensor) -> torch.Tensor:
     return ((dh / s).to(torch.float16).t() @ x16).float() * s
 
 
+class Norm16(torch.autograd.Function):
+    """RMSNorm in fp32 on an fp16-valued ``x``, kept in fp16."""
+
+    @staticmethod
+    def forward(ctx, x, w, eps):
+        ctx.save_for_backward(x.to(torch.float16), w)
+        ctx.eps = eps
+        return x * torch.rsqrt(x.square().mean(-1, keepdim=True) + eps) * w
+
+    @staticmethod
+    def backward(ctx, dy):
+        x16, w = ctx.saved_tensors
+        x, g = x16.float(), dy * w
+        r = torch.rsqrt(x.square().mean(-1, keepdim=True) + ctx.eps)
+        dx = r * (g - x * r.square() * (g * x).mean(-1, keepdim=True))
+        return dx, None, None
+
+
+class LoraUp16(torch.autograd.Function):
+    """``h @ upᵀ`` by an fp16 GEMM, fp32 in and out. ``up`` starts at zero and grows by the
+    learning rate, so it goes over its largest value, which keeps it off fp16's floor."""
+
+    @staticmethod
+    def forward(ctx, h, up):
+        h16 = h.to(torch.float16)
+        ctx.save_for_backward(h16, up)
+        s = up.abs().amax().clamp_min(1e-30)
+        return F.linear(h16, (up / s).to(torch.float16)).float() * s
+
+    @staticmethod
+    def backward(ctx, dy):
+        h16, up = ctx.saved_tensors
+        bf16 = torch.bfloat16
+        with torch.autocast(dy.device.type, enabled=False):
+            return (dy.to(bf16) @ up.to(bf16)).float(), proj_grad16(dy, h16)
+
+
 class _LinearProj16(torch.autograd.Function):
     """:class:`_Linear16` and the projection ``x @ pᵀ``, both fp16 GEMMs on one ``x``, the
     only copy kept; a bf16 projection would cast ``x`` again in each direction."""

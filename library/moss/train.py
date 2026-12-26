@@ -273,6 +273,8 @@ def train(
         from library.moss.dit_int8 import base as dit_int8
 
         dit_int8.check_plan(req)
+    elif req.block_dtype == "fp16":
+        raise SystemExit("--block_dtype fp16 trains on the int8 base: --int8 stream")
     setup.check_ref_adapters(req)
     prompt_tail = cache_prompt_tail(samples)
     if prompt_tail != "off" and (req.delta_rows != "all" or req.preserve_weight):

@@ -1153,10 +1153,19 @@ class TrainRequest(Request):
         choices=("bf16", "fp32"),
         advanced=True,
     )
+    block_dtype: str = _f(
+        "bf16",
+        "what the int8 kernels, FA2's output and the LoRA's GEMMs compute in: fp16 is the "
+        "base generation runs, with the calibrated input means off each kernel's input on "
+        "Base (GenerateRequest.int8_mean), and gradients arrive in fp32. Int8 base and "
+        "stream fp32 only. Stamped in the LoRA. docs/moss/methods/fp32_stream.md",
+        choices=("bf16", "fp16"),
+        advanced=True,
+    )
     lora_dtype: str = _f(
         "bf16",
         "dtype the LoRA is saved in; training keeps fp32 masters and runs the "
-        "rank GEMMs in bf16",
+        "rank GEMMs in block_dtype",
         choices=("bf16", "fp16", "fp32"),
     )
     targets: str = _f(TARGETS, "fullmatch regex over linear names", advanced=True)
