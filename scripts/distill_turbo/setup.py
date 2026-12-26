@@ -164,8 +164,10 @@ def _build_model(cfg: TurboConfig, device, dtype) -> tuple[Anima, TurboDMDNetwor
         before_apply=convert_base,
     )
     turbo.freeze_dit()
-    turbo.student.to(device=device, dtype=dtype)
-    turbo.fake.to(device=device, dtype=dtype)
+    # The rank GEMMs cast to the base output's dtype, so this sets only what AdamW steps on.
+    lora_dtype = torch.float32 if cfg.lora_dtype == "fp32" else dtype
+    turbo.student.to(device=device, dtype=lora_dtype)
+    turbo.fake.to(device=device, dtype=lora_dtype)
     return model, turbo, int8_base_id
 
 

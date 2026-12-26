@@ -27,6 +27,7 @@ student_rank = 64
 student_alpha = 180
 fake_rank = 64
 fake_alpha = 180
+lora_dtype = "fp32"  # both stacks' trained weights and AdamW moments; bf16 rounds small updates away
 attn_mode = "flash"
 student_down_init = "weight_svd"
 fake_down_init = "weight_svd"

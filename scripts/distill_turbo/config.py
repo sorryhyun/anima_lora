@@ -87,6 +87,13 @@ class TurboConfig:
         "network.student_alpha", None, "Unset: student_rank."
     )
     fake_alpha: float | None = knob("network.fake_alpha", None, "Unset: fake_rank.")
+    lora_dtype: str = knob(
+        "network.lora_dtype",
+        "fp32",
+        "Dtype of both stacks' trained weights and AdamW moments. bf16 rounds away "
+        "small updates; fp32 takes 6 more bytes a weight.",
+        choices=("bf16", "fp32"),
+    )
     attn_mode: str = knob("network.attn_mode", "flash")
     channel_scaling_alpha: float = knob(
         "channel_scaling_alpha",

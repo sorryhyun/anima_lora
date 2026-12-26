@@ -366,7 +366,7 @@ def _load_teacher(a, device, dtype, token_counts, int8_mean: bool):
 
 
 def _build(a) -> None:
-    from library.anima.stream import latent_dtype
+    from library.anima.stream import latent_dtype, training_input_dtype
     from library.anima.uncond import cfg_uncond_crossattn, uncond_for_batch
     from library.datasets.cache import CachedDataset
     from library.inference.sampling import get_timesteps_sigmas
@@ -460,12 +460,15 @@ def _build(a) -> None:
         return
 
     device, dtype = torch.device("cuda"), torch.bfloat16
+    # fp32 on the fp32 stream, as generation's: an fp16 kv_proj reads the TE cache's fp16
+    # embedding unrounded.
+    cond_dtype = training_input_dtype(a, dtype)
     # Before the DiT: a negative prompt loads the text encoder.
     uncond = cfg_uncond_crossattn(
         a.teacher_negative,
         dit_path=a.dit_nonquant_path or a.dit_path,
         device=device,
-        dtype=dtype,
+        dtype=cond_dtype,
     )
     logger.info(
         f"CFG unconditional input: {a.teacher_negative or 'the empty prompt'!r}"
@@ -515,7 +518,7 @@ def _build(a) -> None:
     torch.cuda.reset_peak_memory_stats()
     for n, (key, k) in enumerate(todo, 1):
         item = dataset[index[key]]
-        c = item["crossattn_emb"].unsqueeze(0).to(device, dtype=dtype)
+        c = item["crossattn_emb"].unsqueeze(0).to(device, dtype=cond_dtype)
         c_null = uncond_for_batch(uncond, c)
         cc = torch.cat([c, c_null]) if a.cfg_batch else None
         eps = pair_eps(

@@ -7,7 +7,7 @@ module checkpoints the critic and both optimizer/scheduler pairs as well.
 
 The bundle is a single rolling ``{output_name}_resume.pt`` next to the step-tagged
 students, rewritten atomically each ``save_every``. Only the latest is kept: it is
-~10x a student checkpoint (fp32 AdamW moments over both LoRA stacks).
+~10x a student checkpoint (AdamW moments over both LoRA stacks, in ``network.lora_dtype``).
 
 Not restored: the dataloader's position within its epoch (sample order only).
 """
@@ -53,6 +53,7 @@ _WARN_FIELDS = (
     "fake_steps_per_student_step",
     "teacher_cfg",
     "stream",
+    "lora_dtype",
 )
 
 

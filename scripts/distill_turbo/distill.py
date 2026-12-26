@@ -276,6 +276,7 @@ def _student_metadata(cfg: TurboConfig, ctx: RunContext, step: int) -> dict[str,
         "ss_turbo_grad_accum": str(cfg.grad_accum) if cfg.grad_accum > 1 else None,
         "ss_turbo_p_last": str(cfg.p_last) if cfg.p_last > 0 else None,
         "ss_turbo_band": "1" if cfg.band else None,
+        "ss_turbo_lora_dtype": cfg.lora_dtype if cfg.lora_dtype != "bf16" else None,
         "ss_turbo_teacher_negative": cfg.teacher_negative or None,
     }
     if cfg.train_adaln:
