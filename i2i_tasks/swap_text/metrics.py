@@ -16,8 +16,10 @@ from i2i_tasks.swap_text.regions import (
 )
 
 # bump when a row's fields change meaning: ``pool`` re-measures cached rows of
-# another version. 2: per-line ``lines``, ``seam_text`` on paper pixels only
-METRICS_VERSION = 2
+# another version. 2: per-line ``lines``, ``seam_text`` on paper pixels only.
+# 3: per-line ``owners``
+METRICS_VERSION = 3
+MIN_OWNED = 0.05  # share of a line's box a region's label covers to own the line
 INK_L = 150  # Lab L below which a pixel is ink, not paper, on either side
 
 
@@ -72,13 +74,32 @@ def _group_row(labels, regions, text, diff, ls, lt, dilate_frac, pad) -> dict:
     return row
 
 
+def paper_seam(m: np.ndarray, absd: np.ndarray, paper: np.ndarray, band=6) -> float:
+    """Mean ``absd`` on the ``paper`` pixels of the ``band`` px ring outside the mask
+    ``m``: the step in tone its paste edge leaves."""
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band + 1,) * 2)
+    ring = (cv2.dilate(m.astype(np.uint8), ker) > 0) & ~m & paper
+    return float(absd[ring].mean()) if ring.any() else 0.0
+
+
+def line_owners(labels: np.ndarray, boxes) -> list[int | None]:
+    """Per box, the region whose label covers most of it, ``None`` under ``MIN_OWNED``."""
+    out = []
+    for x0, y0, x1, y1 in boxes:
+        lab = labels[max(0, int(y0)) : int(y1) + 1, max(0, int(x0)) : int(x1) + 1]
+        n = np.bincount(lab.ravel(), minlength=INVALID + 1)
+        n[0] = n[INVALID] = 0
+        k = int(n.argmax())
+        out.append(k - 1 if n[k] and n[k] >= MIN_OWNED * lab.size else None)
+    return out
+
+
 def _text_row(
-    labels, regions, text, absd, ink_flip, paper, dilate_frac, band=6, near_frac=0.03
+    labels, regions, text, absd, ink_flip, paper, dilate_frac, near_frac=0.03
 ) -> dict:
     """The group pasted as ``text_paste_mask``: ``text_px`` (its area),
-    ``seam_text`` (mean |Δ| on the ``paper`` pixels of a ``band`` px ring
-    outside it, other groups' regions and other text excluded — the step in
-    tone the paste edge leaves; the ring's line art is left out, since a box
+    ``seam_text`` (``paper_seam``, other groups' regions and other text
+    excluded; the ring's line art is left out, since a box
     border a few px off on a twin from another scan is not a tear) and
     ``leftover_text`` (ink a text-only paste leaves half-swapped within
     ``near_frac`` × the short edge: ``ink_flip`` pixels, ink on one side and
@@ -91,16 +112,13 @@ def _text_row(
     others = (
         (labels > 0) & (labels != INVALID) & ~np.isin(labels, [k + 1 for k in regions])
     )
-    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band + 1,) * 2)
     r_near = max(4, round(near_frac * min(labels.shape)))
     near_ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r_near + 1,) * 2)
-    mu = m.astype(np.uint8)
-    ring = (cv2.dilate(mu, ker) > 0) & ~m & ~text & ~others & (labels != INVALID)
-    ring &= paper
-    near = (cv2.dilate(mu, near_ker) > 0) & ~m & ~others & ink_flip
+    seam = paper_seam(m, absd, paper & ~text & ~others & (labels != INVALID))
+    near = (cv2.dilate(m.astype(np.uint8), near_ker) > 0) & ~m & ~others & ink_flip
     return {
         "text_px": int(m.sum()),
-        "seam_text": round(float(absd[ring].mean()), 2) if ring.any() else 0.0,
+        "seam_text": round(seam, 2),
         "leftover_text": round(float(near.sum()) / int(m.sum()), 4),
     }
 
@@ -137,7 +155,8 @@ def page_metrics(job) -> tuple[str, dict]:
     (``ink_shift``: their a/b distance; ``pol_src`` / ``pol_tgt``: their
     lightness against the region's background), and the same group pasted
     text-only (``_text_row``). Per twin OCR line (``lines``, in ``read``
-    order): ``line_changes`` of its box. Page-wide: ``bg_resid``, the mean
+    order): ``line_changes`` of its box, and ``owners``, the region lettered in it
+    (``line_owners``). Page-wide: ``bg_resid``, the mean
     |ΔLab| outside every text block."""
     key, d, page, groups, boxes, dilate_frac, det_pad, read = job
     src = cv2.imread(str(d / f"{page}.src.webp"), cv2.IMREAD_COLOR)
@@ -167,6 +186,7 @@ def page_metrics(job) -> tuple[str, dict]:
             (labels != INVALID).astype(np.uint8),
             [b for _, b in read],
         ),
+        "owners": line_owners(labels, [b for _, b in read]),
         "groups": [
             {
                 **_group_row(

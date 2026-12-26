@@ -153,6 +153,28 @@ def text_paste_mask(
     return paste_mask(labels, chosen, dilate_frac) & text.astype(np.uint8)
 
 
+def group_mask(
+    labels: np.ndarray,
+    regions,
+    mode: str,
+    text: np.ndarray,
+    dilate_frac,
+    fill,
+    pad: int,
+) -> np.ndarray:
+    """What one group pastes (bool): its regions whole (``mode`` ``region``) or cut down
+    to the text boxes ``text`` (``text``), and the ``fill`` boxes whole (``fit.py``),
+    grown by ``pad`` px, off other groups' regions."""
+    if mode == "text":
+        mask = text_paste_mask(labels, regions, dilate_frac, text) > 0
+    else:
+        mask = paste_mask(labels, regions, dilate_frac) > 0
+    if fill:
+        own = (labels == 0) | np.isin(labels, [k + 1 for k in regions])
+        mask |= box_mask(labels.shape, fill, pad) & own
+    return mask
+
+
 def region_groups(labels: np.ndarray, regions, near_frac=0.025) -> list[list[int]]:
     """Region indices grouped by grown labels within ``near_frac`` × the short
     edge of each other: one balloon's column split by a glyph gap stays one

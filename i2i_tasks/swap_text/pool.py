@@ -1,8 +1,8 @@
 """**pool** (CPU): gates the built pages and their groups into ``<root>/pool/``.
 
 Pages past ``--max_resid`` (another scan, not a relettering) or
-``--max_uncovered`` drop. Each twin OCR line is assigned to the region its
-centre falls in. A Japanese line (``ja_line``) inside a region is a misread of
+``--max_uncovered`` drop. Each twin OCR line is assigned to the region whose
+label covers most of its box, else the one whose padded box its centre falls in. A Japanese line (``ja_line``) inside a region is a misread of
 the translated lettering when its box changed between the editions
 (``line_changes`` ≥ ``--retained_ja``); unchanged, it is JA lettering the twin
 kept in place (a ``はっ`` beside the translated dialogue), never captioned but
@@ -30,7 +30,11 @@ ways (``page_metrics``, cached in ``<root>/pool_metrics.json``):
 Either way the lettering keeps its colour: ``ink_shift`` ≤
 ``--max_ink_shift``, and no light ↔ dark flip against the background of ≥
 ``--flip_contrast`` on both sides with the inks themselves that far apart in
-lightness (``colour_gate``). A page with no clean group drops.
+lightness (``colour_gate``).
+
+Last, a clean group's captioned lines have to come over whole (``fit.py``): boxes the
+regions leave more than ``--max_unpasted`` of are pasted whole (the group's ``fill``), and
+a group that still falls short is not clean. A page with no clean group drops.
 
 Writes ``<root>/pool/<lang>/{stem}`` (``.src.webp`` / ``.tgt.webp`` symlinks to
 the built pair, the twin uncomposited), ``pool.jsonl`` (clean groups and how
@@ -55,6 +59,7 @@ from i2i_tasks.swap_text.common import (
     write_stats,
     write_text,
 )
+from i2i_tasks.swap_text.fit import fit_page
 from i2i_tasks.swap_text.metrics import METRICS_VERSION, colour_gate, page_metrics
 from i2i_tasks.swap_text.ocr import kept_lines
 
@@ -71,6 +76,8 @@ class _Tally:
     seam_groups: int = 0
     free_groups: int = 0
     paste_modes: dict[str, int] = field(default_factory=dict)
+    filled_groups: int = 0
+    unfit_groups: dict[str, int] = field(default_factory=dict)
 
 
 def text_boxes_of(det: dict, read: list) -> list:
@@ -201,7 +208,13 @@ def _pool_row(p, read, det, pm, a, tally: _Tally) -> dict | None:
     kept = [i for i, ln in enumerate(raw) if ln[0]]
     lines = [raw[i] for i in kept]
     changed = [pm["lines"][i] >= a.retained_ja for i in kept]
-    owner = assign_lines(lines, p["regions"], a.pad_frac)
+    owned = [pm["owners"][i] for i in kept]
+
+    def owners(pad_frac):
+        by_box = assign_lines(lines, p["regions"], pad_frac)
+        return [b if k is None else k for k, b in zip(owned, by_box)]
+
+    owner = owners(a.pad_frac)
     ja = [ja_line(t) for t, _ in lines]
     # JA script in a region: a misread of the twin's new lettering when its box
     # changed, else lettering the twin kept — out of the caption either way
@@ -209,11 +222,7 @@ def _pool_row(p, read, det, pm, a, tally: _Tally) -> dict | None:
     tally.misread_lines += sum(m and c for m, c in zip(misread, changed))
     tally.retained_ja_lines += sum(m and not c for m, c in zip(misread, changed))
     # unpadded: the padded box also reaches JA lettering the twin left alone
-    bad = {
-        k
-        for k, j, c in zip(assign_lines(lines, p["regions"], 0.0), ja, changed)
-        if j and c and k is not None
-    }
+    bad = {k for k, j, c in zip(owners(0.0), ja, changed) if j and c and k is not None}
     tgt_blocks = det["tgt"]
     text_boxes = text_boxes_of(det, read)
     unread = _unread_regions(lines, tgt_blocks, p["regions"], a.pad_frac)
@@ -228,8 +237,6 @@ def _pool_row(p, read, det, pm, a, tally: _Tally) -> dict | None:
             )
         )
     }
-    for mode in modes.values():
-        tally.paste_modes[mode] = tally.paste_modes.get(mode, 0) + 1
     clean = set(modes)
     if not clean:
         tally.pages["uncaptioned"] += 1
@@ -252,6 +259,52 @@ def _pool_row(p, read, det, pm, a, tally: _Tally) -> dict | None:
             if k is not None and not m and group_of[k] in clean
         ],
     }
+
+
+def _fit(a, rows: list[dict], pages: list[dict], dets: dict, tally: _Tally) -> list:
+    """``fit_page`` over the rows: ``fill`` / ``with`` on the groups that stay clean, the
+    others' lines out, and the rows that keep a clean group."""
+    by_key = {p["key"]: p for p in pages}
+    knobs = {
+        k: getattr(a, k)
+        for k in ("dilate_frac", "det_pad", "max_unpasted", "max_seam_text")
+    }
+    jobs = [
+        (
+            r["key"],
+            by_key[r["key"]]["dir"],
+            by_key[r["key"]]["page"],
+            {
+                gi: (g["regions"], g["paste"])
+                for gi, g in enumerate(r["groups"])
+                if g["clean"]
+            },
+            [(b, gi) for _, b, gi in r["lines"]],
+            dets[r["key"]]["src"],
+            r["text_boxes"],
+            knobs,
+        )
+        for r in rows
+    ]
+    with worker_pool(a.workers) as pool:
+        fits = dict(pool.imap_unordered(fit_page, jobs, chunksize=4))
+    out = []
+    for r in rows:
+        for gi, f in fits[r["key"]].items():
+            g = r["groups"][gi]
+            if "drop" in f:
+                g["clean"], g["paste"] = False, None
+                tally.unfit_groups[f["drop"]] = tally.unfit_groups.get(f["drop"], 0) + 1
+                continue
+            g.update(f)
+            tally.filled_groups += bool(f["fill"])
+            tally.paste_modes[g["paste"]] = tally.paste_modes.get(g["paste"], 0) + 1
+        r["lines"] = [ln for ln in r["lines"] if r["groups"][ln[2]]["clean"]]
+        if r["lines"]:
+            out.append(r)
+        else:
+            tally.pages["uncaptioned"] += 1
+    return out
 
 
 def _write_tree(pool_dir, rows: list[dict], pages: list[dict]) -> None:
@@ -285,6 +338,7 @@ def stage_pool(a) -> None:
             )
         )
     ]
+    rows = _fit(a, rows, pages, dets, tally)
     pool_dir = a.root / "pool"
     _write_tree(pool_dir, rows, pages)
     n_groups = sum(len(r["groups"]) for r in rows)
@@ -299,6 +353,8 @@ def stage_pool(a) -> None:
         "groups_dropped_by_colour_gate": tally.colour_gates,
         "groups_dropped_seam_leftover": tally.seam_groups,
         "groups_dropped_region_free": tally.free_groups,
+        "groups_dropped_unfit": tally.unfit_groups,
+        "groups_filled": tally.filled_groups,
         "groups_by_paste": tally.paste_modes,
         "clean_group_frac": round(
             sum(g["clean"] for r in rows for g in r["groups"]) / max(n_groups, 1), 3

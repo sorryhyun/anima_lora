@@ -3,7 +3,11 @@
 
 **ocr** reads every twin ``.tgt.webp`` through the anime_tools reader into
 ``<root>/ocr.json``, every line the engine answers as ``[text, box, det, score,
-glyph_px]``, unfiltered, so a line floor changes without a GPU. ``kept_lines``
+glyph_px]``, unfiltered, so a line floor changes without a GPU. The reader is
+``FastReader`` with its pictographs kept (``♡`` ``♥`` ``♪``: the paste brings them
+along, so the caption names them); ``--reader`` picks another version or a local
+merged one. A cached page keeps the read it has: use a new root for another
+reader. ``kept_lines``
 applies the floors when the reads are used: the MOSS caption helper's
 (``anime_tools.ocr.floors.readable``), a Latin line at reader score
 ``LATIN_MIN_SCORE`` whatever its det, and the Latin glyph floor on a Hangul
@@ -32,6 +36,7 @@ from i2i_tasks.swap_text.common import (
     write_text,
 )
 from anime_tools.ocr.floors import keep_line
+from library.env import resolve_under_home
 
 
 def _gated_pages(a) -> list[dict]:
@@ -67,9 +72,8 @@ def read_into(a, path: Path, todo: list, paths: list[Path], label: str) -> dict:
     ``todo`` holds each path's key. Returns the whole cache.
 
     ``--ocr_procs`` > 1 splits the unread pages over that many processes, each
-    with its own reader and its own ``{stem}.{i}of{n}.json``: the VL re-read
-    decodes one page's boxes at a time, so one process leaves the GPU idle
-    between launches. Shard files left by an interrupted run fold in first."""
+    with its own reader and its own ``{stem}.{i}of{n}.json``. Shard files left by
+    an interrupted run fold in first."""
     reads = read_cache(path)
     shards = sorted(path.parent.glob(f"{path.stem}.*of*.json"))
     for sp in shards:
@@ -102,13 +106,36 @@ def read_into(a, path: Path, todo: list, paths: list[Path], label: str) -> dict:
     return reads
 
 
+def load_engine(device: str, reader: str = ""):
+    """``load_reread_engine`` (the AnimeText detector down to its own floor, every
+    box read) on ``FastReader``, pictographs kept. ``reader``: a version of
+    ``READER_VERSIONS`` or a merged 1.8 reader's dir ("": the default version)."""
+    from anime_tools.ocr import load_ocr
+    from anime_tools.ocr.animetext import DEFAULT_CONF
+    from anime_tools.ocr.fast_reader import FastReader
+    from anime_tools.ocr.reader import DEFAULT_VERSION, READER_VERSIONS
+    from anime_tools.ocr.reread import reread_engine
+
+    local = bool(reader) and reader not in READER_VERSIONS
+    vl = FastReader.load(
+        device=device,
+        version=DEFAULT_VERSION if local or not reader else reader,
+        adapter_dir=resolve_under_home(reader) if local else None,
+    )
+    return reread_engine(
+        load_ocr(device=device),
+        vl,
+        skip_en=False,
+        min_det=DEFAULT_CONF,
+        strip_symbols=False,
+    )
+
+
 def _read_shard(job) -> dict:
     """Read ``keep`` (``[(key, path)]``), checkpointing to ``out`` every 200
     pages and reporting every 50."""
     a, out, keep, label = job
-    from anime_tools.ocr.floors import load_reread_engine
-
-    engine = load_reread_engine(a.device)
+    engine = load_engine(a.device, a.reader)
     reads, t0 = {}, time.time()
     lines_iter = engine.read_iter([p for _, p in keep])
     for k, ((key, _), lines) in enumerate(zip(keep, lines_iter), 1):

@@ -101,9 +101,15 @@ def parse_args() -> argparse.Namespace:
         "the twin read's lines in the pasted groups",
     )
     g.add_argument(
+        "--reader",
+        default="",
+        help="OCR reader: an anime_tools version (1.8-v1.1) or a merged reader's dir "
+        "(default: anime_tools' default version)",
+    )
+    g.add_argument(
         "--ocr_procs",
         type=int,
-        default=2,
+        default=1,
         help="OCR processes sharing the GPU (each loads its own reader)",
     )
     g = ap.add_argument_group("page gates")
@@ -138,6 +144,14 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=0.01,
         help="group leftover above which a partial pair never pastes it",
+    )
+    g.add_argument(
+        "--max_unpasted",
+        type=float,
+        default=0.1,
+        help="share of a captioned line's changed pixels (its box and the JA blocks under "
+        "it) a paste may leave out: over it the boxes are pasted whole, and a group "
+        "that still falls short is never pasted",
     )
     g.add_argument(
         "--det_pad", type=int, default=4, help="text block pad (px) in the pool's mask"

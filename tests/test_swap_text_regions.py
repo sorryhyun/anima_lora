@@ -211,3 +211,54 @@ def test_text_seam_ignores_the_line_art_beside_the_box():
     g = m["groups"][0]
     assert g["text_px"] > 50 and g["seam_text"] < 1.0  # the border is not paper
     assert m["lines"][0] > 0.05
+
+
+def _fit(src, tgt, labels, groups, lines, src_blocks, **kw):
+    from i2i_tasks.swap_text.fit import fit_groups
+
+    knobs = dict(dilate_frac=0.003, det_pad=4, max_unpasted=0.1, max_seam_text=8.0)
+    text = [*src_blocks, *(b for b, _ in lines)]
+    return fit_groups(
+        src, tgt, labels, groups, lines, src_blocks, text, {**knobs, **kw}
+    )
+
+
+def _page_pair():
+    """Two editions of a blank page: a big line at the top, a small one below it."""
+    src, tgt = (np.full((*SIZE, 3), 240, np.uint8) for _ in range(2))
+    for img, big, small in ((src, "JAPANESE", "ja"), (tgt, "ENGLISH", "en")):
+        cv2.putText(img, big, (100, 200), 0, 2, (20, 20, 20), 4)
+        cv2.putText(img, small, (100, 300), 0, 0.8, (20, 20, 20), 2)
+    labels = np.zeros(SIZE, np.uint8)
+    labels[140:220, 90:450] = 1
+    return src, tgt, labels, [95, 145, 440, 215], [95, 275, 140, 310]
+
+
+def test_a_line_its_region_misses_is_pasted_whole():
+    src, tgt, labels, big, small = _page_pair()
+    lines = [(big, 0), (small, 0)]
+    fit = _fit(src, tgt, labels, {0: ([0], "text")}, lines, [big, small])
+    assert fit == {0: {"fill": [small], "with": []}}
+
+
+def test_a_line_on_another_groups_lettering_drops_its_group():
+    src, tgt, labels, big, small = _page_pair()
+    labels[270:315, 90:150] = 2  # not among the clean groups
+    lines = [(big, 0), (small, 0)]
+    fit = _fit(src, tgt, labels, {0: ([0], "text")}, lines, [big, small])
+    assert fit == {0: {"drop": "unpasted"}}
+
+
+def test_a_fill_that_tears_the_paper_drops_its_group():
+    src, tgt, labels, big, small = _page_pair()
+    tgt[230:350][tgt[230:350] == 240] = 205  # the twin's paper is darker there
+    lines = [(big, 0), (small, 0)]
+    fit = _fit(src, tgt, labels, {0: ([0], "text")}, lines, [big, small])
+    assert fit == {0: {"drop": "fill_seam"}}
+
+
+def test_a_line_belongs_to_the_region_lettered_in_its_box():
+    from i2i_tasks.swap_text.metrics import line_owners
+
+    _, _, labels, big, small = _page_pair()
+    assert line_owners(labels, [big, small]) == [0, None]

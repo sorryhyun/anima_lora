@@ -30,20 +30,20 @@ from i2i_tasks.swap_text.common import (
     write_jsonl,
     write_stats,
 )
-from i2i_tasks.swap_text.regions import box_mask, paste_mask, text_paste_mask
+from i2i_tasks.swap_text.regions import box_mask, group_mask
 
 
 def compose_job(job) -> None:
     """Write one pair's composite target and source symlink."""
-    d, page, base, stem, chosen, chosen_text, text_boxes, det_pad, dilate, feather = job
+    d, page, base, stem, groups, text_boxes, det_pad, dilate, feather = job
     base.mkdir(parents=True, exist_ok=True)
     src = cv2.imread(str(d / f"{page}.src.webp"), cv2.IMREAD_COLOR)
     tgt = cv2.imread(str(d / f"{page}.tgt.webp"), cv2.IMREAD_COLOR)
     labels = cv2.imread(str(d / f"{page}.lab.png"), cv2.IMREAD_UNCHANGED)
-    mask = paste_mask(labels, chosen, dilate)
-    if chosen_text:
-        text = box_mask(labels.shape, text_boxes, det_pad)
-        mask |= text_paste_mask(labels, chosen_text, dilate, text)
+    text = box_mask(labels.shape, text_boxes, det_pad)
+    mask = np.zeros(labels.shape, bool)
+    for regions, mode, fill in groups:
+        mask |= group_mask(labels, regions, mode, text, dilate, fill, det_pad)
     alpha = mask.astype(np.float32)
     if feather:
         alpha = cv2.GaussianBlur(alpha, (0, 0), feather) * mask
@@ -56,10 +56,21 @@ def compose_job(job) -> None:
     )
 
 
+def _joined(r: dict, groups) -> list[int]:
+    """``groups`` and every group one of their lines is also lettered in (``with``)."""
+    todo, out = list(groups), set()
+    while todo:
+        gi = todo.pop()
+        if gi not in out:
+            out.add(gi)
+            todo += r["groups"][gi].get("with", [])
+    return sorted(out)
+
+
 def _plan(pool_rows: list[dict], a) -> tuple[list[tuple], int]:
-    """``(plans, n_eligible)``: per pool row ``(row, chosen regions, chosen
-    regions pasted text-only, kept lines, swapped groups, clean groups)``, and
-    how many rows could go partial."""
+    """``(plans, n_eligible)``: per pool row ``(row, swapped groups, their
+    regions pasted whole, those pasted text-only, kept lines, number of clean
+    groups)``, and how many rows could go partial."""
     clean_of = [
         [gi for gi, g in enumerate(r["groups"]) if g["clean"]] for r in pool_rows
     ]
@@ -70,14 +81,14 @@ def _plan(pool_rows: list[dict], a) -> tuple[list[tuple], int]:
         rng = random.Random(stable_seed(f"{a.seed}:{r['stem']}"))
         groups = clean
         if len(clean) >= 2 and rng.random() < p_partial:
-            groups = sorted(rng.sample(clean, rng.randint(1, len(clean) - 1)))
+            groups = _joined(r, rng.sample(clean, rng.randint(1, len(clean) - 1)))
         text = [gi for gi in groups if r["groups"][gi].get("paste") == "text"]
         chosen = sorted(
             k for gi in groups if gi not in text for k in r["groups"][gi]["regions"]
         )
         chosen_text = sorted(k for gi in text for k in r["groups"][gi]["regions"])
         keep = [[t, b] for t, b, gi in r["lines"] if gi in groups]
-        plans.append((r, chosen, chosen_text, keep, len(groups), len(clean)))
+        plans.append((r, groups, chosen, chosen_text, keep, len(clean)))
     return plans, n_eligible
 
 
@@ -92,14 +103,16 @@ def _compose(plans: list[tuple], a) -> None:
             r["key"].rsplit("/", 1)[1],
             staging / r["lang"],
             r["stem"],
-            chosen,
-            chosen_text,
+            [
+                (g["regions"], g.get("paste") or "region", g.get("fill", []))
+                for g in (r["groups"][gi] for gi in groups)
+            ],
             r.get("text_boxes", []),
             a.det_pad,
             a.dilate_frac,
             a.feather,
         )
-        for r, chosen, chosen_text, *_ in plans
+        for r, groups, *_ in plans
     ]
     t0 = time.time()
     with worker_pool(a.workers) as pool:
@@ -127,15 +140,15 @@ def stage_assemble(a) -> None:
             "work": r["work"],
             "lang": r["lang"],
             "size": r["size"],
-            "mode": "full" if n_swapped == n_clean else "partial",
+            "mode": "full" if len(groups) == n_clean else "partial",
             "groups": len(r["groups"]),
             "clean_groups": n_clean,
-            "swapped_groups": n_swapped,
+            "swapped_groups": len(groups),
             "chosen": sorted(chosen + chosen_text),
             "chosen_text": chosen_text,
             "lines": keep,
         }
-        for r, chosen, chosen_text, keep, n_swapped, n_clean in plans
+        for r, groups, chosen, chosen_text, keep, n_clean in plans
     ]
     staging = a.root / "staging"
     write_jsonl(staging / "plan.jsonl", rows)
