@@ -2,7 +2,7 @@
 
 Encode every distinct prompt with the layer-offloaded Qwen3.5-9B and drop it,
 denoise every job with the DiT resident, then take the DiT off the card before
-the fp32 VAE decode (at ~2 MP the decode needs more than is free beside the DiT).
+the fp16 VAE decode (3.7 GiB at its peak at ~2 MP).
 
 ``denoise`` is the sampler loop on its own (Euler or ER-SDE on the snapped
 shift-5 grid, CFG with the uncond branch skipping block 22, all combining in
@@ -47,6 +47,7 @@ from library.moss.loader import (
     empty_cache,
     load_transformer,
     load_vae,
+    DECODE_DTYPE,
     pad_embeds,
     stream_fp32_,
     block_fp16_,
@@ -442,7 +443,7 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
             f"{latent_path(out_dir, rec).name}",
             flush=True,
         )
-    # fp32 decode with the DiT off the card.
+    # Decode with the DiT off the card.
     if attached is not None:
         attached.detach()
     transformer.to("cpu")
@@ -459,11 +460,11 @@ def _decode_all(model_dir, out_dir, records, device) -> None:
         return
     from diffusers.image_processor import VaeImageProcessor
 
-    vae = load_vae(model_dir, device=device)
+    vae = load_vae(model_dir, dtype=DECODE_DTYPE, device=device)
     processor = VaeImageProcessor(vae_scale_factor=16)
     for rec in todo:
         torch.cuda.reset_peak_memory_stats()
-        image = decode(load_latent(latent_path(out_dir, rec)).to(device), vae)
+        image = decode(load_latent(latent_path(out_dir, rec)).to(device), vae).float()
         processor.postprocess(image, output_type="pil")[0].save(rec["image"])
         rec["decode_peak_gib"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
         print(

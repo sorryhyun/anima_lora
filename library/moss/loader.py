@@ -2,7 +2,7 @@
 
     text_encoder  Qwen3.5-9B (+ unused vision tower)  16.8 GB  <- larger than the card
     transformer   5B, 42 single-stream blocks         10.2 GB  (9.7 GiB resident, bf16)
-    vae           FLUX.2 AutoencoderKLFlux2            0.25 GB (decoded in fp32)
+    vae           FLUX.2 AutoencoderKLFlux2            0.25 GB (decoded in fp16)
 
 The TE's 248k-row token embedding (1.9 GB) stays on the CPU, and the activation
 reserve is sized to the longest prompt, so at caption lengths (< ~1k tokens) all
@@ -342,6 +342,11 @@ def _marked(compiled, seq_range, warned, kv_marks=None):
         return compiled(x, rope, *args, **kwargs)
 
     return forward
+
+
+# Generation's decode. Against an fp32 decode of the same latent fp16 reads 77 dB and bf16 58, in
+# half the time and at 3.7 GiB for 5.9 at 2 MP; the decoder's values stay under 600.
+DECODE_DTYPE = torch.float16
 
 
 def load_vae(model_dir, dtype=torch.float32, device=None):

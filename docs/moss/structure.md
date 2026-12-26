@@ -76,7 +76,7 @@ with the VAE's own BatchNorm running mean / var as the statistics. Encode takes 
 
 - **Latents are 4D packed `(B, 128, H/16, W/16)`** everywhere, inside the DiT included: no frame axis, no `unsqueeze(2)`.
 - `video_embedder` is a per-token `Linear(128 → 3072)`; the 2×2 patchify already happened at the VAE boundary.
-- Decode runs in fp32 with the DiT off the card: at ~2 MP it does not fit beside it.
+- Decode runs in fp16 with the DiT off the card (3.7 GiB at its peak at ~2 MP); encode runs in fp32.
 
 ---
 
