@@ -85,7 +85,9 @@ class Norm16(torch.autograd.Function):
 
 class LoraUp16(torch.autograd.Function):
     """``h @ upᵀ`` by an fp16 GEMM, fp32 in and out. ``up`` starts at zero and grows by the
-    learning rate, so it goes over its largest value, which keeps it off fp16's floor."""
+    learning rate, so it goes over its largest value, which keeps it off fp16's floor. Both
+    backward GEMMs read one bf16 ``dy``: an fp16 one needs its maximum and a second copy,
+    two passes over the full width."""
 
     @staticmethod
     def forward(ctx, h, up):
@@ -99,7 +101,9 @@ class LoraUp16(torch.autograd.Function):
         h16, up = ctx.saved_tensors
         bf16 = torch.bfloat16
         with torch.autocast(dy.device.type, enabled=False):
-            return (dy.to(bf16) @ up.to(bf16)).float(), proj_grad16(dy, h16)
+            dy = dy.to(bf16)
+            dup = dy.flatten(0, -2).t() @ h16.to(bf16).flatten(0, -2)
+            return (dy @ up.to(bf16)).float(), dup.float()
 
 
 class _LinearProj16(torch.autograd.Function):

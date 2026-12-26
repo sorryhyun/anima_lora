@@ -67,7 +67,7 @@ output and the LoRA's forward GEMMs in fp16, with the input means on Base. It ne
 A gradient takes its output's dtype, and a small one is zero in fp16. So each fp16 value is handed on in
 fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/anima/fp16_linear.py`,
 `library/runtime/flash16.py`). The LoRA's up goes over its largest value before its GEMM, since it starts at
-zero. The backward's int8 kernels and FA2 read their gradient in bf16, as before.
+zero. The backward's int8 kernels, FA2 and the LoRA's up read their gradient in bf16, as before.
 
 ## Accuracy
 
