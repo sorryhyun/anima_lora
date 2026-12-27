@@ -1,5 +1,6 @@
 # MOSS i2i training for character_ref — TrainRequest fields. The int8 swap_text recipe
-# (_archive/configs/moss_i2i/swap_text/train_v3_en200_ko800.toml) without its text-region terms.
+# (_archive/configs/moss_i2i/swap_text/train_v3_en200_ko800.toml) without its text-region terms,
+# on swap_text's memory plan (its train.toml).
 #
 #   make daemon-run ARGS="--stall-timeout 900 scripts/moss/train.py --config configs/moss/i2i/character_ref/train.toml"
 
@@ -14,7 +15,8 @@ save_every_epochs = 1
 int8 = "stream"
 stream = "fp32"
 ema_card = true
-blocks_to_swap = 38
-activation_memory_budget = 0.1
+blocks_to_swap = 36
+activation_memory_budget = 0.07
+int8_save = false
 swap_h2d_only = true
 fit_report = true

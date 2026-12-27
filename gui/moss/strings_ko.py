@@ -56,10 +56,10 @@ UI: dict[str, str] = {
     "bf16: 1024²에서 10.7 GiB. 둘 사이를 바꾸면 int8, stream, blocks_to_swap이 함께 바뀌며, "
     "이 값들은 고급에서 계속 조정할 수 있습니다.",
     "model_help_i2i": "학습할 DiT(base / sft)와 돌리는 방식. bf16(여기서 기본값): 이 "
-    "태스크에서 측정된 설정. int8: swap 20, budget 0.1. sanitize의 가장 큰 샘플이 6스텝 "
-    "동안 피크 12.3 GB로 들어갔지만, 아직 이 설정으로 i2i LoRA를 끝까지 학습한 적은 "
-    "없습니다. loha는 쓸 수 없습니다. 둘 사이를 바꾸면 int8, stream, ema_card, "
-    "blocks_to_swap, swap_h2d_only, activation_memory_budget이 함께 바뀌며, 이 값들은 "
+    "태스크에서 측정된 설정. int8: swap 36, budget 0.07, int8_save 끔. swap_text 설정과 "
+    "같은 값이고, sanitize의 가장 큰 샘플이 6스텝 동안 피크 10.8 GB입니다. loha는 쓸 수 "
+    "없습니다. 둘 사이를 바꾸면 int8, stream, block_dtype, ema_card, blocks_to_swap, "
+    "swap_h2d_only, activation_memory_budget, int8_save가 함께 바뀌며, 이 값들은 "
     "고급에서 계속 조정할 수 있습니다.",
     "model_help": "학습할 DiT(base / sft)와 돌리는 방식. int8(기본값): 블록 가중치를 "
     "int8로 돌립니다. 약 1.1 s/step, 피크 13 GB에 시스템 메모리 4.4 GiB가 고정되고, Base "

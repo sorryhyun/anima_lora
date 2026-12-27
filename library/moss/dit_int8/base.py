@@ -190,10 +190,6 @@ def check_plan(req: TrainRequest) -> None:
         raise SystemExit(
             f"int8 base: loha builds W + ΔW against the base weight; {_BF16_PLAN}"
         )
-    if req.block_dtype == "fp16" and req.stream != "fp32":
-        raise SystemExit(
-            "--block_dtype fp16 hands its values on in fp32: --stream fp32"
-        )
 
 
 def forward_file(req: TrainRequest | GenerateRequest) -> str:
@@ -239,7 +235,7 @@ class TrainBase:
 def convert_for_training(transformer, req: TrainRequest) -> TrainBase:
     """Convert the 252 linears in mode ``req.int8``; ``stream`` is ``full`` with
     ``wq_t`` then moved to the host. Reads :func:`proj_available` and installs
-    :class:`QKVSave` when :func:`qkv_save_on`."""
+    :class:`QKVSave` when :func:`qkv_save_on` and ``req.int8_save``."""
     copies, meta, base_id = {}, {}, ROUND_TO_NEAREST
     int8_file = forward_file(req)
     if int8_file:
@@ -256,7 +252,7 @@ def convert_for_training(transformer, req: TrainRequest) -> TrainBase:
     if fp16:
         train_blocks_fp16_(transformer, means)
     torch.cuda.empty_cache()
-    fused, save = prepare_training_compile()
+    fused, save = prepare_training_compile(req.int8_save)
     print(
         f"int8 {req.int8}: converted {len(targets)} linears, forward copies "
         f"{base_id[:16] if copies else 'round to nearest'}; LoRA down read by the "

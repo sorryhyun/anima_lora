@@ -28,18 +28,22 @@ RECIPES = (
 _RECIPE_KEEP = {"cache", "output", "model", "model_dir", "trigger"}
 
 
-# The reference tokens make swap 0 at budget 0.3 OOM on sanitize's largest sample;
-# this peaks at 12.33 GB.
-_I2I_INT8 = {"blocks_to_swap": 20, "activation_memory_budget": 0.1}
+# The reference tokens make the request defaults OOM; the i2i configs' plan.
+_I2I_INT8 = {
+    "blocks_to_swap": 36,
+    "activation_memory_budget": 0.07,
+    "int8_save": False,
+}
 
 
 def train_plans(seed: dict | None = None) -> dict[str, dict]:
     """int8: the request defaults, with ``_I2I_INT8`` on i2i. bf16:
     ``configs/moss/lora_bf16.toml``, under the task's ``seed`` on i2i. Over the keys
-    that file sets."""
+    that file sets and ``_I2I_INT8``'s."""
     config = resolve_under_home("configs/moss/lora_bf16.toml")
     bf16 = tomllib.loads(config.read_text(encoding="utf-8"))
     defaults = TrainRequest()
+    bf16 = {k: getattr(defaults, k) for k in _I2I_INT8} | bf16
     int8 = {k: getattr(defaults, k) for k in bf16}
     if seed is not None:
         int8 |= _I2I_INT8

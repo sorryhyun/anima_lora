@@ -73,7 +73,7 @@ became the default re-encodes on the next `cache` run unless that run passes
   LoRA moves line work and palette toward the set; character identity holds, including
   characters the set does not contain.
 - **Memory**: the default plan is the int8 base (`--int8 stream`, GPTQ forward copies,
-  `--stream fp32`), `--blocks_to_swap 20`, `--activation_memory_budget 0.4`, `--ema_card`,
+  `--stream fp32`), `--blocks_to_swap 30`, `--activation_memory_budget 0.4`, `--ema_card`,
   no checkpointing (`configs/moss/lora.toml`). Swap 0 at budget 0.3 measured 1.05 s/step at a
   12.88 GB peak on 1024² samples, plus 4.4 GiB of pinned host memory. Below 16 GB run budget 0.1 (1.07 s/step, 10.78 GB). The file downloads on
   first use, or via `make download-model ARGS=moss-dit-int8`. Two LoRAs have completed on this
@@ -130,7 +130,7 @@ became the default re-encodes on the next `cache` run unless that run passes
   background (~15 s per 1024² image) while training goes on. Block swap is fine; not on an
   i2i cache or with `delta_rows`.
 - **`--fit_report`** (off): trains the largest sample (longest caption) at step 1 and
-  reports its peak against free VRAM, with a `--blocks_to_swap` suggestion.
+  reports its peak against free VRAM.
 - **Caption dropout** (`--caption_dropout`, default 0): keep 0. On caststation 0.05 and 0.1
   weakened the style under CFG, because the uncond prediction picks up the style and CFG
   cancels part of it (`_archive/moss_lora/caption_dropout.md`).

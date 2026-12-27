@@ -64,7 +64,7 @@ def linear(seed=0):
 def test_default_plan_is_stream_at_budget_04_swap_20():
     req = TrainRequest()
     assert (req.int8, req.ema_card, req.stream) == ("stream", True, "fp32")
-    assert (req.blocks_to_swap, req.activation_memory_budget) == (20, 0.4)
+    assert (req.blocks_to_swap, req.activation_memory_budget) == (30, 0.4)
     check_plan(req)
 
 
@@ -736,13 +736,15 @@ def test_int8_mm16_is_the_kernel_with_an_fp16_output():
     )
 
 
-def test_block_dtype_fp16_needs_the_int8_base_and_the_fp32_stream():
+def test_block_dtype_is_fp16_where_the_int8_base_and_the_fp32_stream_are_on(capsys):
     from library.moss.dit_int8.base import TrainBase
+    from library.moss.train import settle_block_dtype
 
-    assert TrainRequest().block_dtype == "bf16"
-    check_plan(TrainRequest(block_dtype="fp16"))
-    with pytest.raises(SystemExit, match="fp32"):
-        check_plan(TrainRequest(block_dtype="fp16", stream="bf16"))
+    assert settle_block_dtype(TrainRequest()).block_dtype == "fp16"
+    assert capsys.readouterr().out == ""
+    for off in (dict(int8="off"), dict(stream="bf16")):
+        assert settle_block_dtype(TrainRequest(**off)).block_dtype == "bf16"
+        assert "train in bf16" in capsys.readouterr().out
     assert TrainBase("stream", "x", None, "fp16").metadata()["block_dtype"] == "fp16"
     assert "block_dtype" not in TrainBase("stream", "x").metadata()
 

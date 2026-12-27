@@ -19,6 +19,7 @@ tone_start = 0.5
 # i2i stays on the measured bf16 plan; one swap_text run finished on int8 (docs/moss/methods/i2i.md).
 int8 = "off"
 stream = "bf16"
+block_dtype = "bf16"
 ema_card = false
 blocks_to_swap = 38
 activation_memory_budget = 0.175

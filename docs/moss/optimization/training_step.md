@@ -1,6 +1,6 @@
 # What makes the MOSS training step fast
 
-The default plan (`configs/moss/lora.toml`: swap 20, budget 0.4, rank 32) runs 0.86 s/step at a
+The default plan with bf16 blocks at swap 20 (budget 0.4, rank 32) ran 0.86 s/step at a
 12.8 GB peak on an RTX 5070 Ti with the [sm_120 FlashAttention build](fa2_sm120.md): 0.85 and
 0.87 in two 848-step runs of December 2026, on about 4.2k joint tokens (image and text).
 

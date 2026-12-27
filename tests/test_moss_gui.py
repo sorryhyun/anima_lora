@@ -130,8 +130,9 @@ def test_i2i_forms_return_to_the_tasks_bf16_plan(qapp):
 
     _pick(combo, "base (int8)")
     assert train.request().int8 == "stream"
-    assert task.state()["train"]["blocks_to_swap"] == 20
-    assert train.request().activation_memory_budget == 0.1
+    assert task.state()["train"]["blocks_to_swap"] == 36
+    req = train.request()
+    assert (req.activation_memory_budget, req.int8_save) == (0.07, False)
 
     _pick(combo, "base (bf16)")
     assert task.state()["train"] == {}

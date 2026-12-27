@@ -148,11 +148,11 @@ make download-model ARGS=moss-sft
 
 ### 4.2 메모리 구성 (16 GB)
 
-기본값: `grad_checkpointing` 끔, `compile` 켬, 그리고 **Advanced** 의 `int8 stream` + GPTQ 파일 (DiT 블록 가중치를 int8로 실행하며, 파일은 처음 사용할 때 내려받음), `stream fp32` (블록의 나머지는 fp32로 실행), `blocks_to_swap 20` (블록 20개를 RAM에 두고 카드로 보내며 실행), `activation_memory_budget 0.4` (forward 결과 중 backward용으로 보관하는 비율, 나머지는 재계산), `ema_card` 켬, `expandable_segments` 켬 (시퀀스 길이가 달라질 때 CUDA 메모리 풀이 조각나지 않게 함).
+기본값: `grad_checkpointing` 끔, `compile` 켬, 그리고 **Advanced** 의 `int8 stream` + GPTQ 파일 (DiT 블록 가중치를 int8로 실행하며, 파일은 처음 사용할 때 내려받음), `stream fp32` (블록의 나머지는 fp32로 실행), `blocks_to_swap 30` (블록 30개를 RAM에 두고 카드로 보내며 실행), `activation_memory_budget 0.4` (forward 결과 중 backward용으로 보관하는 비율, 나머지는 재계산), `ema_card` 켬, `expandable_segments` 켬 (시퀀스 길이가 달라질 때 CUDA 메모리 풀이 조각나지 않게 함).
 
 이 구성은 1024² 샘플에서 step당 약 1.1초, peak 13 GB이며 시스템 메모리 4.4 GiB도 고정(pin)합니다. bf16 구성보다 빠르고 정확합니다. bf16 구성은 같은 peak에서 step당 1.6초이고, 예측 오차도 측정한 모든 σ에서 더 높습니다 (σ = 0.5에서 1.93% 대 1.62%, [정확도](../moss/optimization/int8.md#accuracy)). budget을 0.1 올릴 때마다 peak가 약 1 GB 늘고 step은 0.01–0.02초 빨라집니다. 16 GB 미만 카드에서는 0.1 (step당 1.07초, 10.78 GB)을 쓰세요. 0.4는 16 GB에서도 메모리가 부족할 수 있습니다. 0.05에서는 peak가 9.98 GB로 줄지만 attention을 재계산하게 되어 step이 1.16초로 느려집니다. 이 구성으로 끝까지 학습한 LoRA는 아직 하나뿐입니다 ([자세히](../moss/optimization/int8.md)).
 
-**bf16 구성.** int8 베이스는 LoHa를 거부하며, i2i 작업 설정은 bf16으로 제공됩니다. 학습 탭 `model` 드롭다운에서 `(bf16)` 항목을 고르거나(`(int8)` 항목을 고르면 기본값으로 돌아갑니다), `--config configs/moss/lora_bf16.toml`을 씁니다. 어느 쪽이든 `int8 off`, `stream bf16`, `ema_card` 끔, `blocks_to_swap 36` (CPU에 두고 필요할 때 올리는 DiT 블록 수), `activation_memory_budget 0.5`. 테스트 상자의 `model` 드롭다운에도 같은 항목이 있습니다: 기본값인 `(int8)`은 int8 베이스와 fp32 stream으로 생성합니다 (1024²에서 `(bf16)`의 10.7 GiB, 22초 대비 7.8 GiB, 11–15초). i2i 학습 탭에도 있지만, 그곳의 `(int8)`은 swap 20, budget 0.1로 돕니다. sanitize의 가장 큰 샘플이 6스텝 동안 피크 12.3 GB로 들어갔고, swap_text를 int8 베이스에서 끝까지 학습한 적이 한 번 있습니다(`docs/moss/methods/i2i.md`).
+**bf16 구성.** int8 베이스는 LoHa를 거부하며, i2i 작업 설정은 bf16으로 제공됩니다. 학습 탭 `model` 드롭다운에서 `(bf16)` 항목을 고르거나(`(int8)` 항목을 고르면 기본값으로 돌아갑니다), `--config configs/moss/lora_bf16.toml`을 씁니다. 어느 쪽이든 `int8 off`, `stream bf16`, `ema_card` 끔, `blocks_to_swap 36` (CPU에 두고 필요할 때 올리는 DiT 블록 수), `activation_memory_budget 0.5`. 테스트 상자의 `model` 드롭다운에도 같은 항목이 있습니다: 기본값인 `(int8)`은 int8 베이스와 fp32 stream으로 생성합니다 (1024²에서 `(bf16)`의 10.7 GiB, 22초 대비 7.8 GiB, 11–15초). i2i 학습 탭에도 있지만, 그곳의 `(int8)`은 swap 36, budget 0.07, `int8_save` 끔으로 돕니다. sanitize의 가장 큰 샘플이 6스텝 동안 피크 10.8 GB이고, swap_text를 int8 베이스에서 끝까지 학습한 적이 한 번 있습니다(`docs/moss/methods/i2i.md`).
 
 | 구성 | 필드 | s/step | 여유 VRAM |
 |---|---|---|---|
@@ -208,7 +208,7 @@ bf16 구성(swap 36, budget 0.5, `swap_h2d_only`, `expandable_segments`, 랭크 
 
 | 증상 | 조치 |
 |---|---|
-| 학습 중 메모리 부족 | Advanced: `blocks_to_swap 20` (int8 구성에서 peak 2.1 GB 감소, 속도 동일), `activation_memory_budget 0.1` (2 GB 감소, 2–4% 느림), `activation_memory_budget 0.05` (2.9 GB 감소, 10% 느림), 또는 `grad_checkpointing` 켬 (int8 구성에서 peak 9.61 GB, 18% 느림). 그다음 `blocks_to_swap 24` 의 bf16 구성(§4.2), 또는 `tune_swap.py` 실행. 이 구성에서 LoKr/LoHa는 24 / 0.1 필요 |
+| 학습 중 메모리 부족 | Advanced: `blocks_to_swap 36` (int8 구성에서 peak 0.6 GB 감소, 속도 동일), `block_dtype bf16` (1.2 GB 감소), `activation_memory_budget 0.1` (2 GB 감소, 2–4% 느림), `activation_memory_budget 0.05` (2.9 GB 감소, 10% 느림), 또는 `grad_checkpointing` 켬 (int8 구성에서 peak 9.61 GB, 18% 느림). 그다음 `blocks_to_swap 24` 의 bf16 구성(§4.2), 또는 `tune_swap.py` 실행. 이 구성에서 LoKr/LoHa는 24 / 0.1 필요 |
 | `int8 base: loha builds W + ΔW` | int8 베이스는 LoHa를 지원하지 않습니다. bf16 구성(§4.2)을 쓰세요 |
 | 스타일이 너무 약함 | 에폭을 늘립니다 (측정한 학습은 20). 프롬프트에 캡션과 같은 철자의 작가 태그가 있는지, `prompt_format` 이 `caption_format` 과 같은지 확인 |
 | 스타일이 너무 강함, 세트의 서명·워터마크가 나옴, 모든 이미지 구도가 같음 | 앞 에폭의 `_e<N>` 체크포인트를 테스트하거나 `lora_multiplier` 를 낮춥니다. 서명을 베끼기 시작한 것은 실효 lr을 올렸을 때였음; `lr 2e-5`를 시도해 보세요 |

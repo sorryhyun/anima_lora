@@ -18,7 +18,7 @@ Base only; SFT has no file and trains on round-to-nearest weights.
 
 ## Running it
 
-Train: the defaults are `--int8 stream --ema_card --stream fp32 --blocks_to_swap 20
+Train: the defaults are `--int8 stream --ema_card --stream fp32 --blocks_to_swap 30
 --activation_memory_budget 0.4` (the table below was measured at swap 0). How the step gets there:
 [training_step.md](training_step.md). The fp32 stream:
 [methods/fp32_stream.md](../methods/fp32_stream.md).
@@ -43,7 +43,8 @@ Generation runs on it by default (`int8 on`, `stream fp32`, t2i and i2i; the GUI
 - Training takes `--blocks_to_swap`: `wq` (and `wq_t` in `full`) sit in `HeldCopy` children,
   whose `.weight` the offloader moves. A swapped block is about 0.11 GB against bf16's 0.21
   GB. Generation refuses `--blocks_to_swap`.
-- i2i trains on `stream` (swap 34–38, budget 0.05–0.15); sanitize's bf16 config is the old v3 recipe.
+- i2i trains on `stream` (swap 36, budget 0.07, `int8_save` off: sanitize's largest sample peaks at
+  10.8 GB over six steps, and runs out of memory with it on); sanitize's bf16 config is the old v3 recipe.
 - A LoRA trained this way carries `int8_base` and `int8_base_id`. A bf16-trained LoRA
   loads on the int8 base.
 
@@ -104,11 +105,12 @@ drops 4.2 GB, for at most 0.03 s/step more
 ([mechanism](training_step.md#backward-copy-on-the-host)).
 
 **The budget needs 0.1 to hold FA2's output; past that each 0.1 costs about 1 GB for
-0.01–0.02 s/step.** The default is 0.3, the fastest budget that runs on 16 GB on both sets
-above, 2–4% faster than 0.1. Below 16 GB run 0.1. Budget 0.4 OOMs on `ama_mitsuki_layout`, and
-0.5 does not fit at swap 0 even with `stream`.
+0.01–0.02 s/step.** At swap 0, 0.3 is the fastest budget that runs on 16 GB on both sets
+above, 2–4% faster than 0.1. Below 16 GB run 0.1. At swap 0 budget 0.4 OOMs on `ama_mitsuki_layout`, and
+0.5 does not fit even with `stream`. The default is 0.4 at swap 30: with fp16 blocks 12.70 GB on a 4,551-token
+sample and 1.4 GB free, against 13.80 GB and 0.3 GB at swap 20, at the same speed.
 
-`--ema_card` and swap 20 are the other levers:
+`--ema_card` and the swap are the other levers:
 [EMA](training_step.md#ema-shadow-on-the-card),
 [swap](training_step.md#block-swap-over-the-int8-copies). The bf16 plan turns `--ema_card`
 off, since it leaves only 0.85 GB free on 16 GB.
@@ -254,7 +256,7 @@ our private experiments.
 linear's input and computes the LoRA down from the same read (`ANIMA_INT8_PROJ=0` turns it
 off). The q|k|v op then carries the downs, and at budget 0.4 whether the partitioner saves that
 GEMM or recomputes it in the backward turns on the token count of the sample a block is compiled
-on. Training marks the op saved (`ANIMA_INT8_QKV_SAVE=0` drops the mark: 1.1 GB less peak, the
+on. Training marks the op saved (`--no-int8_save` drops the mark: 1.1 GB less peak, the
 step level with the separate down). A MOSS step is 17 ms shorter (890 → 872 ms a step,
 `ama_mitsuki_layout`, budget 0.4, two runs an arm) at the same peak. Generation with a LoRA takes
 the same read: a seed keeps its composition and its details move against the separate down.

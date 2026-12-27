@@ -57,6 +57,7 @@ import math
 import os
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -260,6 +261,21 @@ def run_train(req: TrainRequest) -> Path:
     return train(req, samples, empty)
 
 
+def settle_block_dtype(req: TrainRequest) -> TrainRequest:
+    """``req`` with the dtype its blocks train in: fp16 needs the int8 kernels, and hands
+    its values on in fp32."""
+    if req.block_dtype != "fp16":
+        return req
+    if req.int8 == "off":
+        why = "it needs the int8 base"
+    elif req.stream != "fp32":
+        why = "the stream is bf16"
+    else:
+        return req
+    print(f"block_dtype fp16 is off, the blocks train in bf16: {why}", flush=True)
+    return replace(req, block_dtype="bf16")
+
+
 def train(
     req: TrainRequest, samples: list[Sample], empty: torch.Tensor | None = None
 ) -> Path:
@@ -269,12 +285,11 @@ def train(
     # at 2^0; its 2^-2 variant costs MOSS nothing measurable (report_dq.md in the build's repo).
     # Read on each backward call, so it applies under compile too; other wheels ignore it.
     os.environ.setdefault("FLASH_ATTN_FP16ACC_DQ_SHIFT", "-2")
+    req = settle_block_dtype(req)
     if req.int8 != "off":
         from library.moss.dit_int8 import base as dit_int8
 
         dit_int8.check_plan(req)
-    elif req.block_dtype == "fp16":
-        raise SystemExit("--block_dtype fp16 trains on the int8 base: --int8 stream")
     setup.check_ref_adapters(req)
     prompt_tail = cache_prompt_tail(samples)
     if prompt_tail != "off" and (req.delta_rows != "all" or req.preserve_weight):

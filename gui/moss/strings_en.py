@@ -53,10 +53,11 @@ UI: dict[str, str] = {
     "swap. bf16: 10.7 GiB at 1024². Changing between them sets int8, stream and "
     "blocks_to_swap, which stay editable under Advanced.",
     "model_help_i2i": "The DiT to train (base / sft) and how it runs. bf16 (default "
-    "here): this task's measured settings. int8: swap 20 at budget 0.1, which fit "
-    "sanitize's largest sample at a 12.3 GB peak over six steps; no i2i LoRA has been "
-    "trained on it yet. It refuses loha. Changing between them sets int8, stream, "
-    "ema_card, blocks_to_swap, swap_h2d_only and activation_memory_budget, which stay "
+    "here): this task's measured settings. int8: swap 36 at budget 0.07 with "
+    "int8_save off, the plan the swap_text config trains on; sanitize's largest sample "
+    "peaks at 10.8 GB over six steps. It refuses loha. Changing between them sets int8, "
+    "stream, block_dtype, ema_card, blocks_to_swap, swap_h2d_only, "
+    "activation_memory_budget and int8_save, which stay "
     "editable under Advanced.",
     "model_help": "The DiT to train (base / sft) and how it runs. int8 (default): its "
     "block weights run as int8, about 1.1 s/step at a 13 GB peak, and 4.4 GiB of system "

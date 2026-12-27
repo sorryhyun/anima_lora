@@ -1154,11 +1154,12 @@ class TrainRequest(Request):
         advanced=True,
     )
     block_dtype: str = _f(
-        "bf16",
+        "fp16",
         "what the int8 kernels, FA2's output and the LoRA's GEMMs compute in: fp16 is the "
         "base generation runs, with the calibrated input means off each kernel's input on "
-        "Base (GenerateRequest.int8_mean), and gradients arrive in fp32. Int8 base and "
-        "stream fp32 only. Stamped in the LoRA. docs/moss/methods/fp32_stream.md",
+        "Base (GenerateRequest.int8_mean), and gradients arrive in fp32. It needs the int8 "
+        "base and stream fp32; without them the run trains in bf16 and says so. bf16 takes "
+        "about 1.2 GB less. Stamped in the LoRA. docs/moss/methods/fp32_stream.md",
         choices=("bf16", "fp16"),
         advanced=True,
     )
@@ -1226,12 +1227,19 @@ class TrainRequest(Request):
         "partitioner recomputes the rest); applies with --compile and "
         "--no-grad_checkpointing, ignored otherwise. On the int8 plan 0.3 runs 1.05 "
         "s/step at 12.9 GB and 0.1 runs 1.07 at 10.8 GB, both at swap 0, where 0.4 can "
-        "OOM on 16 GB; the default 0.4 runs at swap 20. Below 16 GB take 0.1. At 0.05 FA2's output no longer fits and attention is "
+        "OOM on 16 GB; the default 0.4 runs at swap 30. Below 16 GB take 0.1. At 0.05 FA2's output no longer fits and attention is "
         "recomputed (1.16 s/step, 9.98 GB). The bf16 plan runs 0.5 at swap 36",
         advanced=True,
     )
+    int8_save: bool = _f(
+        True,
+        "keep the int8 q|k|v output that carries the LoRA downs for the backward: "
+        "activation_memory_budget does not reach it. Off, the budget covers it, for about "
+        "1.1 GB less peak. ANIMA_INT8_QKV_SAVE=0 turns it off too",
+        advanced=True,
+    )
     blocks_to_swap: int = _f(
-        20,
+        30,
         "DiT blocks to swap to CPU (-1 = size from free VRAM). On the int8 plan this "
         "trades VRAM, not speed: swap 20 at budget 0.1 peaks at 8.67 GB against "
         "10.78 GB at about the same s/step, up to 36; from 38 the int8 blocks (0.106 GB) "
@@ -1255,7 +1263,7 @@ class TrainRequest(Request):
     fit_report: bool = _f(
         False,
         "train the largest sample (longer caption) at step 1 and report its peak "
-        "against free VRAM, with a --blocks_to_swap suggestion; off, epoch 1 is "
+        "against free VRAM; off, epoch 1 is "
         "shuffled like the rest",
         advanced=True,
     )

@@ -2,12 +2,13 @@
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`,
 modulation, gates, norms, embedders and head. In training the GEMMs themselves, FA2 and the LoRA
-stay as they were; in generation they run in fp16 ([below](#fp16-blocks-in-generation)).
+run in fp16 on the int8 base ([below](#fp16-blocks-in-training)) and in bf16 off it; in generation
+they run in fp16 ([below](#fp16-blocks-in-generation)).
 On the int8 base it is what brings prediction error below bf16.
 
 **Status:** on by default in training (`TrainRequest.stream`) and generation
-(`GenerateRequest.stream`, with `int8 on`). `configs/moss/lora_bf16.toml` and the i2i train
-configs run bf16.
+(`GenerateRequest.stream`, with `int8 on`). `configs/moss/lora_bf16.toml` and
+`configs/moss/i2i/sanitize/train.toml` run bf16.
 It reads better on text rendering and finger placement (private experiment).
 
 ## Why
@@ -44,8 +45,8 @@ With the stream in fp32, what the block GEMMs, FA2 and the LoRA round to is the 
 Generation runs them in fp16, 3 mantissa bits more than bf16 at the same speed: the largest input or
 output of a block linear is near 1,300, against fp16's 65,504 (the stream, at 61,000, would not fit).
 On the int8 base the kernels take and give fp16 (`dit_int8.base.blocks_fp16_`), off it the weights are
-cast (`loader.block_fp16_`). There is no flag; `--stream bf16` keeps bf16 throughout. Training runs them
-in bf16 by default ([fp16 in training](#fp16-blocks-in-training)).
+cast (`loader.block_fp16_`). There is no flag; `--stream bf16` keeps bf16 throughout. Training
+runs them in fp16 on the int8 base alone ([fp16 in training](#fp16-blocks-in-training)).
 
 Prediction error against fp32, over the same blocks in bf16 (CFG velocity, σ 0.1 – 0.9, private
 experiment; one LoRA each for t2i and i2i):
@@ -60,9 +61,14 @@ experiment; one LoRA each for t2i and i2i):
 
 ## fp16 blocks in training
 
-`--block_dtype fp16` (off by default) trains a LoRA on the int8 base generation runs: the kernels, FA2's
+`--block_dtype fp16`, the default, trains a LoRA on the int8 base generation runs: the kernels, FA2's
 output and the LoRA's forward GEMMs in fp16, with the input means on Base. It needs the int8 base and
-`--stream fp32`. The LoRA records `block_dtype` and loads anywhere a bf16 one does.
+`--stream fp32`; without either the run prints that it trains in bf16, and does. The LoRA records
+`block_dtype` and loads anywhere a bf16 one does.
+
+The prediction sits at 0.82 of the bf16 blocks' distance from fp32. A step took 10 % longer before the
+LoRA up's backward moved to bf16, which halved the extra time of a pass, and the peak is 1.2 GB
+higher (12.59 against 13.80 GB at swap 20, budget 0.4, 4,551 tokens; `--block_dtype bf16` takes it back). Whether the trained LoRA is better has not been compared.
 
 A gradient takes its output's dtype, and a small one is zero in fp16. So each fp16 value is handed on in
 fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/anima/fp16_linear.py`,

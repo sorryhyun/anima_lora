@@ -98,11 +98,4 @@ def report_fit(transformer, attached, n_img: int, n_text: int) -> dict:
         f"{free:.2f} GB actually free, swapping {swapped} at {per:.3f} GB each",
         flush=True,
     )
-    if swapped:
-        spare = max(0, int((free - per) // per))
-        if spare:
-            print(
-                f"  -> rerun with --blocks_to_swap {max(0, swapped - spare)}",
-                flush=True,
-            )
     return fit
