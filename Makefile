@@ -1,5 +1,5 @@
 # Thin dispatcher → tasks.py. tasks.py is the source of truth; this file just
-# forwards `make <target>` to `python tasks.py <target> $(ARGS)`.
+# forwards `make <target> -- <flags>` to `python tasks.py <target> <flags>`.
 #
 # Make-line variables (PRESET=low_vram, REF_IMAGE=foo.png, ARTIST=sincos,
 # METHOD=lora, MODEL_DIR=..., ADAPTER_DIR=..., MULTIPLIER=...,
@@ -7,7 +7,8 @@
 # RUN=..., ALL=1, JSONL=1, GUI_PRESETS=..., PROFILE_STEPS=3-5,
 # SPECTRUM=1) are exported as env vars so tasks.py picks them up.
 #
-# Pass extra training/inference flags via ARGS="--network_dim 32".
+# Extra training/inference flags go after a `--`: `make lora -- --network_dim 32`
+# (scripts/make_passthrough.mk), or in ARGS="--network_dim 32".
 # See `make help` (or `python tasks.py --help`) for the full command list.
 
 .DEFAULT_GOAL := help
@@ -27,6 +28,8 @@ PY := $(if $(wildcard $(VENV_PY)),$(VENV_PY),python)
 # Export every make-line variable to subprocesses.
 export
 
+include scripts/make_passthrough.mk
+
 .PHONY: help FORCE
 help:
 	@$(PY) tasks.py --help
@@ -42,4 +45,4 @@ Makefile: ;
 
 # Catch-all: any other target is forwarded straight to tasks.py.
 %: FORCE
-	@$(PY) tasks.py $@ $(ARGS)
+	@$(if $(is_tail_word),:,$(PY) tasks.py $@ $(ARGS) $(TAIL))

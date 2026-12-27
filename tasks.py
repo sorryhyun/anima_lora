@@ -117,6 +117,10 @@ COMMANDS = {
         inference.cmd_gen,
         "Batch generation on the GPU queue; same options as test",
     ),
+    "comfy-batch": (
+        utilities.cmd_comfy_batch,
+        "Queue a workflow of workflows/ on ComfyUI as a batch (W=<name>)",
+    ),
     "merge": (utilities.cmd_merge, "Bake the newest LoRA into the base DiT"),
     # Runs and logs
     "run-status": (
@@ -232,7 +236,6 @@ MOVED = {
     "download-danbooru-tags": 'make download-model ARGS="danbooru-tags"',
     "download-vocab-pack": 'make download-model ARGS="vocab-pack"',
     "test-core": 'make test-unit ARGS="-m core"',
-    "comfy-batch": "python scripts/toolkits/comfy_batch.py workflows/<name>.json --images_dir <dir>",
 }
 
 
@@ -251,7 +254,8 @@ def _force_utf8_stdio():
 
 
 def _print_help() -> None:
-    print('Usage: make <target> [ARGS="--flag value"]')
+    print("Usage: make <target> [-- --flag value]")
+    print('       make <target> [ARGS="--flag value"]')
     print("       python tasks.py <target> [--flag value]")
     for name, (_, line) in COMMANDS.items():
         if name in _HEADINGS:

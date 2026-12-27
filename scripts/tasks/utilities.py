@@ -1,4 +1,4 @@
-"""Misc utility entry-points: merge, test-unit, update,
+"""Misc utility entry-points: merge, comfy-batch, test-unit, update,
 export-logs, print-config."""
 
 from __future__ import annotations
@@ -23,6 +23,57 @@ def cmd_merge(extra):
             *extra,
         ]
     )
+
+
+def _in_workflows(name: str) -> str:
+    """A bare file name is one of ``workflows/``; a path stays as given."""
+    return name if os.sep in name or "/" in name else f"workflows/{name}"
+
+
+def cmd_comfy_batch(extra):
+    """Run a ComfyUI workflow as a batch (ComfyUI must be running).
+
+    Workflow via ``W=`` (a bare name resolves under ``workflows/``, ``.json``
+    optional) or the first of ``ARGS``. One job per artist.txt x chara.txt pair:
+
+        make comfy-batch W=modhydra-anima
+
+    A workflow with a ``LoadImage`` node runs one job per image of
+    ``IMAGES=<dir>`` (default ``../comfy/input/to_colorize4``):
+
+        make comfy-batch W=colorize IMAGES=/path/to/imgs
+
+    ``PROMPTS=<file>`` (bare names resolve under ``workflows/``) iterates the
+    prompt text as a third axis alongside artist.txt / chara.txt:
+
+        make comfy-batch W=modhydra-simple PROMPTS=preferred.txt
+
+    ``RANDOMS=<file>`` (default ``workflows/randoms.yaml``, bare names resolve
+    under ``workflows/``) is the grouped pool the ``__random__`` placeholders
+    draw from: ``__random:<group>__`` picks one group, bare ``__random__`` the
+    file's ``default:`` groups. Re-rolled per job, not an axis.
+    """
+    remaining = list(extra)
+    workflow = os.environ.get("W") or (
+        remaining.pop(0) if remaining else "modhydra-simple"
+    )
+    workflow = _in_workflows(workflow)
+    if not workflow.endswith(".json"):
+        workflow += ".json"
+
+    prompts = os.environ.get("PROMPTS")
+    if prompts and "--prompts" not in remaining:
+        remaining = ["--prompts", _in_workflows(prompts), *remaining]
+
+    randoms = os.environ.get("RANDOMS")
+    if randoms and "--randoms" not in remaining:
+        remaining = ["--randoms", _in_workflows(randoms), *remaining]
+
+    images_dir = os.environ.get("IMAGES", "../comfy/input/to_colorize4")
+    if images_dir and "--images_dir" not in remaining:
+        remaining = ["--images_dir", images_dir, *remaining]
+
+    run([PY, "scripts/toolkits/comfy_batch.py", workflow, *remaining])
 
 
 def cmd_test_unit(extra):
