@@ -293,6 +293,7 @@ REPA, parked, `_archive/moss_lora/repa.md`); `--ref_timestep` / `--ref_isolate` 
   `docs/moss/structure.md`. Code map: `library/moss/CLAUDE.md`.
 - The i2i tone term: `docs/moss/methods/tone_loss.md`.
 - Position clauses on RoPE h / w (`clause_hw`, on in `lora.toml`): `docs/moss/methods/clause_hw.md`.
+- The outline loss weight (`outline_loss_weight`, on for t2i): `docs/moss/methods/outline_loss.md`.
 - Self-distilled LoRA (experimental, `configs/moss/selfdistill.toml`, the GUI's Recipe
   dropdown): `docs/moss/experimental/self_distill.md`.
 - The selective style preset (experimental, `configs/moss/lora_selective.toml`, the GUI's

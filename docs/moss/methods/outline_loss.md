@@ -1,8 +1,8 @@
 # Outline loss weight on MOSS
 
 `outline_loss_weight` lowers the flow-matching loss on the four directions of the latent that hold outline
-and shading, early in the run, and lets it rise to the plain loss by the end. Off by default. In blind
-picks on two artists' sets it led the plain loss 16 : 2, with 6 ties.
+and shading, early in the run, and lets it rise to the plain loss by the end. On by default for t2i since
+2026-12-27. In blind picks on two artists' sets it led the plain loss 16 : 2, with 6 ties.
 
 ```toml
 # a config for scripts/moss/train.py
@@ -10,10 +10,12 @@ outline_loss_weight = 0.3
 outline_loss_schedule = "cosine"   # 0.3 at the first step, 1.0 at the last | "constant"
 ```
 
-`1.0` is off, and `0.3` is the only value tested. The weight applies at every σ. `cosine`, the default schedule,
-is the one that led; `constant` holds the weight for the run and read level. The run logs the plain loss
-as `loss_fm` beside the weighted one. The LoRA records both keys and loads like any other. It costs one
-small projection a step.
+`1.0` is off, and `0.3` is the only value tested. The weight applies at every σ. `cosine`, the default
+schedule, is the one that led; `constant` holds the weight for the run and read level. The run logs the
+plain loss as `loss`, so it compares with a run without the weight, and the weighted one as
+`loss_weighted`. A sample with a reference latent (i2i) trains on the plain loss whatever the weight. The
+LoRA records both keys where the weight applied and loads like any other. It costs one small projection a
+step.
 
 It is the MOSS side of Anima's [VAE-calibrated loss](../../anima/experimental/vae_calibrated_loss.md), but the
 directions hold something else here.
@@ -65,4 +67,7 @@ One of the two sets under the schedule is the one the constant weight lost 2 : 8
 - One training seed a set, so how far the lead moves between trainings is not known.
 - The two schedules were not picked against each other.
 - The training losses do not explain the lead: the gaps to the plain run are about 0.005 dB.
-- Not tested on i2i, where the outline outside the edit is copied from the reference.
+- Not read on the plain recipe (`lora.toml`: every block, `sigma_mu` −1.09), on SFT, LoKr / LoHa, or with
+  self-distillation, whose teacher term takes the weight too.
+- Off on i2i by design: outside the edit the outline is copied from the reference, and a trained
+  swap_text or colorize LoRA has little loss left on these directions.

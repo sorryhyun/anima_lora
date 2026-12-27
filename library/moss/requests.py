@@ -1093,10 +1093,11 @@ class TrainRequest(Request):
         advanced=True,
     )
     outline_loss_weight: float = _f(
-        1.0,
-        "[EXPERIMENTAL] loss weight of the latent's four largest principal directions "
-        "(outline and shading; colour lies outside them), at every sigma. 0.3 is the "
-        "tested value, 1 = off. docs/moss/experimental/outline_loss.md",
+        0.3,
+        "loss weight of the latent's four largest principal directions (outline and "
+        "shading; colour lies outside them), at every sigma, on samples without a "
+        "reference latent; i2i pairs keep the plain loss. 1 = off. "
+        "docs/moss/methods/outline_loss.md",
         advanced=True,
     )
     outline_loss_schedule: str = _f(

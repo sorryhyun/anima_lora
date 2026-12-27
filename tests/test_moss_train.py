@@ -180,6 +180,31 @@ def test_outline_loss_weights_the_error_along_its_directions():
     torch.testing.assert_close(torch.tensor(at), torch.tensor([0.3, 0.65, 1.0]))
 
 
+def test_outline_loss_is_stamped_only_where_a_sample_has_no_reference():
+    from library.moss.requests import TrainRequest
+    from library.moss.training.setup import run_metadata
+
+    def stamped(n_refs, **kw):
+        meta = run_metadata(
+            TrainRequest(**kw),
+            n_samples=4,
+            total=8,
+            image_tokens="",
+            n_plain=0,
+            n_variant_samples=0,
+            n_refs=n_refs,
+            optimizer="muon",
+            has_repa=False,
+            has_regions=False,
+            region_end=1.0,
+        )
+        return meta.get("outline_loss_weight")
+
+    assert stamped(0) == 0.3
+    assert stamped(4) is None
+    assert stamped(0, outline_loss_weight=1.0) is None
+
+
 def test_ema_step_seeds_then_lerps():
     p = torch.full((2, 3), 1.0)
     shadows, staging = [[], []], [torch.empty(2, 3)]

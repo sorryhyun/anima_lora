@@ -807,10 +807,15 @@ def train(
                         tuple(latent.shape[-2:]),
                     )
                 parts, state = {}, {}
-                outline = outline_weight(
-                    req.outline_loss_weight,
-                    req.outline_loss_schedule,
-                    step / max(total - 1, 1),
+                # A pair's outline stands in its reference: the plain loss there.
+                outline = (
+                    outline_weight(
+                        req.outline_loss_weight,
+                        req.outline_loss_schedule,
+                        step / max(total - 1, 1),
+                    )
+                    if ref is None
+                    else 1.0
                 )
                 tone = None
                 if s.stem in rests:
@@ -940,6 +945,9 @@ def train(
                     if shadows and n_updates >= warmup:
                         update_ema(shadows, staging, params, decays)
                 value = loss.item()
+                if teach is None and "fm" in parts:
+                    # Log the plain loss: the weighted one rises with its schedule.
+                    parts["weighted"], value = value, parts.pop("fm")
                 losses.append(value)
                 sink.step(
                     {
