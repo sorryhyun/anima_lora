@@ -61,7 +61,7 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import nn
 from torch.nn import functional as F
 
-from library.anima.fp16_linear import Norm16
+from library.runtime.fp16_linear import Norm16
 from library.int8 import QKV_TAG
 from library.lines.adapters import int8_proj_qkv
 from library.moss.requests import DEFAULT_SHIFT

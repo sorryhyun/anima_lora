@@ -33,11 +33,11 @@ the backward in fp16:
 
 | part | in fp16 | where |
 |---|---|---|
-| block linears | the weight, input and output; sums accumulate in fp32 | `library/anima/fp16_linear.py` |
+| block linears | the weight, input and output; sums accumulate in fp32 | `library/runtime/fp16_linear.py` |
 | their input gradient | an fp16 GEMM on the output gradient times 2^16 | same file |
 | LoRA down | reads the linear's fp16 input | `networks/lora_modules/base.py` |
 | LoRA up | stays bf16; base plus LoRA is rounded to fp16 once | `networks/lora_modules/base.py` |
-| q / k norms | keep their input in fp16 | `library/anima/fp16_linear.py` |
+| q / k norms | keep their input in fp16 | `library/runtime/fp16_linear.py` |
 | FlashAttention | the output; its backward still reads bf16 | `library/runtime/flash16.py` |
 
 The constant 2^16 (`DY_EXP`; `block_fp16_train_(dit, dy_exp)` takes another) assumes a loss that is a mean over the latent, as the trainer's is. A summed loss

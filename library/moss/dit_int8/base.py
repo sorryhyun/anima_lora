@@ -155,7 +155,7 @@ def blocks_fp16_(transformer, means: dict) -> None:
 def train_blocks_fp16_(transformer, means: dict) -> None:
     """:func:`blocks_fp16_` for the training modes: the base a LoRA trains on is the one it
     is generated on. The blocks hand fp16 values on in fp32, so gradients arrive in fp32
-    (``library.anima.fp16_linear``)."""
+    (``library.runtime.fp16_linear``)."""
     _fp16_(transformer, means, train_fp16_, torch.float32)
     for block in transformer.layers:
         block.train_fp16_()

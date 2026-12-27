@@ -71,7 +71,7 @@ LoRA up's backward moved to bf16, which halved the extra time of a pass, and the
 higher (12.59 against 13.80 GB at swap 20, budget 0.4, 4,551 tokens; `--block_dtype bf16` takes it back). Whether the trained LoRA is better has not been compared.
 
 A gradient takes its output's dtype, and a small one is zero in fp16. So each fp16 value is handed on in
-fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/anima/fp16_linear.py`,
+fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/runtime/fp16_linear.py`,
 `library/runtime/flash16.py`). The LoRA's up goes over its largest value before its GEMM, since it starts at
 zero. The backward's int8 kernels, FA2 and the LoRA's up read their gradient in bf16, as before.
 

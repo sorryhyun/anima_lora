@@ -31,7 +31,7 @@ import torch.nn.functional as F
 from safetensors import safe_open
 from torch.utils.flop_counter import register_flop_formula
 
-from library.anima.fp16_linear import proj_grad16
+from library.runtime.fp16_linear import proj_grad16
 from library.int8.stream import WqtStream
 from library.int8.convrot import INT8_MAX, rotate, row_scale
 
@@ -508,7 +508,7 @@ def _centred16(x: torch.Tensor, mean: torch.Tensor | None) -> torch.Tensor:
 
 class _Int8Linear16(torch.autograd.Function):
     """The base linear with fp16 values handed on in fp32, so that dY arrives in fp32
-    (``library.anima.fp16_linear``). The backward GEMM reads dY in bf16 and scales each row
+    (``library.runtime.fp16_linear``). The backward GEMM reads dY in bf16 and scales each row
     of it, so a small one needs no exponent."""
 
     @staticmethod

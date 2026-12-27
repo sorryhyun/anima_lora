@@ -258,7 +258,7 @@ are on seed 42 alone, on its training images.
   0.00145 ± 0.00015 (paired), on 82 of 88 samples and in every σ bin. The hooked LoRA was checked
   against the repo's loader: the losses agree to 5e-5 on four samples.
 - All six bf16 LoRAs at the default fp16 inference (44 samples, one an image; the private
-  `more_quant/src/lora_psnr.py`), x̂0's PSNR over the base's at the same image, σ and noise: whole
+  `finished/more_quant/src/lora_psnr.py`), x̂0's PSNR over the base's at the same image, σ and noise: whole
   −0.034 dB, without the adaln rows +0.061. The gap is +0.094 ± 0.007 over the training seeds, over
   zero on 6 of 6 seeds and on 44 of 44 images (mean over seeds).
 - The user, on six labelled pairs of renders (two LoRAs, three prompts), whole against the same

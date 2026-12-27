@@ -3,8 +3,8 @@
 A value is rounded to fp16, handed on in fp32 so its gradient arrives in fp32 (in fp16 a small
 one is zero), and kept for the backward in fp16. The backwards leave autocast themselves: a
 compiled one is traced under the DiT's bf16 autocast, which would run their GEMMs in bf16 on a
-weight cast every call. Imports torch alone: the LoRA modules read it,
-and ``library.anima.models`` imports ``networks``.
+weight cast every call. Imports torch alone: Anima's blocks, MOSS's, ``library.int8`` and the
+LoRA modules all read it.
 """
 
 from __future__ import annotations

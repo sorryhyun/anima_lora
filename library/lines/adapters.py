@@ -65,7 +65,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from library.anima.fp16_linear import LoraUp16, Round16
+from library.runtime.fp16_linear import LoraUp16, Round16
 
 SAVED_DTYPES = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
 DOWN_INITS = ("kaiming", "weight_svd", "weight_svd_nodc")
@@ -122,7 +122,7 @@ class LoRAAdapter(nn.Module):
     exactly, not a zeroed delta.
 
     ``fp16_base`` (set by ``apply_to``): the base output holds fp16 values in fp32
-    (``library.anima.fp16_linear``). The rank GEMMs then run in fp16, and gradients
+    (``library.runtime.fp16_linear``). The rank GEMMs then run in fp16, and gradients
     arrive in fp32.
     """
 

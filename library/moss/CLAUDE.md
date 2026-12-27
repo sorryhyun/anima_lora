@@ -2,7 +2,7 @@
 
 MOSS-Image (OpenMOSS, Apache-2.0) is a 5B single-stream DiT on a frozen Qwen3.5-9B text
 encoder and the frozen FLUX.2 VAE. **The Anima invariants in the root `CLAUDE.md` are wrong
-here.** Shared with Anima: `library.runtime.{offloading,blockswap,dynamo,progress}`,
+here.** Shared with Anima: `library.runtime.{offloading,blockswap,dynamo,progress,flash16,fp16_linear}`,
 `library.env`, the daemon, the ER-SDE sampler + CNS core (`library.inference.sampling`,
 `library.inference.corrections.cns_core`), `library.vision.repa`. Shared with
 `library/qwen21/`: `library.lines` (`requests.py` request base, `adapters.py` LoRA / LoKr /

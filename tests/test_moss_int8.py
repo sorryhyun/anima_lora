@@ -769,7 +769,7 @@ def test_adapter_on_fp16_values_keeps_small_weights_and_gradients():
     for got, want in zip(run(True), run(False)):
         assert want.abs().sum() > 0 and rel(got, want) < 0.02
     lx = F.linear(x, adapter.down.weight)
-    from library.anima.fp16_linear import LoraUp16
+    from library.runtime.fp16_linear import LoraUp16
 
     up = adapter.up.weight
     assert rel(LoraUp16.apply(lx, up), F.linear(lx, up)) < 2e-3

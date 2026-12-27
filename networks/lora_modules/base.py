@@ -5,7 +5,7 @@
 import random
 
 import torch
-from library.anima.fp16_linear import Round16
+from library.runtime.fp16_linear import Round16
 from library.log import setup_logging
 
 setup_logging()

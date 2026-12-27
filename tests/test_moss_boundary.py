@@ -36,6 +36,8 @@ _SHARED = (
     "library.runtime.blockswap",
     "library.runtime.device",
     "library.runtime.dynamo",
+    "library.runtime.flash16",
+    "library.runtime.fp16_linear",
     "library.inference.sampling",
     "library.inference.corrections.cns_core",
     "library.runtime.progress",

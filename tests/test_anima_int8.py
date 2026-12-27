@@ -31,7 +31,7 @@ from library.anima.int8 import (
     load_input_means,
     train_blocks_fp16_,
 )
-from library.anima.fp16_linear import Fp16TrainLinear
+from library.runtime.fp16_linear import Fp16TrainLinear
 from library.anima.models import Anima
 from library.anima.stream import Fp16Linear, stream_fp32_
 from library.anima.trainer.trainer import AnimaTrainer

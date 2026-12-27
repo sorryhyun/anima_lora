@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from library.anima.fp16_linear import DY_EXP, Fp16TrainLinear, Norm16
+from library.runtime.fp16_linear import DY_EXP, Fp16TrainLinear, Norm16
 from library.anima.models import Anima, LLMAdapterRMSNorm, RMSNorm
 
 logger = logging.getLogger(__name__)
