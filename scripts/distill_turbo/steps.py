@@ -14,6 +14,7 @@ import torch.nn as nn
 
 from library.training.forward import renoise
 from library.training.forward import sample_sigma as sample_t
+from library.training.palette_loss import scale_palette
 
 from .context import RunContext
 
@@ -183,7 +184,8 @@ def dmd_surrogate(
     The real score must be CFG'd: with cond-only on both sides v_real ≈ v_fake
     (dm_cos ≈ 0.9999) and the signal is noise. The signal is ``τ·Δ``; under
     ``dm_x0_norm`` it is divided by the per-sample mean ``|τ·v_real|`` (floored at
-    ``norm_floor``), which cancels τ.
+    ``norm_floor``), which cancels τ. ``dm_palette_weight`` then scales its part on
+    the latent's palette directions, at every grad step.
     """
     tau_dm = _in_band(
         sample_t(
@@ -209,6 +211,8 @@ def dmd_surrogate(
             .mean(dim=(1, 2, 3), keepdim=True)
             .clamp_min(cfg.norm_floor)
         )
+    if cfg.dm_palette_weight != 1.0:
+        grad = scale_palette(grad, grad.new_full((B,), cfg.dm_palette_weight))
     return DmdResult(
         grad_signal=grad.detach(),
         delta_dm=delta_dm,

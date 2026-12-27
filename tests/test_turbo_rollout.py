@@ -6,6 +6,7 @@
   under no_grad.
 * ``dmd.p_last`` draws the grad step, and ``dmd.band`` moves the fake's levels
   into the grad step's interval.
+* ``dmd.dm_palette_weight`` scales the DM signal on the palette directions alone.
 * The config refuses the keys of the removed rollout variants.
 """
 
@@ -18,8 +19,10 @@ import pytest
 import torch
 import torch.nn as nn
 
+from library.training.palette_loss import palette_dirs
 from scripts.distill_turbo.config import build_argparser, resolve_config
 from scripts.distill_turbo.steps import (
+    dmd_surrogate,
     draw_grad_step,
     grad_step_band,
     sample_fake_tau,
@@ -156,3 +159,27 @@ def test_p_last_is_bounded():
         _resolve(cfg={"dmd": {"p_last": 1.5}})
     c = _resolve(cfg={"dmd": {"p_last": 0.5, "band": True}})
     assert c.p_last == 0.5 and c.band
+
+
+@pytest.mark.parametrize("band", [(0.75, 0.9), (0.0, 0.5)])
+def test_dm_palette_weight_scales_that_part_of_the_signal(band):
+    x_pred = torch.randn(2, 16, 8, 6, generator=torch.Generator().manual_seed(0))
+    ctx = SimpleNamespace(
+        device=torch.device("cpu"),
+        dtype=torch.float32,
+        teacher_cfg_velocity=lambda x, t, c, c_null: x * 1.5,
+        forward=lambda view, x, t, c, no_grad: torch.tanh(x),
+    )
+
+    def signal(weight):
+        torch.manual_seed(3)
+        cfg = _cfg(dm_x0_norm=True, dm_palette_weight=weight)
+        g = dmd_surrogate(ctx, cfg, x_pred, None, None, 2, band).grad_signal
+        p = g.unfold(2, 2, 2).unfold(3, 2, 2).permute(0, 2, 3, 1, 4, 5)
+        p = p.reshape(2, -1, 64)
+        on = p @ palette_dirs(g.device)
+        return on, p - on @ palette_dirs(g.device).T
+
+    (on, rest), (on_w, rest_w) = signal(1.0), signal(0.3)
+    torch.testing.assert_close(on_w, 0.3 * on, atol=1e-5, rtol=1e-4)
+    torch.testing.assert_close(rest_w, rest, atol=1e-5, rtol=1e-4)

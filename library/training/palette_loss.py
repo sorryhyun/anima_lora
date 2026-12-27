@@ -48,11 +48,17 @@ def damp_palette(
 ) -> torch.Tensor:
     """``error`` (B, 16, H, W) with its palette part scaled by ``sqrt(weight)`` in the samples at
     sigma >= ``SIGMA_MIN``, so that squaring it weights that part by ``weight``."""
-    b, c, h, w = error.shape
-    dirs = palette_dirs(error.device)
-    with torch.autocast(error.device.type, enabled=False):
-        cut = (1.0 - weight**0.5) * (timesteps.float().view(-1) >= SIGMA_MIN)
-        t = error.float().reshape(b, c, h // 2, 2, w // 2, 2).permute(0, 2, 4, 1, 3, 5)
+    keep = torch.where(timesteps.float().view(-1) >= SIGMA_MIN, weight**0.5, 1.0)
+    return scale_palette(error, keep)
+
+
+def scale_palette(x: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
+    """``x`` (B, 16, H, W) in fp32 with its palette part multiplied by ``scale`` (B,)."""
+    b, c, h, w = x.shape
+    dirs = palette_dirs(x.device)
+    with torch.autocast(x.device.type, enabled=False):
+        cut = 1.0 - scale.float()
+        t = x.float().reshape(b, c, h // 2, 2, w // 2, 2).permute(0, 2, 4, 1, 3, 5)
         t = t.reshape(b, h // 2, w // 2, -1)
         t = t - cut.view(b, 1, 1, 1) * ((t @ dirs) @ dirs.T)
         t = t.reshape(b, h // 2, w // 2, c, 2, 2).permute(0, 3, 1, 4, 2, 5)

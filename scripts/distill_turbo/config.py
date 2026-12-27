@@ -199,6 +199,13 @@ class TurboConfig:
     norm_floor: float = knob(
         "dmd.norm_floor", 0.05, "Floor of the --dm_x0_norm denominator."
     )
+    dm_palette_weight: float = knob(
+        "dmd.dm_palette_weight",
+        1.0,
+        "Weight of the DM gradient on the latent's four palette / light / layout "
+        "directions (library/training/palette_loss.py), at every grad step and after "
+        "--dm_x0_norm. The step-0 anchor keeps its whole loss. 1: off.",
+    )
     teacher_negative: str = knob(
         "dmd.teacher_negative",
         "",
@@ -502,6 +509,10 @@ def _validate(c: TurboConfig) -> None:
     _require(
         c.norm_floor > 0.0, f"dmd.norm_floor={c.norm_floor}: must be > 0 (latent scale)"
     )
+    _require(
+        c.dm_palette_weight >= 0.0,
+        f"dmd.dm_palette_weight={c.dm_palette_weight}: must be >= 0",
+    )
     _require(0.0 <= c.p_last <= 1.0, f"dmd.p_last={c.p_last}: must be in [0, 1]")
     _require(c.grad_accum >= 1, f"optim.grad_accum={c.grad_accum}: must be >= 1")
     _require(
@@ -533,6 +544,11 @@ def _log_summary(c: TurboConfig) -> None:
             f"x0-norm, norm_floor={c.norm_floor} (τ cancels)"
             if c.dm_x0_norm
             else "τ-damping"
+        )
+        + (
+            f", palette directions x{c.dm_palette_weight}"
+            if c.dm_palette_weight != 1.0
+            else ""
         )
     )
     logger.info(
@@ -584,6 +600,7 @@ _TB_KEYS = (
     "channel_scaling_alpha",
     "student_steps",
     "teacher_cfg",
+    "dm_palette_weight",
     "teacher_negative",
     "p_last",
     "band",

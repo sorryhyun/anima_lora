@@ -163,6 +163,7 @@ the flag wins over the TOML. The shipped defaults:
 | `[dmd]` | `teacher_cfg` (α) | `4` | CFG scale baked into the teacher anchor + DMD real score (Anima prod CFG=4) |
 | `[dmd]` | `dm_x0_norm` | `true` | per-sample x0-space magnitude normalization of the DM grad |
 | `[dmd]` | `norm_floor` | `0.05` | clamp_min for the `dm_x0_norm` denominator (latent scale) |
+| `[dmd]` | `dm_palette_weight` | unset (code default `1`) | weight of the DM gradient on the latent's four palette / light / layout directions (those of [`palette_loss_weight`](../experimental/vae_calibrated_loss.md)), at every grad step, after `dm_x0_norm`; the step-0 anchor keeps its whole loss. `1` is off. Stamped as `ss_turbo_dm_palette_weight` |
 | `[dmd]` | `teacher_negative` | `make test`'s negative prompt (code default `""`) | the teacher's CFG unconditional input, for the anchor and the DMD real score; `""` is the T5("") sidecar. Stamped as `ss_turbo_teacher_negative` |
 | `[dmd]` | `p_last` | `0.5` (code default `0`) | probability that an iteration's grad step is the last step; the others draw uniformly from 1..N−2. `0` draws g ~ U{1..N−1} |
 | `[dmd]` | `band` | `true` (code default `false`) | DM query and fake renoise levels drawn inside the grad step's interval (σ_{g+1}, σ_g) instead of over [0, 1); the fake head-start keeps the full range |
