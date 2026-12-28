@@ -1239,6 +1239,14 @@ class TrainRequest(Request):
         "1.1 GB less peak. ANIMA_INT8_QKV_SAVE=0 turns it off too",
         advanced=True,
     )
+    act_offload_blocks: int = _f(
+        0,
+        "number of compiled blocks whose saved-for-backward activations are offloaded to "
+        "page-locked host RAM and prefetched back one block ahead (0 = off). Bit-identical "
+        "at a fixed activation_memory_budget; lets 16 GB cards raise budget from 0.35 to "
+        "0.6 (e.g. --act_offload_blocks 36 --activation_memory_budget 0.6)",
+        advanced=True,
+    )
     blocks_to_swap: int = _f(
         30,
         "DiT blocks to swap to CPU (-1 = size from free VRAM). On the int8 plan this "

@@ -721,7 +721,39 @@ def train(
     step, grad_norm = 0, float("nan")
     torch.cuda.reset_peak_memory_stats()
     t_start = time.time()
-    with run_scope(sink, final_step=lambda: step):
+    act_offload = None
+    with contextlib.ExitStack() as _offload_cleanup, run_scope(sink, final_step=lambda: step):
+        if req.act_offload_blocks > 0:
+            if req.grad_checkpointing:
+                print(
+                    "act_offload_blocks ignored under --grad_checkpointing",
+                    flush=True,
+                )
+            else:
+                from library.moss.act_offload import attach_act_offload
+
+                act_offload = attach_act_offload(
+                    transformer.layers, req.act_offload_blocks, device
+                )
+
+                def _close_act_offload() -> None:
+                    if step > 0:
+                        print(
+                            f"act_offload: {act_offload.bytes / max(1, step) / 1e9:.2f} GB/step, "
+                            f"peak host {act_offload.peak_host_bytes / 1024**3:.2f} GiB, "
+                            f"wait fwd {act_offload.wait_fwd / max(1, step) * 1e3:.1f} ms / "
+                            f"bwd {act_offload.wait_bwd / max(1, step) * 1e3:.1f} ms, "
+                            f"cold {act_offload.cold / max(1, step):.2f}/step",
+                            flush=True,
+                        )
+                    act_offload.close()
+
+                _offload_cleanup.callback(_close_act_offload)
+                print(
+                    f"act_offload: offloading saved activations of first "
+                    f"{act_offload.n}/{len(transformer.layers)} blocks to pinned RAM",
+                    flush=True,
+                )
         if sampler is not None and req.sample_at_first:
             sample("e0")
         for epoch in range(epochs):
