@@ -80,8 +80,8 @@ Spectrum pack's KSampler (Spectrum for MOSS) (`custom-nodes` skill).
   and a cache pass re-encodes when one changes; generate's `prompt_tail auto` follows the LoRA's
   stamp.
 - Decode with the DiT off the card, in fp16 (`DECODE_DTYPE` in `loader.py`): 3.7 GiB at its peak at
-  ~2 MP. The cache encodes in fp16 too (`vae_dtype`); generate's reference encode and the training
-  samples' CPU decode are fp32.
+  ~2 MP. Encodes are fp16 too (`ENCODE_DTYPE`; the cache's `vae_dtype`); the training samples' CPU
+  decode is fp32.
 - **A probe that patches, swaps or masks activations carries three controls from its first run**:
   an `own` arm (must read 0; store the fed rows at the stream's precision, since bf16 storage on
   an fp32 stream reads the floor), a `jitter` arm and an equal-norm isotropic arm. Arms are

@@ -348,6 +348,8 @@ def _marked(compiled, seq_range, warned, kv_marks=None):
 # Generation's decode. Against an fp32 decode of the same latent fp16 reads 77 dB and bf16 58, in
 # half the time and at 3.7 GiB for 5.9 at 2 MP; the decoder's values stay under 600.
 DECODE_DTYPE = torch.float16
+# Encodes: the measurement is at `VAE_DTYPES` in cache.py.
+ENCODE_DTYPE = torch.float16
 
 
 def load_vae(model_dir, dtype=torch.float32, device=None):

@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from library.moss.loader import (
+    ENCODE_DTYPE,
     MAX_SEQUENCE_LENGTH,
     empty_cache,
     encode_prompts,
@@ -129,7 +130,7 @@ def ref_latents(model_dir, jobs: list[dict], device) -> dict[str, torch.Tensor]:
     from library.moss.caching.images import fit_ref, load_rgb, to_pixels
     from library.moss.model import encode
 
-    vae = load_vae(model_dir, device=device)
+    vae = load_vae(model_dir, dtype=ENCODE_DTYPE, device=device)
     out = {}
     for j in jobs:
         if j["key"] in out:  # the same page under another seed

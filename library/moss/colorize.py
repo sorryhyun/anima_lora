@@ -343,14 +343,14 @@ def run_colorize_cache(req) -> Path:
         req.model_dir,
         device,
         req.resolution,
-        "fp32",
+        "fp16",
         False,
         False,
     )
 
     todo = [j for j in jobs if not ref_path(j[0], j[3]).exists()]
     if todo:
-        from library.moss.loader import load_vae
+        from library.moss.loader import ENCODE_DTYPE, load_vae
         from library.moss.model import encode as vae_encode
 
         def load(job):
@@ -359,7 +359,7 @@ def run_colorize_cache(req) -> Path:
             rw, rh = moss_cache.ref_size(w, h, req.ref_scale)
             return moss_cache.to_pixels(moss_cache.fit(page, rw, rh))
 
-        vae = load_vae(req.model_dir, device=device)
+        vae = load_vae(req.model_dir, dtype=ENCODE_DTYPE, device=device)
         for i, ((stem, cond, _, held, (w, h)), pixels) in enumerate(
             moss_cache.prefetch(todo, load), 1
         ):
