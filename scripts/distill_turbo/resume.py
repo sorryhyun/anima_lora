@@ -52,6 +52,8 @@ _WARN_FIELDS = (
     "anchor_only",
     "fake_steps_per_student_step",
     "teacher_cfg",
+    "dm_palette_weight",
+    "dm_palette_schedule",
     "stream",
     "block_dtype",
     "lora_dtype",

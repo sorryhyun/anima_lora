@@ -14,7 +14,7 @@ import torch.nn as nn
 
 from library.training.forward import renoise
 from library.training.forward import sample_sigma as sample_t
-from library.training.palette_loss import scale_palette
+from library.training.palette_loss import palette_weight, scale_palette
 
 from .context import RunContext
 
@@ -177,6 +177,7 @@ def dmd_surrogate(
     c_null: torch.Tensor,
     B: int,
     band: tuple[float, float] | None = None,
+    progress: float = 0.0,
 ) -> DmdResult:
     """DMD on x_θ: CFG'd teacher against the cond-only fake, at a uniform query
     level τ (over [0, 1), or inside ``band``).
@@ -185,7 +186,8 @@ def dmd_surrogate(
     (dm_cos ≈ 0.9999) and the signal is noise. The signal is ``τ·Δ``; under
     ``dm_x0_norm`` it is divided by the per-sample mean ``|τ·v_real|`` (floored at
     ``norm_floor``), which cancels τ. ``dm_palette_weight`` then scales its part on
-    the latent's palette directions, at every grad step.
+    the latent's palette directions, at every grad step; ``progress`` (0 at the
+    first iteration, 1 at the last) places it on ``dm_palette_schedule``.
     """
     tau_dm = _in_band(
         sample_t(
@@ -212,7 +214,8 @@ def dmd_surrogate(
             .clamp_min(cfg.norm_floor)
         )
     if cfg.dm_palette_weight != 1.0:
-        grad = scale_palette(grad, grad.new_full((B,), cfg.dm_palette_weight))
+        w = palette_weight(cfg.dm_palette_weight, cfg.dm_palette_schedule, progress)
+        grad = scale_palette(grad, grad.new_full((B,), w))
     return DmdResult(
         grad_signal=grad.detach(),
         delta_dm=delta_dm,

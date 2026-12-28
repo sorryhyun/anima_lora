@@ -206,6 +206,13 @@ class TurboConfig:
         "directions (library/training/palette_loss.py), at every grad step and after "
         "--dm_x0_norm. The step-0 anchor keeps its whole loss. 1: off.",
     )
+    dm_palette_schedule: str = knob(
+        "dmd.dm_palette_schedule",
+        "constant",
+        "constant holds dm_palette_weight; cosine raises it to 1 over the run's "
+        "iterations on a half cosine.",
+        choices=("constant", "cosine"),
+    )
     teacher_negative: str = knob(
         "dmd.teacher_negative",
         "",
@@ -547,6 +554,7 @@ def _log_summary(c: TurboConfig) -> None:
         )
         + (
             f", palette directions x{c.dm_palette_weight}"
+            + (" -> 1 (cosine)" if c.dm_palette_schedule == "cosine" else "")
             if c.dm_palette_weight != 1.0
             else ""
         )
@@ -601,6 +609,7 @@ _TB_KEYS = (
     "student_steps",
     "teacher_cfg",
     "dm_palette_weight",
+    "dm_palette_schedule",
     "teacher_negative",
     "p_last",
     "band",

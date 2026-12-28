@@ -160,7 +160,8 @@ def dpdmd_iteration(ctx: RunContext, cfg, batch: Batch, step: int, grad_mean) ->
     roll = student_rollout(ctx, cfg, eps, v_target, sigmas, g, c, B)
     x_pred = roll.x_pred
 
-    dmd = dmd_surrogate(ctx, cfg, x_pred, c, c_null, B, band)
+    progress = step / max(1, cfg.iterations - 1)
+    dmd = dmd_surrogate(ctx, cfg, x_pred, c, c_null, B, band, progress)
     # The DMD surrogate on x_θ; the anchor term's gradient is already in .grad, and
     # grad_clip runs once on the sum.
     loss = (dmd.grad_signal * x_pred.float()).mean()
@@ -280,6 +281,11 @@ def _student_metadata(cfg: TurboConfig, ctx: RunContext, step: int) -> dict[str,
         "ss_turbo_band": "1" if cfg.band else None,
         "ss_turbo_dm_palette_weight": (
             str(cfg.dm_palette_weight) if cfg.dm_palette_weight != 1.0 else None
+        ),
+        "ss_turbo_dm_palette_schedule": (
+            cfg.dm_palette_schedule
+            if cfg.dm_palette_weight != 1.0 and cfg.dm_palette_schedule != "constant"
+            else None
         ),
         "ss_turbo_lora_dtype": cfg.lora_dtype if cfg.lora_dtype != "bf16" else None,
         "ss_turbo_teacher_negative": cfg.teacher_negative or None,
