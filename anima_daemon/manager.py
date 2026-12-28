@@ -81,6 +81,8 @@ class JobManager:
         # frees; the shutdown sentinel at -1 wins over everything.
         self._queue: "queue.PriorityQueue[tuple[int, int, str]]" = queue.PriorityQueue()
         self._seq = itertools.count()
+        # Scheduled jobs (`Job.not_before`) that have not joined the queue yet.
+        self._scheduled: set[str] = set()
         self._popens: dict[str, object] = {}  # job_id -> Popen (spawned only)
         self._adopt: list[str] = []  # running orphans to monitor before the queue
         self._watchdog = StallWatchdog()
@@ -97,11 +99,15 @@ class JobManager:
         self._worker = threading.Thread(
             target=self._run, name="anima-job-worker", daemon=True
         )
+        self._scheduler = threading.Thread(
+            target=self._run_schedule, name="anima-job-scheduler", daemon=True
+        )
 
     def start(self) -> None:
         config.ensure_state_dirs()
         self._reconcile()
         self._worker.start()
+        self._scheduler.start()
 
     def shutdown(self, *, kill_jobs: bool) -> None:
         """Stop accepting work and unblock the worker. With ``kill_jobs`` the
@@ -139,6 +145,7 @@ class JobManager:
         from_chain: bool = False,
         start: Optional[bool] = None,
         captured_env: Optional[dict] = None,
+        not_before: Optional[float] = None,
     ) -> Job:
         job = Job(
             id=new_job_id(),
@@ -149,6 +156,7 @@ class JobManager:
             extra=list(extra or []),
             from_chain=from_chain,
             captured_env=dict(captured_env or {}),
+            not_before=not_before,
         )
         self._attach_config_file(
             job, config_snapshot=config_snapshot, config_file=config_file
@@ -167,6 +175,7 @@ class JobManager:
         start: Optional[bool] = None,
         captured_env: Optional[dict] = None,
         stall_timeout: Optional[float] = None,
+        not_before: Optional[float] = None,
     ) -> Job:
         """Enqueue a plain ``python <argv>`` task on the same serial queue as
         training. ``chain_train`` auto-enqueues that training spec on success
@@ -182,6 +191,7 @@ class JobManager:
             captured_env=dict(captured_env or {}),
             chain_train=dict(chain_train) if chain_train else None,
             stall_timeout=stall_timeout,
+            not_before=not_before,
         )
         self._attach_config_file(
             job, config_snapshot=config_snapshot, config_file=config_file
@@ -230,7 +240,7 @@ class JobManager:
         with self._lock:
             self._jobs[job.id] = job
             job.persist()
-        self._enqueue(job.id)
+            self._queue_or_schedule_locked(job)
         if start is True:
             self.resume()
         self._broadcast({"ev": "submitted", "job_id": job.id, "state": job.state})
@@ -817,10 +827,35 @@ class JobManager:
                         detail="orphaned",
                     )
             elif job.state == STATE_QUEUED:
-                self._enqueue(job.id)
+                self._queue_or_schedule_locked(job)
 
     def _enqueue(self, job_id: str, *, priority: int = 1) -> None:
         self._queue.put((priority, next(self._seq), job_id))
+
+    def _queue_or_schedule_locked(self, job: Job) -> None:
+        if job.not_before and job.not_before > time.time():
+            self._scheduled.add(job.id)
+        else:
+            self._enqueue(job.id)
+
+    def _run_schedule(self) -> None:
+        """Move scheduled jobs to the queue's tail once their time has come. Polls
+        the wall clock, so a suspended machine catches up when it wakes."""
+        while not self._stopping:
+            with self._lock:
+                self._enqueue_due_locked()
+            time.sleep(_POLL_INTERVAL)
+
+    def _enqueue_due_locked(self) -> None:
+        now = time.time()
+        for job in sorted(
+            (self._jobs[i] for i in self._scheduled), key=lambda j: j.not_before
+        ):
+            if job.state == STATE_QUEUED and job.not_before > now:
+                continue
+            self._scheduled.discard(job.id)
+            if job.state == STATE_QUEUED:  # else cancelled while it waited
+                self._enqueue(job.id)
 
     @staticmethod
     def _occupies_slot(job: Job) -> bool:
@@ -838,10 +873,12 @@ class JobManager:
         return None
 
     def _queue_is_idle_locked(self) -> bool:
-        """True when no job is running or waiting to run. The just-submitted
-        job is not yet in ``_jobs`` when ``_register_and_queue`` calls this."""
+        """True when no job is running or waiting to run; a job scheduled for
+        later does not count. The just-submitted job is not yet in ``_jobs`` when
+        ``_register_and_queue`` calls this."""
         return not any(
-            job.state == STATE_QUEUED or self._occupies_slot(job)
+            (job.state == STATE_QUEUED and job.id not in self._scheduled)
+            or self._occupies_slot(job)
             for job in self._jobs.values()
         )
 

@@ -44,6 +44,10 @@ Details and limits: § Waiting on a job.
   `daemon-resume` relaunches it (reload + recompile).
 - Train and distill targets take the same `--queue` / `--inline` (`make lora --queue`,
   `make turbo --queue`).
+- **`AT=01:00`** (or `AT="2026-12-29 01:00"`) on any submitting target schedules the job: it
+  detaches, and joins the queue's tail at that time (at once on an idle queue, else after what
+  is ahead). It lists as `queued` with `at 12-29 01:00`; `make daemon-terminate` would discard
+  it (README § Scheduled start).
 - Long-quiet phases: command jobs are killed after 120 s of silence by default. Prefer
   `--stall-timeout` over a heartbeat, else `bench/_common.py::start_heartbeat()` (the
   watchdog also spares a quiet-but-CPU-burning tree, up to 8× the budget).

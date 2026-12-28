@@ -52,13 +52,30 @@ A Makefile that forwards with `make -C <checkout>` passes the typed directory as
 The same verbs exist inside the package for callers that can't import `tasks.py`:
 
 ```bash
-python -m anima_daemon submit [--label L] [--stall-timeout S] [--wait] [--hold] -- <argv…>
+python -m anima_daemon submit [--label L] [--stall-timeout S] [--at TIME] [--wait] [--hold] -- <argv…>
 python -m anima_daemon wait <job_id> [--timeout S]   # exit = job's exit code
 python -m anima_daemon status [job_id]
 ```
 
 `wait --timeout S` exits `124` on timeout and prints a JSON snapshot: `state`, the
 last `progress.jsonl` event, its staleness.
+
+### Scheduled start
+
+```bash
+make turbo AT=01:00 ARGS="--config …"                    # any target that submits here
+make daemon-run AT="2026-12-29 01:00" ARGS="probe.py"
+```
+
+`HH:MM` is its next occurrence, local time. The submit detaches (`AT` wins over `--inline`).
+The job stays `queued`, out of the queue, and joins the queue's tail when its time comes: an
+idle queue starts it at once, otherwise it runs after the running job and those queued before
+that moment. Jobs submitted meanwhile pass it. `daemon-status` / `daemon-jobs` show
+`at 12-29 01:00` on its line; `daemon-kill JOB=<id>` cancels it. The time is kept in
+`job.json` (`not_before`): a daemon restart keeps it, and a time that passed while the daemon
+was down (after a reboot nothing starts it until the next submit or `make daemon`) joins the
+queue at the next boot. A paused queue gate holds it like any other job, and
+`daemon-terminate` discards it with the queue.
 
 ## Reading the queue
 
@@ -177,6 +194,9 @@ frozen for 120 s by default. Raise it for a legitimately quiet loop, or pass `0`
 to opt out. The watchdog also samples the job's process-tree CPU time and spares
 a quiet-but-computing tree (up to 8× the budget);
 `bench/_common.py::start_heartbeat()` is a one-line stdout keep-alive.
+
+`not_before` (either kind: `"HH:MM"`, `"YYYY-MM-DD HH:MM"` or epoch seconds) schedules the
+job (§ Scheduled start); a string it cannot read is a 400.
 
 `start` gates the queue: `true` → run now (resumes the gate), `false` → pause
 the gate only if nothing else is queued or running (otherwise the job advances

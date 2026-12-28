@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from anima_daemon.record import RUNNABLE_STATES, STATE_RUNNING
+from anima_daemon.record import RUNNABLE_STATES, STATE_RUNNING, scheduled_for
 from gui import (
     CONFIGS_DIR,
     ROOT,
@@ -1094,7 +1094,7 @@ class ConfigTab(DaemonJobMixin, DirtyTrackingMixin, QWidget):
             jid = job.get("id")
             if not jid or jid == finished_id:
                 continue
-            if job.get("state") not in RUNNABLE_STATES:
+            if job.get("state") not in RUNNABLE_STATES or scheduled_for(job):
                 continue
             if (job.get("kind") or "train") != "train":
                 continue

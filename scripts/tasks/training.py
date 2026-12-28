@@ -74,6 +74,7 @@ def cmd_turbo(extra):
         make turbo ARGS="--student_rank 64 --iterations 5000"
         make turbo ARGS="--single_prompt_idx 0"     # single-prompt overfit
         make turbo ARGS=--queue                     # enqueue on the daemon
+        make turbo AT=01:00                         # join the queue at 01:00
 
     The output is a normal LoRA — a distilled student ships at
     https://huggingface.co/sorryhyun/anima-turbo-4step (infer with
@@ -91,8 +92,8 @@ def cmd_turbo(extra):
     extra = list(extra or [])
     preset_flags = bespoke_preset_flags(_preset())
     argv = ["-m", "scripts.distill_turbo.distill", *preset_flags, *extra]
-    if "--queue" in argv:
-        argv.remove("--queue")
+    if "--queue" in argv or os.environ.get("AT"):
+        argv = [a for a in argv if a != "--queue"]
         queue_command("turbo", argv)
         return
     run([PY, *argv])

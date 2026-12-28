@@ -7,6 +7,7 @@ Shared by every daemon client: the ComfyUI node vendors this module with
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -40,6 +41,15 @@ def read_record(job_dir: Path) -> Optional[dict]:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def scheduled_for(job: dict) -> Optional[float]:
+    """The epoch time a queued job is still waiting for, or ``None`` (no
+    ``not_before``, its time has come, or it is no longer queued)."""
+    at = job.get("not_before")
+    if job.get("state") != STATE_QUEUED or not at or at <= time.time():
+        return None
+    return at
 
 
 def iter_records() -> Iterator[dict]:

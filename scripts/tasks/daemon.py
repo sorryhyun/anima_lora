@@ -43,6 +43,7 @@ from anima_daemon.record import (
     STATE_STOPPED,
     UNFINISHED_STATES,
     iter_records,
+    scheduled_for,
 )
 
 
@@ -246,6 +247,9 @@ def _job_line(job: dict) -> str:
     dur = f"{(end - started) / 60:5.1f}m" if started and end else "     -"
     err = (job.get("error") or "").splitlines()
     tail = f"  {err[0][:60]}" if err else ""
+    at = scheduled_for(job)
+    if at:
+        tail = time.strftime("  at %m-%d %H:%M", time.localtime(at)) + tail
     name, ran = _job_run_name(job)
     target = f"{name}  {ran}" if name and ran else (name or "-")
     return (
@@ -557,7 +561,8 @@ def cmd_daemon_run(extra):
 
     Own flags: ``--label NAME`` (display label, default: script basename) and
     ``--stall-timeout S`` (stall-watchdog budget, 0 = off), both before the
-    script path — see ``split_daemon_run_args``.
+    script path — see ``split_daemon_run_args``. ``AT=<HH:MM | YYYY-MM-DD HH:MM>``
+    schedules the submit (any daemon target takes it) and detaches.
 
     Relative paths are written against the directory the submit was typed in
     (``$ANIMA_DAEMON_SUBMIT_CWD`` when a Makefile forwarded from elsewhere) and

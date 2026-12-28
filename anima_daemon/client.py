@@ -282,7 +282,10 @@ class DaemonClient:
         extra: Optional[list[str]] = None,
         start: Optional[bool] = None,
         captured_env: Optional[dict] = None,
+        not_before: Optional[float | str] = None,
     ) -> dict:
+        """Enqueue a train job. ``not_before`` (epoch seconds, ``HH:MM`` or
+        ``YYYY-MM-DD HH:MM``) keeps it out of the queue until then."""
         # Snapshot the caller's whitelisted env; pass captured_env={} to opt out.
         if captured_env is None:
             captured_env = config.capture_env()
@@ -299,6 +302,7 @@ class DaemonClient:
                 "extra": extra or [],
                 "start": start,
                 "captured_env": captured_env,
+                "not_before": not_before,
             },
         )
 
@@ -314,9 +318,11 @@ class DaemonClient:
         start: Optional[bool] = None,
         captured_env: Optional[dict] = None,
         stall_timeout: Optional[float] = None,
+        not_before: Optional[float | str] = None,
     ) -> dict:
         """Enqueue a plain ``python <argv>`` job. ``stall_timeout`` overrides
-        the command-job stall budget (0 disables it; see README)."""
+        the command-job stall budget (0 disables it; see README); ``not_before``
+        as in :meth:`submit`."""
         if captured_env is None:
             captured_env = config.capture_env()
         return self._request(
@@ -333,6 +339,7 @@ class DaemonClient:
                 "start": start,
                 "captured_env": captured_env,
                 "stall_timeout": stall_timeout,
+                "not_before": not_before,
             },
         )
 

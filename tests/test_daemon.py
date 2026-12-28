@@ -10,6 +10,7 @@ path without launching torch/accelerate.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -768,6 +769,79 @@ def test_reconcile_orphan_requeue_adopt(tmp_path, monkeypatch):
     assert mgr.get("dead").status_detail == "orphaned"
     assert mgr._queue.get_nowait()[-1] == "pend"  # re-enqueued (prio, seq, id)
     assert "live" in mgr._adopt  # re-attached for monitoring
+
+
+def test_parse_at():
+    now = datetime.now()
+    soon, past = now + timedelta(minutes=2), now - timedelta(minutes=2)
+    for t in (soon, past):
+        at = jobs.parse_at(t.strftime("%H:%M"))
+        assert 0 < at - time.time() <= 86400
+        assert time.strftime("%H:%M", time.localtime(at)) == t.strftime("%H:%M")
+    full = jobs.parse_at("2030-01-02 01:00")
+    assert datetime.fromtimestamp(full) == datetime(2030, 1, 2, 1, 0)
+    assert jobs.parse_at(12.5) == 12.5
+    assert jobs.parse_at(None) is None and jobs.parse_at("") is None
+    with pytest.raises(ValueError):
+        jobs.parse_at("1am")
+
+
+def test_scheduled_job_waits_out_its_time_and_the_running_job(daemon):
+    """A scheduled job lets later submits pass, and joins the tail when due."""
+    cl, mgr = daemon
+    due = time.time() + 1.0
+    late = cl.submit(method="lora", overrides={"duration": 0.2}, not_before=due)
+    late = late["job_id"]
+    first = cl.submit(method="lora", overrides={"duration": 2.0})["job_id"]
+    assert _wait_until(lambda: cl.get(first)["state"] == "running", timeout=5)
+    assert record.scheduled_for(cl.get(late)) == due
+
+    assert _wait_until(lambda: cl.get(late)["state"] == "done", timeout=15)
+    assert cl.get(late)["started_at"] >= cl.get(first)["ended_at"] >= due
+
+
+def test_scheduled_job_starts_on_an_idle_queue_and_can_be_cancelled(daemon):
+    cl, mgr = daemon
+    due = time.time() + 0.6
+    kept, dropped = (
+        cl.submit(method="lora", overrides={"duration": 0.1}, not_before=due)["job_id"]
+        for _ in range(2)
+    )
+    assert mgr._queue_is_idle_locked()
+    cl.stop(dropped)
+    assert _wait_until(lambda: cl.get(kept)["state"] == "done", timeout=10)
+    assert cl.get(kept)["started_at"] >= due
+    assert cl.get(dropped)["state"] == "stopped"
+    assert cl.get(dropped)["started_at"] is None
+
+
+def test_reconcile_keeps_a_schedule(tmp_path, monkeypatch):
+    _isolate_state(tmp_path, monkeypatch)
+    for name, offset in (("overdue", -60), ("later", 3600)):
+        jobs.Job(
+            id=name, method="lora", preset="default", not_before=time.time() + offset
+        ).persist()
+    mgr = JobManager()
+    mgr._reconcile()
+    assert mgr._queue.get_nowait()[-1] == "overdue"
+    assert mgr._queue.empty() and mgr._scheduled == {"later"}
+
+
+def test_cli_at_schedules_and_detaches(daemon, monkeypatch):
+    from scripts.tasks import _common
+
+    import anima_daemon.client as daemon_client
+
+    cl, _ = daemon
+    monkeypatch.setattr(daemon_client, "ensure_daemon", lambda **kw: cl)
+    monkeypatch.setenv("AT", "2099-01-02 01:00")
+    _common.train("lora", [])
+    _common.run_command("probe", ["x.py"])
+    _common.queue_command("turbo", ["-m", "x"])
+    want = datetime(2099, 1, 2, 1, 0).timestamp()
+    got = cl.list_jobs()
+    assert [j["not_before"] for j in got] == [want] * 3
+    assert {j["state"] for j in got} == {"queued"}
 
 
 def test_command_job_loads_with_train_default():

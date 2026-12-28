@@ -111,6 +111,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
         argv=argv,
         stall_timeout=args.stall_timeout,
         start=False if args.hold else None,
+        not_before=args.at,
     )
     job_id = resp.get("job_id")
     if not args.wait:
@@ -249,6 +250,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="stage the job behind a paused queue gate (Start Queue releases it) "
         "instead of letting it run when it reaches the front",
+    )
+    s.add_argument(
+        "--at",
+        type=_jobs.parse_at,
+        default=None,
+        metavar="TIME",
+        help="join the queue at TIME (HH:MM = its next occurrence, or "
+        "'YYYY-MM-DD HH:MM'); a job running then finishes first",
     )
     s.add_argument(
         "--wait", action="store_true", help="block until the job is terminal"

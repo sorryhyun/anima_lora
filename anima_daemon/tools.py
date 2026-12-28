@@ -50,6 +50,10 @@ TOOLS = [
                     "type": "boolean",
                     "description": "true → run now (resume queue); false → add to queue (held for Start Queue only if the queue is idle; auto-advances behind a job that's already running); omit → leave the gate as-is.",
                 },
+                "not_before": {
+                    "type": ["string", "number"],
+                    "description": "Scheduled start: 'HH:MM' (its next occurrence), 'YYYY-MM-DD HH:MM', or epoch seconds. The job joins the queue's tail then, so it starts at once on an idle queue and otherwise after the jobs ahead of it.",
+                },
             },
         },
     },
@@ -107,6 +111,10 @@ TOOLS = [
                 "start": {
                     "type": "boolean",
                     "description": "true → run now; false → add to queue (held only if the queue is idle; auto-advances behind a running job); omit → leave gate as-is.",
+                },
+                "not_before": {
+                    "type": ["string", "number"],
+                    "description": "Scheduled start: 'HH:MM' (its next occurrence), 'YYYY-MM-DD HH:MM', or epoch seconds. The job joins the queue's tail then, so it starts at once on an idle queue and otherwise after the jobs ahead of it.",
                 },
             },
         },

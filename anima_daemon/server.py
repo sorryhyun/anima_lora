@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import client, config, tail
+from .jobs import parse_at
 from .manager import JobManager
 from .record import TERMINAL_STATES
 from .tools import TOOLS
@@ -172,6 +173,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle_submit(self) -> None:
         body = self._read_json()
         start = body.get("start")
+        try:
+            not_before = parse_at(body.get("not_before"))
+        except ValueError as exc:
+            self._send_json({"error": str(exc)}, 400)
+            return
         if (body.get("kind") or "train") == "command":
             argv = body.get("argv")
             if not isinstance(argv, list) or not argv:
@@ -199,6 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
                 config_file=body.get("config_file") or None,
                 start=start,
                 captured_env=body.get("captured_env") or {},
+                not_before=not_before,
             )
             self._send_json({"job_id": job.id, "state": job.state}, 201)
             return
@@ -216,6 +223,7 @@ class _Handler(BaseHTTPRequestHandler):
             extra=body.get("extra") or [],
             start=start,
             captured_env=body.get("captured_env") or {},
+            not_before=not_before,
         )
         self._send_json({"job_id": job.id, "state": job.state}, 201)
 

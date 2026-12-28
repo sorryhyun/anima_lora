@@ -528,6 +528,24 @@ def _resolve_run_mode(extra: list[str]) -> tuple[str, list[str]]:
     return mode, extra
 
 
+def _start_at() -> float | None:
+    """``AT=<HH:MM | YYYY-MM-DD HH:MM>`` as epoch seconds: the daemon keeps the job
+    out of its queue until then. A scheduled submit always detaches."""
+    from anima_daemon.jobs import parse_at
+
+    try:
+        return parse_at(os.environ.get("AT"))
+    except ValueError as exc:
+        print(f"AT: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+
+def _at_note(at: float | None) -> str:
+    if at is None:
+        return ""
+    return time.strftime(" for %m-%d %H:%M", time.localtime(at))
+
+
 def _safe_job(cl, job_id: str) -> dict | None:
     try:
         return cl.get(job_id)
@@ -548,9 +566,9 @@ def _attach_hints(job_id: str) -> str:
 _QUEUED_HINTS_SHOWN = False
 
 
-def _print_queued(cl, job_id: str, desc: str) -> None:
+def _print_queued(cl, job_id: str, desc: str, at: float | None = None) -> None:
     global _QUEUED_HINTS_SHOWN
-    line = f"queued job {job_id} ({desc}). daemon: {cl.base}"
+    line = f"queued job {job_id} ({desc}){_at_note(at)}. daemon: {cl.base}"
     if _QUEUED_HINTS_SHOWN:
         print(line)
         return
@@ -650,16 +668,10 @@ def queue_command(label: str, argv: list[str]) -> None:
     """
     from anima_daemon import client as _daemon_client
 
+    at = _start_at()
     cl = _daemon_client.ensure_daemon()
-    resp = cl.submit_command(label=label, argv=list(argv))
-    job_id = resp.get("job_id")
-    print(
-        f"queued job {job_id} (label={label}). daemon: {cl.base}\n"
-        f"  make daemon-attach JOB={job_id}   # follow this job's output\n"
-        f"  make daemon-attach                # follow queue/lifecycle events\n"
-        f"  make daemon-kill JOB={job_id}     # cancel it\n"
-        f"  make daemon-terminate             # stop the daemon + discard queue"
-    )
+    resp = cl.submit_command(label=label, argv=list(argv), not_before=at)
+    _print_queued(cl, resp.get("job_id"), f"label={label}", at)
 
 
 def run_command(
@@ -678,7 +690,8 @@ def run_command(
     120 s command-job stall budget (0 disables it). ``extra_env`` reaches the job
     beyond the prefixes the daemon captures (``anima_daemon.config``).
     """
-    if mode == "inline":
+    at = _start_at()
+    if mode == "inline" and at is None:
         run([PY, *argv], cwd=ROOT)  # the daemon's cwd, which the argv is written for
         return
 
@@ -686,10 +699,14 @@ def run_command(
 
     cl = _daemon_client.ensure_daemon()
     job_id = cl.submit_command(
-        label=label, argv=list(argv), stall_timeout=stall_timeout, extra_env=extra_env
+        label=label,
+        argv=list(argv),
+        stall_timeout=stall_timeout,
+        extra_env=extra_env,
+        not_before=at,
     ).get("job_id")
-    if mode == "detach":
-        _print_queued(cl, job_id, f"command={label}")
+    if mode == "detach" or at is not None:
+        _print_queued(cl, job_id, f"command={label}", at)
         return
     rc = _attach_and_wait(cl, job_id)
     if rc:
@@ -712,8 +729,9 @@ def train(
     profile_steps = os.environ.get("PROFILE_STEPS")
 
     mode, extra = _resolve_run_mode(extra)
+    at = _start_at()
 
-    if mode == "inline":
+    if mode == "inline" and at is None:
         args = build_method_args(
             method,
             preset=preset,
@@ -740,10 +758,11 @@ def train(
         preset=preset,
         methods_subdir=methods_subdir,
         extra=extra,
+        not_before=at,
     ).get("job_id")
 
-    if mode == "detach":
-        _print_queued(cl, job_id, f"method={method}, preset={preset}")
+    if mode == "detach" or at is not None:
+        _print_queued(cl, job_id, f"method={method}, preset={preset}", at)
         return
     rc = _attach_and_wait(cl, job_id)
     if rc:

@@ -30,6 +30,7 @@ from anima_daemon.record import (
     STATE_RUNNING,
     STATE_STOPPED,
     UNFINISHED_STATES,
+    scheduled_for,
 )
 from gui import LazyTabMixin
 from gui.jobs import daemon as gui_daemon
@@ -54,6 +55,9 @@ def _fmt_time(ts) -> str:
 
 def _job_label(job: dict) -> str:
     state = job.get("state") or "unknown"
+    at = scheduled_for(job)
+    if at:
+        state = f"{state} {datetime.fromtimestamp(at):%m-%d %H:%M}"
     kind = job.get("kind") or "train"
     method = job.get("method") or "-"
     chain = job.get("chain_train") or {}

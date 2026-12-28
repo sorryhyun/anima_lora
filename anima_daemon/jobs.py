@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from datetime import datetime, timedelta
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -24,6 +25,32 @@ def new_job_id() -> str:
     import secrets
 
     return f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+
+
+def parse_at(value) -> Optional[float]:
+    """A start time as epoch seconds. ``HH:MM`` is its next occurrence (today, or
+    tomorrow once it has passed); ``YYYY-MM-DD HH:MM`` is that moment, local time;
+    a number is taken as epoch seconds. ``None`` / ``""`` → ``None``. Raises
+    ``ValueError`` on anything else."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    text = str(value).strip()
+    try:
+        clock = datetime.strptime(text, "%H:%M")
+    except ValueError:
+        try:
+            return datetime.fromisoformat(text).timestamp()
+        except ValueError:
+            raise ValueError(
+                f"bad start time {text!r}: use HH:MM or 'YYYY-MM-DD HH:MM'"
+            ) from None
+    now = datetime.now()
+    at = now.replace(hour=clock.hour, minute=clock.minute, second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return at.timestamp()
 
 
 @dataclass
@@ -54,6 +81,10 @@ class Job:
     # Per-job stall-watchdog budget in seconds, overriding the per-kind default.
     # 0 disables the watchdog for this job; None means "use the default".
     stall_timeout: Optional[float] = None
+
+    # Scheduled start (epoch seconds): the job stays `queued` outside the queue
+    # until then, and joins its tail when the time comes.
+    not_before: Optional[float] = None
 
     # Set on a chain-spawned follow-on train job to skip the pre-launch GPU
     # guard: the daemon just ran the preceding step on this same serial queue,
