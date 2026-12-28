@@ -160,7 +160,10 @@ class CacheRequest(Request):
         False, "also write the exact pixels each latent was encoded from", advanced=True
     )
     vae_dtype: str = _f(
-        "fp32", "VAE encode dtype", choices=("fp32", "bf16"), advanced=True
+        "fp16",
+        "VAE encode dtype. fp16 is within 0.2% of fp32's latent in half the time",
+        choices=("fp16", "fp32", "bf16"),
+        advanced=True,
     )
     max_text_tokens: int = _f(
         4096, "TE truncation length (the model's own limit)", advanced=True

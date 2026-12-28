@@ -17,7 +17,7 @@ skip_text = false              # skip the TE pass
 skip_latents = false           # skip the VAE pass
 
 # VAE
-vae_dtype = "fp32"             # fp32 | bf16
+vae_dtype = "fp16"             # fp16 | fp32 | bf16
 save_crops = false             # also write the exact pixels each latent was encoded from
 
 # Text encoder (Qwen3.5-9B)
