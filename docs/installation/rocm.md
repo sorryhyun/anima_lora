@@ -41,7 +41,7 @@ The locked ROCm environment packages and verifies RDNA 4 only:
 | `gfx1200` | Radeon RX 9060 XT | Verified |
 | `gfx1201` | Radeon RX 9070 XT | Verified |
 
-Both were tested on the ROCm 10.1 Windows package stack (tensor
+Both were tested on the ROCm 10.2 Windows package stack (tensor
 allocation, `torch.compile`, bf16 SDPA, backward, finite-value checks).
 
 > The installer detects the GPU vendor, not the AMD architecture. It may select
@@ -53,17 +53,15 @@ allocation, `torch.compile`, bf16 SDPA, backward, finite-value checks).
 The supported Windows ROCm environment is pinned to:
 
 - Python 3.13
-- PyTorch `2.14.0+rocm10.1.0`
-- torchvision `0.29.0a0+rocm10.1.0`
-- ROCm 10.1 device packages for `gfx1200` and `gfx1201`
-- ROCm SDK/devel `10.1.0` for the headers/tools used by Windows Triton
+- PyTorch `2.14.0+rocm10.2.0`
+- torchvision `0.29.0+rocm10.2.0`
+- ROCm 10.2 device packages for `gfx1200` and `gfx1201`
+- ROCm SDK/devel `10.2.0` for the headers/tools used by Windows Triton
 - `triton-windows` 3.8 for the Windows `torch.compile` runtime
 
-ROCm 10.1 validates PyTorch 2.14 on Windows
-([AMD release notes](https://rocm.docs.amd.com/en/docs-10.1.0/about/release-notes.html)).
-The torchvision `a0` suffix is the build published on AMD's stable index; this
-does not select a nightly index. The CUDA path still defaults to PyTorch 2.14
-and CUDA 13.2 (2.13 / 2.12 opt-in).
+ROCm 10.2 validates PyTorch 2.14 on Windows
+([AMD release notes](https://rocm.docs.amd.com/en/docs-10.2.0/about/release-notes.html)).
+The CUDA path still defaults to PyTorch 2.14 and CUDA 13.2 (2.13 / 2.12 opt-in).
 
 The SDK/devel package is installed inside the Python environment; a separate
 machine-wide ROCm SDK upgrade is not required for this setup.

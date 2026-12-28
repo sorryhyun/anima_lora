@@ -32,6 +32,7 @@ _SHARED = (
     "library.downloads",
     "library.int8",
     "library.lines",
+    "library.runtime.backend",
     "library.runtime.offloading",
     "library.runtime.blockswap",
     "library.runtime.device",

@@ -185,13 +185,13 @@ override-dependencies = [
 
 # uv resolves every wheel of a version from one wheel's metadata, and for the
 # ROCm torch it reads the linux_x86_64 wheel's, which pins a Linux-only
-# `triton==…+rocm10.1.0` that has no Windows wheel. This is the win_amd64
+# `triton==…+rocm10.2.0` that has no Windows wheel. This is the win_amd64
 # wheel's own METADATA (no triton; triton-windows comes from rocm-windows),
 # trimmed to the device extras rocm-windows selects. It replaces a blanket
 # `triton` override that also erased each cu132 torch's own triton pin.
 [[tool.uv.dependency-metadata]]
 name = "torch"
-version = "2.14.0+rocm10.1.0"
+version = "2.14.0+rocm10.2.0"
 requires-dist = [
     "filelock",
     "typing-extensions>=4.10.0",
@@ -200,12 +200,12 @@ requires-dist = [
     "networkx>=2.5.1",
     "jinja2",
     "fsspec>=0.8.5",
-    "rocm[libraries]~=10.1.0",
-    "rocm-bootstrap",
-    "amd-torch-device-gfx1200==2.14.0+rocm10.1.0 ; extra == 'device-gfx1200'",
-    "amd-torch-device-gfx12-0==2.14.0+rocm10.1.0 ; extra == 'device-gfx1200'",
-    "amd-torch-device-gfx1201==2.14.0+rocm10.1.0 ; extra == 'device-gfx1201'",
-    "amd-torch-device-gfx12-0==2.14.0+rocm10.1.0 ; extra == 'device-gfx1201'",
+    "rocm[libraries]~=10.2.0",
+    "rocm-bootstrap>=0.3.0",
+    "amd-torch-device-gfx1200==2.14.0+rocm10.2.0 ; extra == 'device-gfx1200'",
+    "amd-torch-device-gfx12-0==2.14.0+rocm10.2.0 ; extra == 'device-gfx1200'",
+    "amd-torch-device-gfx1201==2.14.0+rocm10.2.0 ; extra == 'device-gfx1201'",
+    "amd-torch-device-gfx12-0==2.14.0+rocm10.2.0 ; extra == 'device-gfx1201'",
 ]
 provides-extras = ["device-gfx1200", "device-gfx1201"]
 
@@ -235,7 +235,7 @@ torch = [
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
     { index = "pytorch-cu132", group = "torch-213" },
     { index = "pytorch-cu132", group = "torch-212" },
-    { index = "amd-rocm-101", group = "rocm-windows" },
+    { index = "amd-rocm-102", group = "rocm-windows" },
 ]
 torchvision = [
     { index = "pytorch-cu134", group = "fa2-sm120-215" },
@@ -248,11 +248,11 @@ torchvision = [
     { index = "pytorch-cu132", group = "fa2-sm120-fp32div" },
     { index = "pytorch-cu132", group = "torch-213" },
     { index = "pytorch-cu132", group = "torch-212" },
-    { index = "amd-rocm-101", group = "rocm-windows" },
+    { index = "amd-rocm-102", group = "rocm-windows" },
 ]
 
-# PyPI triton only: amd-rocm-101 is not explicit, and torch's `triton==3.8.0`
-# also matches its local `3.8.0+git….rocm…` builds.
+# PyPI triton only: amd-rocm-102 is not explicit, and torch's `triton==3.8.0` / `3.9.0`
+# also matches its local `3.x.0+git….rocm…` builds.
 triton = { index = "pypi" }
 
 [[tool.uv.index]]
@@ -280,7 +280,7 @@ explicit = true
 # This index also hosts the ROCm runtime/device packages pulled by the device
 # extras, so it cannot be explicit-only.
 [[tool.uv.index]]
-name = "amd-rocm-101"
+name = "amd-rocm-102"
 url = "https://stable.repo.amd.com/rocm/whl-next/"
 
 [tool.ruff.lint.per-file-ignores]
@@ -439,11 +439,10 @@ cuda-windows = [
 rocm-windows = [
     # Initial RDNA 4 path. AMD's device-all extra currently includes Linux-only
     # Instinct packages and cannot resolve on Windows, so select gfx120X only.
-    "torch[device-gfx1200,device-gfx1201]==2.14.0+rocm10.1.0 ; sys_platform == 'win32'",
-    # AMD's stable 10.1 index publishes this torchvision build with an a0 suffix.
-    "torchvision[device-gfx1200,device-gfx1201]==0.29.0a0+rocm10.1.0 ; sys_platform == 'win32'",
+    "torch[device-gfx1200,device-gfx1201]==2.14.0+rocm10.2.0 ; sys_platform == 'win32'",
+    "torchvision[device-gfx1200,device-gfx1201]==0.29.0+rocm10.2.0 ; sys_platform == 'win32'",
     # Windows Triton needs the SDK headers/tools as well as the runtime libraries.
-    "rocm[devel]==10.1.0 ; sys_platform == 'win32'",
+    "rocm[devel]==10.2.0 ; sys_platform == 'win32'",
     # AMD's Windows wheel metadata currently points at a Linux-only `triton`
     # distribution. The Windows package provides the same import/runtime used
     # by torch.compile in the working ROCm environment.

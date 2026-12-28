@@ -65,17 +65,23 @@ from library.runtime.fp16_linear import Norm16
 from library.int8 import QKV_TAG
 from library.lines.adapters import int8_proj_qkv
 from library.moss.requests import DEFAULT_SHIFT
+from library.runtime.backend import is_rocm
 from library.runtime.flash16 import FlashAttn16
 
-try:
-    from flash_attn import flash_attn_func
-except ImportError:
-    flash_attn_func = None
-try:
-    # the sm_120 build's fp16-input path: fp16 copies made here, fused into RoPE under compile
-    from flash_attn import flash_attn_f16in_func, flash_attn_f16in_takes
-except ImportError:
-    flash_attn_f16in_func = flash_attn_f16in_takes = None
+flash_attn_func = None
+flash_attn_f16in_func = flash_attn_f16in_takes = None
+# On ROCm, stay on PyTorch SDPA (AOTriton) by default even if a stock flash_attn
+# package is present in the environment; set ANIMA_ROCM_FLASH=1 to opt in.
+if not is_rocm(torch) or os.environ.get("ANIMA_ROCM_FLASH") == "1":
+    try:
+        from flash_attn import flash_attn_func
+    except ImportError:
+        flash_attn_func = None
+    try:
+        # the sm_120 build's fp16-input path: fp16 copies made here, fused into RoPE under compile
+        from flash_attn import flash_attn_f16in_func, flash_attn_f16in_takes
+    except ImportError:
+        flash_attn_f16in_func = flash_attn_f16in_takes = None
 
 # Wheel 261222 on: the kernel writes O in the dtype asked for.
 _F16IN_OUT_DTYPE = (
@@ -223,6 +229,13 @@ def _attention(
                 # bf16 where the wheel has no out_dtype
                 return flash_attn_f16in_func(q, k, v, **extra).to(v.dtype).flatten(2)
             return flash_attn_func(q, k, v).flatten(2)
+        if fp16_values and is_rocm(torch) and v.is_cuda and v.dtype == torch.float32:
+            # _FP16_VALUES stores fp16-quantized Q/K/V in fp32 containers for FlashAttn16;
+            # on ROCm SDPA has no flash kernel for fp32 and falls back to O(L^2) math
+            # attention (18+ GB spill / ~200x slower). Match the non-FlashAttn16 FA2
+            # fallback above (bf16 SDPA -> fp32 out).
+            q, k, v = (t.to(torch.bfloat16) for t in (q, k, v))
+            return _sdpa(q, k, v, mask).float().flatten(2)
         return _sdpa(q, k, v, mask).flatten(2)
 
     if not ref_isolate or ref_start is None:
