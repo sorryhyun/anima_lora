@@ -4,7 +4,7 @@
 #
 #   make daemon-run ARGS="--stall-timeout 900 scripts/moss/train.py --config configs/moss/i2i/colorize/train.toml"
 #
-# Memory: swap_text's plan (its train.toml); with int8_save on, fp16 blocks do not fit (measured on sanitize's cache).
+# Memory: swap 36, budget 0.07; with int8_save on, fp16 blocks do not fit (measured on sanitize's cache).
 # moss_colorize_v5 ran bf16 blocks at swap 34, budget 0.15: 374 min at 2.2 s/step, peak 13.8 GB.
 
 cache = "post_image_dataset/moss/i2i_colorize_control_1k"

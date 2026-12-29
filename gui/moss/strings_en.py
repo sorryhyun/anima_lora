@@ -54,7 +54,7 @@ UI: dict[str, str] = {
     "blocks_to_swap, which stay editable under Advanced.",
     "model_help_i2i": "The DiT to train (base / sft) and how it runs. bf16 (default "
     "here): this task's measured settings. int8: swap 36 at budget 0.07 with "
-    "int8_save off, the plan the swap_text config trains on; sanitize's largest sample "
+    "int8_save off, the plan the colorize config trains on; sanitize's largest sample "
     "peaks at 10.8 GB over six steps. It refuses loha. Changing between them sets int8, "
     "stream, block_dtype, ema_card, blocks_to_swap, swap_h2d_only, "
     "activation_memory_budget and int8_save, which stay "

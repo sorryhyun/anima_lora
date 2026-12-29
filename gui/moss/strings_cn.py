@@ -47,7 +47,7 @@ UI: dict[str, str] = {
     "就近舍入。不能用 loha 和块交换。bf16：1024² 下 10.7 GiB。切换时会同时改动 int8、stream "
     "和 blocks_to_swap，这些值仍可在高级中调整。",
     "model_help_i2i": "要训练的 DiT（base / sft）及其运行方式。bf16（此处默认）：此任务"
-    "实测过的设置。int8：swap 36、budget 0.07、关闭 int8_save，与 swap_text 配置相同；"
+    "实测过的设置。int8：swap 36、budget 0.07、关闭 int8_save，与 colorize 配置相同；"
     "sanitize 最大的样本在 6 步内峰值为 10.8 GB。不能用 loha。切换时会同时改动 int8、stream、"
     "block_dtype、ema_card、blocks_to_swap、swap_h2d_only、activation_memory_budget 和 int8_save，这些值仍可在"
     "高级中调整。",

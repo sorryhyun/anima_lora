@@ -80,27 +80,28 @@ prompt names.
   splits Hangul into syllable tokens (in our private runs the wrong Korean syllables followed
   the default byte split, not the epoch count); the
   LoRA stamps it and `generate` follows the stamp.
-- **Train.** `ref_timestep = 0`, `ref_isolate = true`, init from the copy block
-  (`init_lora`, `mod_rank 16`).
+- **Train.** `ref_timestep = 0`, `ref_isolate = true`, rank 64, init from the copy block joined
+  with a lettering block (`init_lora`, `mod_rank 16`); 2 epochs at 1 MP, then 1 at 1.44 MP.
 - **Generate.** The page's own caption (or a hand-written one) as `--prompt`, `--width` /
   `--height` at the page size so the bboxes land where they were measured.
 
 ## ComfyUI
 
-[ComfyUI-MOSS-Toolkit](https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit) 0.7.0 or later,
+[ComfyUI-MOSS-Toolkit](https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit) 0.15.0 or later,
 `example_workflows/moss-i2i-<task>.json`:
 
 ```
 MOSS-Image Loader ─ MODEL ─ MOSS i2i Reference (LoRA, task auto) ─────────────── MODEL ─┐
                   ─ CLIP ─┬ CLIP Text Encode (Caption Helper, task sanitize) ── positive ┤
                           └ CLIP Text Encode ("") ──────────────────────────── negative ┤ MOSS Spectrum KSampler
-                  ─ VAE ──── MOSS i2i Reference ────────────────────────────── LATENT ──┘ (30 steps, CFG 4, skip 22)
+                  ─ VAE ──── MOSS i2i Reference ────────────────────────────── LATENT ──┘ (50 steps, CFG 3, skip 22)
 Load Image → Reference.image
 ```
 
 The Caption Helper needs no image and registers only when `anime-tools` is installed in
-ComfyUI's environment. For swap_text the layout-JSON prompt is the positive (typed into
-`CLIP Text Encode`, or through Caption Helper `task layout`, which passes it through). LoRA +
+ComfyUI's environment. For swap_text the layout-JSON prompt goes through Caption
+Helper `task swap_text` with the CLIP connected, and its `conditioning` output is the positive: it
+splits Hangul into the syllable tokens the LoRA reads, which `CLIP Text Encode` does not. LoRA +
 workflow per task: `sorryhyun/MOSS-I2I-LORAs` on the Hub.
 
 Ref forward: `library/moss/model.py` (`ref=`, `_ref_only`, `ref_rows`, `RefCache`); the
