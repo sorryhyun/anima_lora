@@ -51,7 +51,7 @@ class QKVSave(CustomGraphPass):
     def __call__(self, graph: torch.fx.Graph) -> None:
         forward_ops = {
             getattr(torch.ops.int8_train, name).default
-            for name in ("proj", "linear_stream", "linear_full", "linear_fwd", "mm16")
+            for name in ("proj", "proj16", "linear_stream", "linear_full", "linear_fwd", "mm16")
         }
         for node in graph.nodes:
             if node.target in forward_ops and node.meta.get("custom", {}).get(QKV_TAG):

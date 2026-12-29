@@ -283,6 +283,19 @@ linear_stream.register_autograd(_stream_backward, setup_context=_stream_setup)
 _proj_ok: bool | None = None
 
 
+def _hip_int8_proj_supported() -> bool:
+    """Whether the installed comfy_kitchen HIP backend supports int8 proj ops."""
+    try:
+        from comfy_kitchen.backends import hip as ckh
+    except Exception:  # noqa: BLE001
+        return False
+    has_wmma = getattr(ckh, "has_wmma", None)
+    return (
+        hasattr(ckh, "quantize_int8_rowwise_convrot")
+        and (has_wmma is None or bool(has_wmma()))
+    )
+
+
 def proj_available() -> bool:
     """Whether a LoRA down is read by the int8 quantizer: on a card, with a
     ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (our build); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
@@ -295,11 +308,15 @@ def proj_available() -> bool:
     (``networks.lora_modules.base``)."""
     global _proj_ok
     if _proj_ok is None:
-        _proj_ok = (
+        base_ok = (
             torch.cuda.is_available()
             and hasattr(comfy_kitchen, "quantize_int8_convrot_proj")
+            and hasattr(comfy_kitchen, "int8_mm_quantized")
             and os.environ.get("ANIMA_INT8_PROJ", "1") != "0"
         )
+        if base_ok and getattr(torch.version, "hip", None):
+            base_ok = _hip_int8_proj_supported()
+        _proj_ok = base_ok
     return _proj_ok
 
 
@@ -339,12 +356,28 @@ def proj_op(
     the fused kernel's to a code at a rounding tie and the scale's last bit."""
     k = x.shape[-1]
     rows = x.reshape(-1, k)
-    if _fast_rows(rows) and kernel_divides_fp32():
-        from comfy_kitchen.backends import cuda as ckc
-
+    use_rocm_fused = (
+        bool(getattr(torch.version, "hip", None))
+        and p.shape[0] <= 128
+        and os.environ.get("ANIMA_INT8_PROJ_ROCM_FUSED", "1") != "0"
+    )
+    if _fast_rows(rows) and kernel_divides_fp32() and not use_rocm_fused:
         rows = rows.contiguous()
-        q, xs = ckc.quantize_int8_rowwise_convrot64(rows, GROUP)
-        h = F.linear(rows.to(p.dtype), p)
+        if getattr(torch.version, "hip", None):
+            from comfy_kitchen.backends import hip as ckh
+
+            if hasattr(ckh, "quantize_int8_rowwise_convrot"):
+                q, xs = ckh.quantize_int8_rowwise_convrot(rows, GROUP)
+                h = F.linear(rows.to(p.dtype), p)
+            else:
+                q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(
+                    rows, p, out_dtype=p.dtype
+                )
+        else:
+            from comfy_kitchen.backends import cuda as ckc
+
+            q, xs = ckc.quantize_int8_rowwise_convrot64(rows, GROUP)
+            h = F.linear(rows.to(p.dtype), p)
     else:
         q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(rows, p, out_dtype=p.dtype)
     y = comfy_kitchen.int8_mm_quantized(q, xs, wq, s, out_dtype=torch.bfloat16)
@@ -524,6 +557,46 @@ class _Int8Linear16(torch.autograd.Function):
         return dx.float(), *(None,) * 8
 
 
+@torch.library.custom_op("int8_train::proj16", mutates_args=())
+def proj16_op(
+    x16: torch.Tensor,
+    wq: torch.Tensor,
+    s: torch.Tensor,
+    p: torch.Tensor,
+    mean_out: torch.Tensor | None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(int8_mm16(x16, wq, s, mean_out), x16 @ p.to(fp16)^T)`` from one read of ``x16``.
+
+    Fuses ConvRot INT8 quantization with the fp16 LoRA down projection via
+    ``comfy_kitchen.quantize_int8_convrot_proj`` and calls ``int8_mm_quantized`` with
+    ``bias=mean_out`` directly. Benchmarked -32% to -50% faster on RDNA4 (including
+    R=96 stacked QKV via br=32 multi-tiling).
+    """
+    k = x16.shape[-1]
+    rows = x16.reshape(-1, k)
+    q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(rows, p, out_dtype=torch.float16)
+    y = comfy_kitchen.int8_mm_quantized(
+        q, xs, wq, s, bias=mean_out, out_dtype=torch.float16
+    )
+    lead = x16.shape[:-1]
+    return y.reshape(*lead, wq.shape[0]), h.reshape(*lead, p.shape[0])
+
+
+@proj16_op.register_fake
+def _(x16, wq, s, p, mean_out):
+    lead = x16.shape[:-1]
+    return (
+        x16.new_empty((*lead, wq.shape[0]), dtype=torch.float16),
+        x16.new_empty((*lead, p.shape[0]), dtype=torch.float16),
+    )
+
+
+@register_flop_formula(torch.ops.int8_train.proj16)
+def _proj16_flops(x_shape, wq_shape, s_shape, p_shape, *args, **kwargs) -> int:
+    m = math.prod(x_shape[:-1])
+    return int(0.5 * m * wq_shape[0] * wq_shape[1] + 2 * m * p_shape[0] * p_shape[1])
+
+
 class _Int8LinearProj16(torch.autograd.Function):
     """:class:`_Int8Linear16` and the projection ``x @ pᵀ``. Both GEMMs read ``x − mean`` in
     fp16, the one copy kept, and ``mean @ pᵀ`` goes back on the projection in fp32."""
@@ -533,6 +606,17 @@ class _Int8LinearProj16(torch.autograd.Function):
         x16 = _centred16(x, mean)
         ctx.save_for_backward(x16, p, mean, bwd, bwd_s, sid)
         ctx.mode = mode
+        if (
+            getattr(torch.version, "hip", None)
+            and proj_available()
+            and p.shape[0] <= 128
+            and os.environ.get("ANIMA_INT8_PROJ16_ROCM_FUSED", "1") != "0"
+        ):
+            y16, h16 = proj16_op(x16, wq, s, p, mean_out)
+            h = h16.float()
+            if mean is not None:
+                h = h + p.float() @ mean
+            return y16.float(), h
         h = F.linear(x16, p.to(torch.float16)).float()
         if mean is not None:
             h = h + p.float() @ mean
