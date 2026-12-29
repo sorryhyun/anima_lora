@@ -41,6 +41,7 @@ Run before bumping a node version / publishing:
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import shutil
@@ -299,6 +300,10 @@ def build_pixel_vendor() -> None:
 
 
 def main() -> None:
+    # Takes no options; parsing makes --help or a typo stop before any tree is written.
+    argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    ).parse_args()
     build_hydralora_vendor()
     build_trainer_vendor()
     build_spectrum_vendor()
