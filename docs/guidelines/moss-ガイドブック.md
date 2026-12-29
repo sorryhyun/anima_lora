@@ -208,7 +208,7 @@ bf16 構成（swap 36、budget 0.5、`swap_h2d_only`、`expandable_segments`、�
 
 | 症状 | 対処 |
 |---|---|
-| 学習中にメモリ不足 | Advanced: `blocks_to_swap 36`（int8 構成でピークが 0.6 GB 下がり、速度は同じ）、`block_dtype bf16`（1.2 GB 減）、`activation_memory_budget 0.1`（2 GB 減、2–4% 遅い）、`activation_memory_budget 0.05`（2.9 GB 減、10% 遅い）、または `grad_checkpointing` オン（int8 構成でピーク 9.61 GB、18% 遅い）。それでも駄目なら `blocks_to_swap 24` の bf16 構成（§4.2）、または `tune_swap.py` を実行。この構成では LoKr/LoHa は 24 / 0.1 が必要 |
+| 学習中にメモリ不足 | Advanced: `blocks_to_swap 36`（int8 構成でピークが 0.6 GB 下がり、速度は同じ）、`activation_memory_budget 0.1`（2 GB 減、2–4% 遅い）、`activation_memory_budget 0.05`（2.9 GB 減、10% 遅い）、または `grad_checkpointing` オン（int8 構成でピーク 9.61 GB、18% 遅い）。それでも駄目なら `blocks_to_swap 24` の bf16 構成（§4.2）、または `tune_swap.py` を実行。この構成では LoKr/LoHa は 24 / 0.1 が必要 |
 | `int8 base: loha builds W + ΔW` | int8 ベースは LoHa を扱えません。bf16 構成（§4.2）を使ってください |
 | スタイルが弱すぎる | エポックを増やす（計測した学習は 20）。プロンプトの絵師タグがキャプションと同じ表記か、`prompt_format` が `caption_format` と一致しているかを確認 |
 | スタイルが強すぎる、セットのサインやウォーターマークが出る、どの画像も同じ構図になる | 早いエポックの `_e<N>` チェックポイントをテストするか、`lora_multiplier` を下げる。サインを写し始めたのは実効 lr を上げた設定。`lr 2e-5` を試してください |

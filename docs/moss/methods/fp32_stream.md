@@ -67,8 +67,9 @@ output and the LoRA's forward GEMMs in fp16, with the input means on Base. It ne
 `block_dtype` and loads anywhere a bf16 one does.
 
 The prediction sits at 0.82 of the bf16 blocks' distance from fp32. A step took 10 % longer before the
-LoRA up's backward moved to bf16, which halved the extra time of a pass, and the peak is 1.2 GB
-higher (12.59 against 13.80 GB at swap 20, budget 0.4, 4,551 tokens; `--block_dtype bf16` takes it back). Whether the trained LoRA is better has not been compared.
+LoRA up's backward moved to bf16, which halved the extra time of a pass. The peak is level:
+12.8 GB against 12.7 on bf16 (`lora.toml`, 12 steps, FlashAttention wheel `261229`). On an older wheel it is 1.2 GB higher, since
+a compiled block saved FA2's output twice. Whether the trained LoRA is better has not been compared.
 
 A gradient takes its output's dtype, and a small one is zero in fp16. So each fp16 value is handed on in
 fp32 and kept for the backward in fp16 (`dit_int8.base.train_blocks_fp16_`, `library/runtime/fp16_linear.py`,

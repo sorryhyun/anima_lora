@@ -208,7 +208,7 @@ The sampler defaults come from MOSS's reference pipeline.
 
 | Symptom | What to do |
 |---|---|
-| Out of memory in training | Advanced: `blocks_to_swap 36` (0.6 GB off the peak on the int8 plan, same speed), `block_dtype bf16` (1.2 GB off), `activation_memory_budget 0.1` (2 GB off, 2–4% slower), `activation_memory_budget 0.05` (2.9 GB off, 10% slower), or `grad_checkpointing` on (9.61 GB peak on the int8 plan, 18% slower). Then the bf16 plan (§4.2) with `blocks_to_swap 24`, or run `tune_swap.py`; on it LoKr/LoHa need 24 / 0.1 |
+| Out of memory in training | Advanced: `blocks_to_swap 36` (0.6 GB off the peak on the int8 plan, same speed), `activation_memory_budget 0.1` (2 GB off, 2–4% slower), `activation_memory_budget 0.05` (2.9 GB off, 10% slower), or `grad_checkpointing` on (9.61 GB peak on the int8 plan, 18% slower). Then the bf16 plan (§4.2) with `blocks_to_swap 24`, or run `tune_swap.py`; on it LoKr/LoHa need 24 / 0.1 |
 | `int8 base: loha builds W + ΔW` | The int8 base does not run LoHa: use the bf16 plan (§4.2) |
 | Style too weak | More epochs (the measured run used 20). Check the prompt carries the artist tag spelled as in the captions, and that `prompt_format` matches `caption_format` |
 | Style too strong, the set's signature or watermark shows up, every image has the same composition | Test an earlier `_e<N>` checkpoint or lower `lora_multiplier`. A higher effective lr is what started copying the signature; try `lr 2e-5` |

@@ -208,7 +208,7 @@ bf16 구성(swap 36, budget 0.5, `swap_h2d_only`, `expandable_segments`, 랭크 
 
 | 증상 | 조치 |
 |---|---|
-| 학습 중 메모리 부족 | Advanced: `blocks_to_swap 36` (int8 구성에서 peak 0.6 GB 감소, 속도 동일), `block_dtype bf16` (1.2 GB 감소), `activation_memory_budget 0.1` (2 GB 감소, 2–4% 느림), `activation_memory_budget 0.05` (2.9 GB 감소, 10% 느림), 또는 `grad_checkpointing` 켬 (int8 구성에서 peak 9.61 GB, 18% 느림). 그다음 `blocks_to_swap 24` 의 bf16 구성(§4.2), 또는 `tune_swap.py` 실행. 이 구성에서 LoKr/LoHa는 24 / 0.1 필요 |
+| 학습 중 메모리 부족 | Advanced: `blocks_to_swap 36` (int8 구성에서 peak 0.6 GB 감소, 속도 동일), `activation_memory_budget 0.1` (2 GB 감소, 2–4% 느림), `activation_memory_budget 0.05` (2.9 GB 감소, 10% 느림), 또는 `grad_checkpointing` 켬 (int8 구성에서 peak 9.61 GB, 18% 느림). 그다음 `blocks_to_swap 24` 의 bf16 구성(§4.2), 또는 `tune_swap.py` 실행. 이 구성에서 LoKr/LoHa는 24 / 0.1 필요 |
 | `int8 base: loha builds W + ΔW` | int8 베이스는 LoHa를 지원하지 않습니다. bf16 구성(§4.2)을 쓰세요 |
 | 스타일이 너무 약함 | 에폭을 늘립니다 (측정한 학습은 20). 프롬프트에 캡션과 같은 철자의 작가 태그가 있는지, `prompt_format` 이 `caption_format` 과 같은지 확인 |
 | 스타일이 너무 강함, 세트의 서명·워터마크가 나옴, 모든 이미지 구도가 같음 | 앞 에폭의 `_e<N>` 체크포인트를 테스트하거나 `lora_multiplier` 를 낮춥니다. 서명을 베끼기 시작한 것은 실효 lr을 올렸을 때였음; `lr 2e-5`를 시도해 보세요 |

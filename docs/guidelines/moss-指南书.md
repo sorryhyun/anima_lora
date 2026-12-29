@@ -208,7 +208,7 @@ bf16 方案（swap 36，budget 0.5，`swap_h2d_only`，`expandable_segments`，�
 
 | 现象 | 处理 |
 |---|---|
-| 训练时显存不足 | 高级：`blocks_to_swap 36`（int8 方案上峰值降低 0.6 GB，速度不变）、`block_dtype bf16`（降低 1.2 GB）、`activation_memory_budget 0.1`（峰值降低 2 GB，慢 2–4%）、`activation_memory_budget 0.05`（峰值降低 2.9 GB，慢 10%），或开启梯度检查点（int8 方案上峰值 9.61 GB，慢 18%）。再不行用 `blocks_to_swap 24` 的 bf16 方案（§4.2），或运行 `tune_swap.py`；在该方案上 LoKr/LoHa 需要 24 / 0.1 |
+| 训练时显存不足 | 高级：`blocks_to_swap 36`（int8 方案上峰值降低 0.6 GB，速度不变）、`activation_memory_budget 0.1`（峰值降低 2 GB，慢 2–4%）、`activation_memory_budget 0.05`（峰值降低 2.9 GB，慢 10%），或开启梯度检查点（int8 方案上峰值 9.61 GB，慢 18%）。再不行用 `blocks_to_swap 24` 的 bf16 方案（§4.2），或运行 `tune_swap.py`；在该方案上 LoKr/LoHa 需要 24 / 0.1 |
 | `int8 base: loha builds W + ΔW` | int8 基座不支持 LoHa：请使用 bf16 方案（§4.2） |
 | 风格太弱 | 增加轮数（实测训练用 20）。确认提示词中的画师标签与标注写法一致，`prompt_format` 与 `caption_format` 一致 |
 | 风格太强、出现数据集的签名或水印、所有图构图相同 | 测试更早的 `_e<N>` 检查点，或降低 LoRA 强度（`lora_multiplier`）。开始复制签名的正是提高了有效学习率的那一组；可尝试 `lr 2e-5` |

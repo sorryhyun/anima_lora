@@ -1163,7 +1163,7 @@ class TrainRequest(Request):
         "base generation runs, with the calibrated input means off each kernel's input on "
         "Base (GenerateRequest.int8_mean), and gradients arrive in fp32. It needs the int8 "
         "base and stream fp32; without them the run trains in bf16 and says so. bf16 takes "
-        "about 1.2 GB less. Stamped in the LoRA. docs/moss/methods/fp32_stream.md",
+        "about 0.1 GB less. Stamped in the LoRA. docs/moss/methods/fp32_stream.md",
         choices=("bf16", "fp16"),
         advanced=True,
     )

@@ -108,7 +108,8 @@ drops 4.2 GB, for at most 0.03 s/step more
 0.01–0.02 s/step.** At swap 0, 0.3 is the fastest budget that runs on 16 GB on both sets
 above, 2–4% faster than 0.1. Below 16 GB run 0.1. At swap 0 budget 0.4 OOMs on `ama_mitsuki_layout`, and
 0.5 does not fit even with `stream`. The default is 0.4 at swap 30: with fp16 blocks 12.70 GB on a 4,551-token
-sample and 1.4 GB free, against 13.80 GB and 0.3 GB at swap 20, at the same speed.
+sample and 1.4 GB free, against 13.80 GB and 0.3 GB at swap 20, at the same speed (wheel `261222`; `261229`
+takes about 1.1 GB off a run with fp16 blocks).
 
 `--act_offload_blocks N` keeps the saved activations of the first N blocks in pinned host RAM. It pays on
 i2i pairs with a full-size reference, whose activations force a low budget. swap_text at rank 64 on
