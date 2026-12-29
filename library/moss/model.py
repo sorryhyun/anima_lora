@@ -230,10 +230,11 @@ def _attention(
                 return flash_attn_f16in_func(q, k, v, **extra).to(v.dtype).flatten(2)
             return flash_attn_func(q, k, v).flatten(2)
         if fp16_values and is_rocm(torch) and v.is_cuda and v.dtype == torch.float32:
-            # _FP16_VALUES stores fp16-quantized Q/K/V in fp32 containers for FlashAttn16;
-            # on ROCm SDPA has no flash kernel for fp32 and falls back to O(L^2) math
-            # attention (18+ GB spill / ~200x slower). Match the non-FlashAttn16 FA2
-            # fallback above (bf16 SDPA -> fp32 out).
+            # _FP16_VALUES stores fp16-quantized Q/K/V in fp32 containers for FlashAttn16.
+            # On ROCm SDPA, FLASH_ATTENTION rejects fp32 and dispatches to AOTriton's
+            # fp32 memory-efficient kernel (~25x slower on RDNA4 + ~2x activation bytes).
+            # Cast to bf16 (not fp16, whose backward dO underflows without loss scaling)
+            # to match the non-FlashAttn16 FA2 fallback above.
             q, k, v = (t.to(torch.bfloat16) for t in (q, k, v))
             return _sdpa(q, k, v, mask).float().flatten(2)
         return _sdpa(q, k, v, mask).flatten(2)
