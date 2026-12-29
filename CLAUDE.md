@@ -191,7 +191,7 @@ routing axes: `lora-routing` skill).
 - `--stream fp32|bf16` (fp32 by default; `STREAM=bf16` on `test` / `gen`, `stream` in
   `configs/base.toml` for training) runs the stream, modulation, q / k norms, RoPE, embedder and
   head in fp32 around the block GEMMs; a seed renders differently on each. The block GEMMs are fp16
-  on our FA2 wheel (`--block_dtype bf16` in training takes 0.5 GB less; turbo is bf16 by default), bf16 elsewhere. EasyControl stays on bf16, with a warning. `library/anima/stream.py`, `docs/anima/optimizations/fp32_stream.md`.
+  on our FA2 wheel (turbo training is bf16 by default), bf16 elsewhere. EasyControl stays on bf16, with a warning. `library/anima/stream.py`, `docs/anima/optimizations/fp32_stream.md`.
 - `--decoder pixel_head` (`PIXEL=1` on `test` / `gen`, also with `TURBO=1`) decodes with the pixel head
   (`library/anima/pixel_head.py`, catalog `anima_pixel_head`) instead of the VAE; trained at
   shift-3 Euler 20–50 steps and the 4-step turbo, warns elsewhere. `docs/anima/inference/pixel_head.md`.

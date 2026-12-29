@@ -15,7 +15,7 @@ OvisOCR3's LM full attention). The wheel URLs in ``pyproject.toml`` must come fr
 (``tests/test_rocm_backend.py`` checks).
 """
 
-TAG = "261222"
+TAG = "261229"
 # A release named by date leaves the torch floor out of the wheel's file name: the stable-ABI
 # build loads on every torch from this minor up.
 TORCH_FLOOR = "2.12"

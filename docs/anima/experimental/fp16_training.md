@@ -3,11 +3,10 @@
 `block_dtype = "fp16"` trains a LoRA with the frozen block linears and FlashAttention's output in fp16
 instead of bf16. fp16 keeps 3 more bits at the same size, so the LoRA's gradient lands closer to what
 fp32 would give, and the LoRA trains on the blocks that generation runs. It is the default for LoRA
-training (`configs/base.toml`); blind picks between trained LoRAs read level with bf16, which is
-cheaper:
+training (`configs/base.toml`); blind picks between trained LoRAs read level with bf16. To go back:
 
 ```bash
-make lora ARGS="--block_dtype bf16"    # 0.5 GB and about 2 % of the step less
+make lora ARGS="--block_dtype bf16"    # the same step within about 1 %, 0.5 GB more
 ```
 
 | needs | why |
@@ -47,7 +46,7 @@ minus a calibrated mean, as generation does ([int8.md](../optimizations/int8.md)
 base it is generated on. `kv_proj`, the norms and FlashAttention are as above, and the backward's int8
 kernel reads its gradient in bf16 with a scale per row, so it needs no 2^16.
 
-Distance from fp32 at the first step, median of 18 states, a rank 32 LoRA:
+Distance from fp32 at the first step, median of 18 states, a rank 32 LoRA (peaks on a wheel before `261229`):
 
 | | prediction | gradient, blocks 0 – 6 | 7 – 13 | 14 – 20 | 21 – 27 | step | peak |
 |---|--:|--:|--:|--:|--:|--:|--:|
@@ -66,7 +65,11 @@ These are with int8 off.
 | | bf16 | fp16 |
 |---|--:|--:|
 | step | 509 ms | 518 ms |
-| peak VRAM | 13.4 GB | 13.9 GB |
+| peak VRAM, wheels before `261229` | 13.4 GB | 13.9 GB |
+| peak VRAM, `261229`, default preset | 14.7 GB | 14.1 GB |
+| the same with `blocks_to_swap = 20` | 11.9 GB | 11.4 GB |
+
+Up to `261222` the backward cast the fp16 output to bf16, and a compiled block then saved both copies.
 
 **Gradient.** Distance of the LoRA gradient at the first step from fp32's, median of 18 states:
 
@@ -89,5 +92,5 @@ The arithmetic error does fall, and it does not show in the pictures.
 
 ## When to turn it off
 
-It does no harm we could measure, for about 2 % of the step time and 0.5 GB, and keeps the numerics as
-close to fp32 as the card allows. For speed or VRAM, take bf16 or [int8](../optimizations/int8.md).
+It does no harm we could measure and keeps the numerics as close to fp32 as the card allows. On a wheel
+before `261229` bf16 takes 0.5 GB less. For speed or VRAM, take [int8](../optimizations/int8.md).
