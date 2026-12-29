@@ -241,7 +241,7 @@ TRAINER_PACKS: tuple[Pack, ...] = (
 
 # Package packs the trainer does not offer: not listed, resolved or downloaded
 # from here.
-HIDDEN_PACKS: tuple[str, ...] = ()
+HIDDEN_PACKS: tuple[str, ...] = ("translate",)
 
 PACKS: tuple[Pack, ...] = (
     *TRAINER_PACKS,

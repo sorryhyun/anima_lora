@@ -140,7 +140,7 @@ def home(monkeypatch, tmp_path):
         exclusive_groups=frozenset({"hair_color"}),
         tag_to_group={"red hair": "hair_color", "blue hair": "hair_color"},
     )
-    monkeypatch.setattr(ocr, "_load", lambda _req, _dir: h)
+    monkeypatch.setattr(ocr, "_load", lambda _req, _dir, _images: h)
     monkeypatch.setattr(
         detector,
         "build_detect_fn",
