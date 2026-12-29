@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -72,7 +73,8 @@ def edit_regions(
         req.region_weight if req.region_weight_end is None else req.region_weight_end
     )
     regions = {}
-    if req.region_weight == 1.0 and region_end == 1.0 and req.rest_weight == 1.0:
+    weights = (req.region_weight, region_end, req.rest_weight, req.region_detail_weight)
+    if all(w == 1.0 for w in weights):
         return regions, region_end
     for s in samples:
         latent, _, _, ref = get(s)
@@ -88,6 +90,7 @@ def edit_regions(
     print(
         f"edit region: x{req.region_weight}"
         f"{f' -> x{region_end}' if region_end != req.region_weight else ''}"
+        f"{f', its detail x{req.region_detail_weight} on top' if req.region_detail_weight != 1 else ''}"
         f", rest x{req.rest_weight}, threshold "
         f"{req.region_threshold}, min {req.region_min_tokens} tokens, dilate "
         f"{req.region_dilate}; area median {100 * area[len(area) // 2]:.2f}% "
@@ -457,6 +460,15 @@ def ema_plan(req: TrainRequest, updates: int) -> tuple[list[float], list[float]]
     return spans, [ema_decay(s, updates) for s in spans]
 
 
+def outline_off_on_i2i(req: TrainRequest, n_refs: int, n_samples: int) -> TrainRequest:
+    """``req`` with ``outline_loss_weight`` 1 where every sample has a reference, so the
+    log and the config show the loss that trains."""
+    if req.outline_loss_weight == 1 or n_refs < n_samples:
+        return req
+    print("outline_loss_weight off: every sample has a reference latent", flush=True)
+    return replace(req, outline_loss_weight=1.0)
+
+
 def run_metadata(
     req: TrainRequest,
     *,
@@ -557,6 +569,8 @@ def run_metadata(
         )
         if region_end != req.region_weight:
             meta["region_weight_end"] = region_end
+        if req.region_detail_weight != 1:
+            meta["region_detail_weight"] = req.region_detail_weight
     if req.tone_weight:
         meta.update(
             tone_weight=req.tone_weight,

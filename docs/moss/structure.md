@@ -150,7 +150,7 @@ v^\star = \varepsilon - x_0,\qquad
 \mathcal{L} = \big\|\, v_\theta(x_t,\ 1000\sigma,\ c) - v^\star \big\|_2^2
 $$
 
-averaged over image tokens and channels, with **no σ / SNR weighting**. i2i recipes can weight the edited tokens (`region_weight`) and the copied ones (`rest_weight`) apart.
+averaged over image tokens and channels, with **no σ / SNR weighting**. i2i recipes can weight the edited tokens (`region_weight`) and the copied ones (`rest_weight`) apart, and on the edited ones the fine strokes (`region_detail_weight`: the latent's principal directions 33 – 128).
 
 σ follows the final pretraining interval (`training/data.py::sample_sigma`): $Z \sim \mathcal{N}(\mu, s^2)$ with $\mu = -1.09$, $s = 0.95$; $S = 1 - \text{sigmoid}(Z)$ truncated to $S \le 0.95$ and rescaled onto the grid $\{1/1000, \dots, 1\}$ ($\sigma = \lceil 1000 S / 0.95 \rceil / 1000$), mixed with 1 % discrete uniform. Shift 1, no resolution shift: that interval trained at area ≤ 1024², the size the cache targets.
 

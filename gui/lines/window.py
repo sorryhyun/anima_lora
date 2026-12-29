@@ -173,11 +173,17 @@ def _base_type(f: dataclasses.Field) -> type:
 
 class RequestForm(QWidget):
     """One widget per request field; ``request()`` reads them back typed.
-    Clicking a field label calls ``help_cb(label, help_text)``."""
+    Clicking a field label calls ``help_cb(label, help_text)``. The fields of
+    the other ``task`` are left out, at their default in the request."""
 
-    def __init__(self, cls, help_cb: Callable[[str, str], None], parent=None):
+    def __init__(
+        self, cls, help_cb: Callable[[str, str], None], parent=None, task="t2i"
+    ):
         super().__init__(parent)
         self.cls = cls
+        self.fields = [
+            f for f in dataclasses.fields(cls) if f.metadata.get("task") in (None, task)
+        ]
         self.widgets: dict[str, QWidget] = {}
         self._help: dict[str, str] = {}
         self._help_cb = help_cb
@@ -193,7 +199,7 @@ class RequestForm(QWidget):
         advanced_inner.setVisible(False)
         advanced_box.toggled.connect(advanced_inner.setVisible)
 
-        for f in dataclasses.fields(cls):
+        for f in self.fields:
             label, help_text = field_text(f, cls)
             widget, row = self._make(f)
             widget.setToolTip(help_text)
@@ -285,7 +291,7 @@ class RequestForm(QWidget):
     def request(self):
         """The typed request, or ``None`` after warning about a bad number."""
         values = {}
-        for f in dataclasses.fields(self.cls):
+        for f in self.fields:
             w = self.widgets[f.name]
             if isinstance(w, QCheckBox):
                 values[f.name] = w.isChecked()

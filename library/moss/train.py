@@ -21,7 +21,8 @@ Objective (report App. A.2): ``z_σ = (1−σ)·z0 + σ·ε``, the DiT predicts
 ``region_weight`` / ``rest_weight`` off 1 (i2i, full-size reference) each token's
 error is multiplied before the mean: ``region_weight`` on the tokens the edit
 changes (``edit_region``, moving linearly to ``region_weight_end`` by the last
-step), ``rest_weight`` on the copied ones.
+step), ``rest_weight`` on the copied ones. ``region_detail_weight`` multiplies, on the
+edited tokens, the error outside the latent's 32 largest principal directions.
 
 Two ways to push the training signal through the DiT's caption-row reads instead
 of the prompt-independent shift a style set invites (seen in our private experiments):
@@ -317,6 +318,7 @@ def train(
             f"{ref_tok[0]}-{ref_tok[-1]} tokens",
             flush=True,
         )
+    req = setup.outline_off_on_i2i(req, n_refs, len(samples))
     joint = max(s.n_img + s.n_ref + s.n_text for s in samples)
     use_plain = req.plain_caption_rate > 0
     n_plain = sum(s.load_plain is not None for s in samples) if use_plain else 0
@@ -722,7 +724,10 @@ def train(
     torch.cuda.reset_peak_memory_stats()
     t_start = time.time()
     act_offload = None
-    with contextlib.ExitStack() as _offload_cleanup, run_scope(sink, final_step=lambda: step):
+    with (
+        contextlib.ExitStack() as _offload_cleanup,
+        run_scope(sink, final_step=lambda: step),
+    ):
         if req.act_offload_blocks > 0:
             if req.grad_checkpointing:
                 print(
@@ -880,6 +885,7 @@ def train(
                         region_weight=req.region_weight
                         + (region_end - req.region_weight) * step / max(total - 1, 1),
                         rest_weight=req.rest_weight,
+                        detail_weight=req.region_detail_weight,
                         parts=parts,
                         tone=tone,
                         state=state,

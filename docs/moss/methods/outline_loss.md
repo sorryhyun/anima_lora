@@ -13,7 +13,8 @@ outline_loss_schedule = "cosine"   # 0.3 at the first step, 1.0 at the last | "c
 `1.0` is off, and `0.3` is the only value tested. The weight applies at every σ. `cosine`, the default
 schedule, is the one that led; `constant` holds the weight for the run and read level. The run logs the
 plain loss as `loss`, so it compares with a run without the weight, and the weighted one as
-`loss_weighted`. A sample with a reference latent (i2i) trains on the plain loss whatever the weight. The
+`loss_weighted`. A sample with a reference latent (i2i) trains on the plain loss whatever the weight; on a set
+of such samples alone the run sets the key to 1, says so in the log, and the GUI's i2i form has no field for it. The
 LoRA records both keys where the weight applied and loads like any other. It costs one small projection a
 step.
 

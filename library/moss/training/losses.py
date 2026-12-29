@@ -11,9 +11,9 @@ import torch.nn.functional as F
 
 from library.moss.training.data import NUM_TRAIN_TIMESTEPS
 
-OUTLINE_DIRS = (
-    Path(__file__).resolve().parents[1] / "calibration" / "outline_dirs.safetensors"
-)
+CALIBRATION = Path(__file__).resolve().parents[1] / "calibration"
+OUTLINE_DIRS = CALIBRATION / "outline_dirs.safetensors"
+COARSE_DIRS = CALIBRATION / "coarse_dirs.safetensors"
 
 
 def preserve_loss(
@@ -65,14 +65,23 @@ def region_mse(
     region_weight: float,
     rest_weight: float,
     parts: dict | None = None,
+    detail_weight: float = 1.0,
 ) -> torch.Tensor:
     """The mean over tokens of the per-token MSE times ``region_weight`` on
-    ``region`` and ``rest_weight`` elsewhere (not renormalised). ``parts``
-    receives the plain mean over each side (``region`` / ``rest``) when both are
-    non-empty."""
-    err = (pred.float() - target.float()).pow(2).mean(1)[0]
+    ``region`` and ``rest_weight`` elsewhere (not renormalised). ``detail_weight``
+    multiplies, on ``region``, the part of the error outside :func:`coarse_dirs`.
+    ``parts`` receives the plain mean over each side (``region`` / ``rest``) when
+    both are non-empty, and the detail part's over ``region`` (``detail``)."""
+    error = pred.float() - target.float()
+    err = error.pow(2).mean(1)[0]
     if parts is not None and region.any() and not region.all():
         parts.update(region=err[region].mean().item(), rest=err[~region].mean().item())
+    if detail_weight != 1.0 and region.any():
+        coarse = torch.einsum("cd,chw->dhw", coarse_dirs(error.device), error[0])
+        detail = err - coarse.pow(2).sum(0) / error.shape[1]
+        if parts is not None:
+            parts["detail"] = detail[region].mean().item()
+        err = err + torch.where(region, detail_weight - 1.0, 0.0) * detail
     return (torch.where(region, region_weight, rest_weight) * err).mean()
 
 
@@ -121,6 +130,15 @@ def outline_dirs(device: torch.device) -> torch.Tensor:
     return load_file(str(OUTLINE_DIRS))["dirs"].to(device)
 
 
+@lru_cache(maxsize=2)
+def coarse_dirs(device: torch.device) -> torch.Tensor:
+    """``(128, 32)``: the packed latent's 32 largest principal directions, orthonormal columns.
+    What lies outside them is fine strokes: which letter is written, screentone."""
+    from safetensors.torch import load_file
+
+    return load_file(str(COARSE_DIRS))["dirs"].to(device)
+
+
 def outline_weight(weight: float, schedule: str, progress: float) -> float:
     """``outline_loss_weight`` at ``progress`` (0 at the first step, 1 at the last)."""
     if schedule == "constant":
@@ -150,6 +168,7 @@ def training_loss(
     region=None,
     region_weight: float = 1.0,
     rest_weight: float = 1.0,
+    detail_weight: float = 1.0,
     parts: dict | None = None,
     tone: dict | None = None,
     state: dict | None = None,
@@ -162,7 +181,7 @@ def training_loss(
     """``latent (1,128,h,w)`` fp32, ``embeds (1,S,4096)`` at true length,
     ``ref (1,128,h',w')`` an optional clean reference latent (never noised),
     ``region (h,w)`` bool on the latent's device: :func:`region_mse` instead of
-    the plain MSE. ``tone``: ``rest`` mask, ``pool``, ``proj``, ``weight`` for
+    the plain MSE, with ``region_weight``, ``rest_weight`` and ``detail_weight``. ``tone``: ``rest`` mask, ``pool``, ``proj``, ``weight`` for
     :func:`tone_loss` on ``x̂₀ − x₀ = σ·(target − pred)``, added at ``weight``
     and logged in ``parts`` as ``tone``. ``state`` receives ``noisy`` and
     ``timestep`` (:func:`preserve_loss` runs on the same ones). ``teacher(noisy,
@@ -208,9 +227,13 @@ def training_loss(
             if region is None:
                 return error.pow(2).mean()
             zero = torch.zeros_like(error)
-            return region_mse(error, zero, region, region_weight, rest_weight, parts)
+            return region_mse(
+                error, zero, region, region_weight, rest_weight, parts, detail_weight
+            )
         if region is not None:
-            return region_mse(pred, t, region, region_weight, rest_weight, parts)
+            return region_mse(
+                pred, t, region, region_weight, rest_weight, parts, detail_weight
+            )
         return F.mse_loss(pred.float(), t.float())
 
     if teacher is not None and teacher_add:

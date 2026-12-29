@@ -927,12 +927,14 @@ class TrainRequest(Request):
         "cache with *.moss_ref files); 0 = clean, as the reference is. Negative = "
         "the image's timestep. Stamped in the LoRA metadata",
         advanced=True,
+        task="i2i",
     )
     ref_isolate: bool = _f(
         False,
         "the reference tokens attend only to themselves; image and text still "
         "attend to them. Stamped in the LoRA metadata",
         advanced=True,
+        task="i2i",
     )
     ref_pos: str = _f(
         "aligned",
@@ -944,6 +946,7 @@ class TrainRequest(Request):
         "metadata",
         choices=("aligned", "offset", "canvas"),
         advanced=True,
+        task="i2i",
     )
     clause_hw: float = _f(
         0.0,
@@ -989,9 +992,13 @@ class TrainRequest(Request):
         "the LoRA metadata",
         choices=("off", "kv", "all"),
         advanced=True,
+        task="i2i",
     )
     ref_rank: int = _f(
-        32, "rank of the reference adapters at ref_adapters = kv / all", advanced=True
+        32,
+        "rank of the reference adapters at ref_adapters = kv / all",
+        advanced=True,
+        task="i2i",
     )
     ref_gate: str = _f(
         "off",
@@ -1001,15 +1008,20 @@ class TrainRequest(Request):
         "metadata",
         choices=("off", "cut"),
         advanced=True,
+        task="i2i",
     )
     gate_holes: str = _f(
         "",
         "JSON list of text layouts, each a list of [x0, y0, x1, y1] boxes as fractions "
         "of the page; empty = random boxes only",
         advanced=True,
+        task="i2i",
     )
     gate_rate: float = _f(
-        1.0, "fraction of the steps that get a hole at ref_gate cut", advanced=True
+        1.0,
+        "fraction of the steps that get a hole at ref_gate cut",
+        advanced=True,
+        task="i2i",
     )
     region_weight: float = _f(
         1.0,
@@ -1018,17 +1030,28 @@ class TrainRequest(Request):
         "and friends). The loss is the mean over all tokens of the multiplied "
         "error, not renormalised; region_weight = rest_weight = 1 is the plain MSE",
         advanced=True,
+        task="i2i",
     )
     rest_weight: float = _f(
         1.0,
         "i2i: per-token loss multiplier outside the edit region",
         advanced=True,
+        task="i2i",
     )
     region_weight_end: float | None = _f(
         None,
         "i2i: region_weight at the last step, reached linearly from region_weight "
         "at step 0. None = region_weight throughout",
         advanced=True,
+        task="i2i",
+    )
+    region_detail_weight: float = _f(
+        1.0,
+        "i2i: loss multiplier, on the edit region and on top of region_weight, of the "
+        "latent's directions 33-128 (fine strokes: which letter is written). With "
+        "region_weight 1, 3 keeps swap_text's loss on the region near region_weight 2's",
+        advanced=True,
+        task="i2i",
     )
     region_threshold: float = _f(
         0.3,
@@ -1036,17 +1059,20 @@ class TrainRequest(Request):
         "edited. On swap_text the copied tokens sit near 0.06 (WebP noise) and "
         "the pasted lettering near 1",
         advanced=True,
+        task="i2i",
     )
     region_min_tokens: int = _f(
         5,
         "edited components (8-connected) smaller than this many tokens are noise "
         "and dropped",
         advanced=True,
+        task="i2i",
     )
     region_dilate: int = _f(
         1,
         "tokens the edit region grows by (3x3 steps), so its seam is in it",
         advanced=True,
+        task="i2i",
     )
     tone_weight: float = _f(
         0.0,
@@ -1055,22 +1081,26 @@ class TrainRequest(Request):
         "cell, projected on tone_dirs, squared. Needs a full-size reference. "
         "0 = off. docs/moss/methods/tone_loss.md",
         advanced=True,
+        task="i2i",
     )
     tone_log: bool = _f(
         False,
         "compute and log the tone term without adding it (to size tone_weight)",
         advanced=True,
+        task="i2i",
     )
     tone_pool: int = _f(
         8,
         "tone cell side in latent tokens (8 = 128 px); 0 = one cell over the "
         "whole unedited area",
         advanced=True,
+        task="i2i",
     )
     tone_dilate: int = _f(
         2,
         "extra tokens the edit region grows by for the tone term, beyond region_dilate",
         advanced=True,
+        task="i2i",
     )
     tone_dirs: str = _f(
         "library/moss/calibration/tone_dirs.safetensors",
@@ -1078,30 +1108,35 @@ class TrainRequest(Request):
         "(fit by a private script); the term is then in Lab units "
         "squared. '' = the raw 128 channels",
         advanced=True,
+        task="i2i",
     )
     tone_b_weight: float = _f(
         1.0,
         "scale on the b row of the Lab projection (b error weighs its square); "
         "Lab tone_dirs only",
         advanced=True,
+        task="i2i",
     )
     tone_start: float = _f(
         0.0,
         "fraction of all steps before which the tone term is only logged, not added",
         advanced=True,
+        task="i2i",
     )
     tone_b_start: float = _f(
         0.0,
         "fraction of all steps before which tone_b_weight is 1",
         advanced=True,
+        task="i2i",
     )
     outline_loss_weight: float = _f(
         0.3,
         "loss weight of the latent's four largest principal directions (outline and "
         "shading; colour lies outside them), at every sigma, on samples without a "
-        "reference latent; i2i pairs keep the plain loss. 1 = off. "
+        "reference latent (t2i); set to 1 when every sample has one. 1 = off. "
         "docs/moss/methods/outline_loss.md",
         advanced=True,
+        task="t2i",
     )
     outline_loss_schedule: str = _f(
         "cosine",
@@ -1109,6 +1144,7 @@ class TrainRequest(Request):
         "half cosine; constant = held",
         choices=("cosine", "constant"),
         advanced=True,
+        task="t2i",
     )
     repa_weight: float = _f(
         0.0,

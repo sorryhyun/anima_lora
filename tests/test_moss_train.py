@@ -148,6 +148,32 @@ def test_tone_loss_skips_cells_under_half_coverage():
     assert tone_loss(err, torch.zeros(16, 16, dtype=torch.bool), 8) == 0
 
 
+def test_detail_weight_acts_on_the_region_outside_the_coarse_directions():
+    from library.moss.training.losses import coarse_dirs, outline_dirs
+
+    dirs = coarse_dirs(torch.device("cpu"))
+    torch.testing.assert_close(dirs.T @ dirs, torch.eye(32), atol=1e-4, rtol=0)
+    # the first four are outline_dirs, up to sign
+    same = (dirs[:, :4].T @ outline_dirs(torch.device("cpu"))).abs()
+    torch.testing.assert_close(same, torch.eye(4), atol=1e-3, rtol=0)
+
+    pred = torch.randn(1, 128, 6, 5, generator=torch.Generator().manual_seed(0))
+    zero, region = torch.zeros_like(pred), torch.zeros(6, 5, dtype=torch.bool)
+    region[:3] = True
+    e = pred[0].flatten(1).T
+    fine = ((e - e @ dirs @ dirs.T).pow(2).sum(1) * region.flatten()).sum() / e.numel()
+    parts = {}
+    plain = region_mse(pred, zero, region, 1.0, 1.0)
+    got = region_mse(pred, zero, region, 1.0, 1.0, parts, 3.0)
+    torch.testing.assert_close(got, plain + 2.0 * fine)
+    assert 0 < parts["detail"] < parts["region"]
+    # an error along the coarse directions keeps its weight
+    flat = (dirs @ torch.randn(32, 30)).reshape(1, 128, 6, 5)
+    torch.testing.assert_close(
+        region_mse(flat, zero, region, 1.0, 1.0, None, 3.0), flat.pow(2).mean()
+    )
+
+
 def test_outline_loss_weights_the_error_along_its_directions():
     from library.moss.training.losses import (
         outline_dirs,
@@ -203,6 +229,18 @@ def test_outline_loss_is_stamped_only_where_a_sample_has_no_reference():
     assert stamped(0) == 0.3
     assert stamped(4) is None
     assert stamped(0, outline_loss_weight=1.0) is None
+
+
+def test_outline_loss_is_off_only_where_every_sample_has_a_reference():
+    from library.moss.requests import TrainRequest
+    from library.moss.training.setup import outline_off_on_i2i
+
+    req = TrainRequest()
+    assert [outline_off_on_i2i(req, n, 4).outline_loss_weight for n in (0, 3, 4)] == [
+        0.3,
+        0.3,
+        1.0,
+    ]
 
 
 def test_ema_step_seeds_then_lerps():

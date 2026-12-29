@@ -120,6 +120,7 @@ def test_i2i_forms_return_to_the_tasks_bf16_plan(qapp):
     from gui.lines import window
     from gui.moss.app import SPEC
     from gui.moss.i2i import _Task
+    from library.moss.requests import TrainRequest
 
     window._spec, window._lang = SPEC, "en"
     task = _Task("sanitize", {}, lambda *_: None, lambda *_: None)
@@ -127,6 +128,12 @@ def test_i2i_forms_return_to_the_tasks_bf16_plan(qapp):
     combo = train.widgets["model"]
     assert combo.currentText() == "base (bf16)"
     assert task.state()["train"] == {}
+    assert "outline_loss_weight" not in train.widgets
+    assert "region_weight" in train.widgets
+    t2i = window.RequestForm(TrainRequest, lambda *_: None)
+    assert "outline_loss_weight" in t2i.widgets
+    assert not {"ref_pos", "region_weight", "tone_weight"} & set(t2i.widgets)
+    assert t2i.request() == TrainRequest()
 
     _pick(combo, "base (int8)")
     assert train.request().int8 == "stream"

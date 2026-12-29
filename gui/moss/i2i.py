@@ -153,9 +153,9 @@ class _Task:
             "test": _seed(GenerateRequest, task, "generate"),
         }
         self.forms = {
-            "cache": RequestForm(self.cache_cls, prep_help),
-            "train": RequestForm(TrainRequest, train_help),
-            "test": RequestForm(GenerateRequest, train_help),
+            "cache": RequestForm(self.cache_cls, prep_help, task="i2i"),
+            "train": RequestForm(TrainRequest, train_help, task="i2i"),
+            "test": RequestForm(GenerateRequest, train_help, task="i2i"),
         }
         model_items(
             self.forms["train"], train_plans(self.seeds["train"]), "model_help_i2i"

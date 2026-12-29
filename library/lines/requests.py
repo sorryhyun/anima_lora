@@ -56,14 +56,17 @@ def request_field(
     choices: tuple | None = None,
     advanced=False,
     multiline=False,
+    task: str | None = None,
 ):
-    """A request field: ``help`` / ``choices`` / ``advanced`` / ``multiline``
-    ride in metadata (the last two are GUI layout only)."""
+    """A request field: ``help`` / ``choices`` / ``advanced`` / ``multiline`` /
+    ``task`` ride in metadata (the last three are GUI layout only: a ``task`` of
+    "t2i" / "i2i" shows on that task's forms alone, None on both)."""
     meta = {
         "help": help,
         "choices": choices,
         "advanced": advanced,
         "multiline": multiline,
+        "task": task,
     }
     return field(default=default, metadata=meta)
 
