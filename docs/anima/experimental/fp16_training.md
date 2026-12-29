@@ -2,15 +2,12 @@
 
 `block_dtype = "fp16"` trains a LoRA with the frozen block linears and FlashAttention's output in fp16
 instead of bf16. fp16 keeps 3 more bits at the same size, so the LoRA's gradient lands closer to what
-fp32 would give. It is off by default: blind picks between trained LoRAs read level with bf16.
-
-```toml
-# configs/base.toml, or a method file
-block_dtype = "fp16"
-```
+fp32 would give, and the LoRA trains on the blocks that generation runs. It is the default for LoRA
+training (`configs/base.toml`); blind picks between trained LoRAs read level with bf16, which is
+cheaper:
 
 ```bash
-make lora ARGS="--block_dtype fp16"
+make lora ARGS="--block_dtype bf16"    # 0.5 GB and about 2 % of the step less
 ```
 
 | needs | why |
@@ -18,7 +15,7 @@ make lora ARGS="--block_dtype fp16"
 | `stream = "fp32"` (default) | fp16 values are handed on in fp32 around the blocks |
 | `attn_mode = "flash"` on our FlashAttention wheel | the wheel can write its output in fp16; `make sync` installs it on RTX 30 to 50 |
 
-If one is missing, the blocks stay bf16 with a warning. Turbo takes the same key. The LoRA records
+If one is missing, the blocks train in bf16 and the log says so. Turbo takes the same key, `bf16` by default. The LoRA records
 `ss_block_dtype` and loads anywhere a bf16 one does. Generation already runs fp16 blocks by default
 ([fp32_stream.md](../optimizations/fp32_stream.md)); this page is about training only.
 
@@ -38,7 +35,7 @@ the backward in fp16:
 | LoRA down | reads the linear's fp16 input | `networks/lora_modules/base.py` |
 | LoRA up | stays bf16; base plus LoRA is rounded to fp16 once | `networks/lora_modules/base.py` |
 | q / k norms | keep their input in fp16 | `library/runtime/fp16_linear.py` |
-| FlashAttention | the output; its backward still reads bf16 | `library/runtime/flash16.py` |
+| FlashAttention | the output, and the copy of it that the backward reads (wheel `261229` on; bf16 before); its gradient is in bf16 | `library/runtime/flash16.py` |
 
 The constant 2^16 (`DY_EXP`; `block_fp16_train_(dit, dy_exp)` takes another) assumes a loss that is a mean over the latent, as the trainer's is. A summed loss
 would overflow it and show as NaN.
@@ -90,8 +87,7 @@ fp16's error is 0.63 of bf16's.
 
 The arithmetic error does fall, and it does not show in the pictures.
 
-## When to use it
+## When to turn it off
 
-It does no harm we could measure, for about 2 % of the step time and 0.5 GB. Use it when you want the
-numerics as close to fp32 as this card allows. For speed or VRAM, bf16 or
-[int8](../optimizations/int8.md) is the better choice.
+It does no harm we could measure, for about 2 % of the step time and 0.5 GB, and keeps the numerics as
+close to fp32 as the card allows. For speed or VRAM, take bf16 or [int8](../optimizations/int8.md).

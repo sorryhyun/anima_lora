@@ -2,8 +2,8 @@
 
 `--stream fp32` runs everything around the block GEMMs in fp32: the residual stream `x`, the
 modulation, the q / k norms and RoPE, the embedder and the head, and the `llm_adapter`.
-The block linears and FA2 run in bf16 in training (or fp16, `--block_dtype fp16`), in fp16 in
-generation on FA2, or in int8. It is the default for generation and training.
+The block linears and FA2 run in fp16 on our FA2 wheel, in training and generation, in bf16
+elsewhere, or in int8. It is the default for generation and training.
 
 ```bash
 make test                # fp32
@@ -63,10 +63,10 @@ Prediction error over the bf16 blocks', 18 states, cond (private experiment):
 With `--int8` the same conditions put the int8 kernels' input and output, `kv_proj` and FA2's output in
 fp16: [input means](int8.md#fp16-and-input-means-in-generation).
 
-### fp16 blocks in training (experimental)
+### fp16 blocks in training
 
-`make lora ARGS="--block_dtype fp16"` trains on the same fp16 blocks, off by default; trained LoRAs
-read level with bf16 in a blind A/B. Requirements, the backward and the numbers:
+`make lora` trains on the same fp16 blocks (`block_dtype` in `configs/base.toml`); trained LoRAs read
+level with `--block_dtype bf16` in a blind A/B. Requirements, the backward and the numbers:
 [`fp16_training.md`](../experimental/fp16_training.md).
 
 Training converts at the same point, after int8 and before `apply_to`. The noisy input and σ stay

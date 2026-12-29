@@ -677,8 +677,10 @@ def test_fp16_kept_norm_has_the_norms_gradient():
     assert torch.allclose(y, y16, rtol=1e-5) and torch.allclose(dx, dx16, atol=1e-5)
 
 
-def test_fp16_attention_hands_dout_on_unrounded(monkeypatch):
-    """The FA2 path on stand-in kernels: q, k, v in fp16, O fp16 in fp32, dO in bf16."""
+@pytest.mark.parametrize("o16", [True, False])
+def test_fp16_attention_hands_dout_on_unrounded(monkeypatch, o16):
+    """The FA2 path on stand-in kernels: q, k, v in fp16, O fp16 in fp32, dO in bf16, and the saved O
+    in fp16 where the wheel's backward takes it (`o16`)."""
     seen = {}
 
     def fwd(q, k, v, scale, s_acc, fp16_out):
@@ -692,6 +694,7 @@ def test_fp16_attention_hands_dout_on_unrounded(monkeypatch):
     ad = attention_dispatch
     monkeypatch.setattr(flash16, "_wrapped_flash_attn_forward_f16in", fwd)
     monkeypatch.setattr(flash16, "_wrapped_flash_attn_backward", bwd)
+    monkeypatch.setattr(flash16, "_BWD_TAKES_FP16_O", o16)
     monkeypatch.setattr(ad, "flash_attn_f16in_func", object())
     monkeypatch.setattr(ad, "flash_attn_f16in_takes", lambda *a: True)
     monkeypatch.setattr(ad, "_F16IN_OUT_DTYPE", True)
@@ -702,7 +705,7 @@ def test_fp16_attention_hands_dout_on_unrounded(monkeypatch):
     out.backward(torch.full_like(out, 1e-9))
     f16, bf16 = torch.float16, torch.bfloat16
     assert seen["fwd"] == (f16, f16, f16, 0.25, 1, True)
-    assert seen["bwd"] == (bf16, bf16, 1)
+    assert seen["bwd"] == (bf16, f16 if o16 else bf16, 1)
     assert torch.allclose(v.grad, torch.full_like(v, 1e-9), rtol=1e-2)
 
 
@@ -740,4 +743,4 @@ def test_block_dtype_falls_back_to_bf16(monkeypatch, int8, stream, attn, kept):
     args = SimpleNamespace(block_dtype="fp16", int8=int8, stream=stream, attn_mode=attn)
     settle_block_dtype(args)
     assert args.block_dtype == kept
-    assert setup_parser().parse_args([]).block_dtype == "bf16"
+    assert setup_parser().parse_args([]).block_dtype == "fp16"

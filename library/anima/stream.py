@@ -242,5 +242,5 @@ def settle_block_dtype(args) -> None:
         why = "it needs attn_mode='flash' on a FlashAttention wheel with out_dtype"
     else:
         return
-    logger.warning(f"--block_dtype fp16 is off, the block linears stay bf16: {why}")
+    logger.info(f"block_dtype fp16 is off, the blocks train in bf16: {why}")
     args.block_dtype = "bf16"
