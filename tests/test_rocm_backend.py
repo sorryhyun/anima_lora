@@ -25,7 +25,7 @@ def test_cuda_keeps_flash():
 
 
 def test_moss_sdpa_fp16_values_cast_rocm_only(monkeypatch):
-    """MOSS _FP16_VALUES SDPA cast runs on ROCm (avoiding fp32 O(L^2) math fallback)
+    """MOSS _FP16_VALUES SDPA cast runs on ROCm (AOTriton's fp32 kernel is far slower)
     while leaving NVIDIA untouched."""
     import torch
     from library.moss import model as moss_model
