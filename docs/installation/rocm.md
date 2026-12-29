@@ -74,6 +74,13 @@ On ROCm, `attn_mode = "flash"` is switched to PyTorch SDPA (no AMD Flash
 Attention package is installed); `torch_compile = true` stays enabled. CUDA
 builds keep Flash Attention.
 
+## int8 training on ROCm
+
+The kernel that quantizes a linear's input and computes the LoRA down in one read is off
+on ROCm. `ANIMA_ROCM_INT8_PROJ=1` turns it on with a `comfy-kitchen` build that has the HIP
+kernels for it (`quantize_int8_rowwise_convrot` and a HIP `int8_mm_quantized`); the wheel
+this project installs does not, and the setting then changes nothing.
+
 ## Manual clone / advanced setup
 
 If you install from a git clone on Windows, CUDA is the default backend (the

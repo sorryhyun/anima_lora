@@ -283,22 +283,29 @@ linear_stream.register_autograd(_stream_backward, setup_context=_stream_setup)
 _proj_ok: bool | None = None
 
 
+def _is_hip() -> bool:
+    return getattr(torch.version, "hip", None) is not None
+
+
 def _hip_int8_proj_supported() -> bool:
-    """Whether the installed comfy_kitchen HIP backend supports int8 proj ops."""
+    """Whether ``comfy_kitchen``'s HIP backend has the ConvRot quantizer and a card for
+    it. No wheel we pin does. A HIP ``int8_mm_quantized``, which the ops also need, cannot
+    be probed: without one it falls back to an fp32 matmul."""
     try:
         from comfy_kitchen.backends import hip as ckh
     except Exception:  # noqa: BLE001
         return False
     has_wmma = getattr(ckh, "has_wmma", None)
-    return (
-        hasattr(ckh, "quantize_int8_rowwise_convrot")
-        and (has_wmma is None or bool(has_wmma()))
+    return hasattr(ckh, "quantize_int8_rowwise_convrot") and (
+        has_wmma is None or bool(has_wmma())
     )
 
 
 def proj_available() -> bool:
     """Whether a LoRA down is read by the int8 quantizer: on a card, with a
-    ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (our build); ``ANIMA_INT8_PROJ=0`` turns it off. Probed once and kept in a module
+    ``comfy_kitchen`` that has ``quantize_int8_convrot_proj`` (our build); ``ANIMA_INT8_PROJ=0`` turns it off.
+    On ROCm it is off unless ``ANIMA_ROCM_INT8_PROJ=1`` and the wheel has the HIP kernels
+    (:func:`_hip_int8_proj_supported`). Probed once and kept in a module
     global, which a compiled forward guards on: call it before the blocks are compiled
     (both lines' training does, through ``qkv_save.prepare_training_compile``), or the
     first traced call sets it and the next one recompiles. At ``activation_memory_budget``
@@ -314,8 +321,11 @@ def proj_available() -> bool:
             and hasattr(comfy_kitchen, "int8_mm_quantized")
             and os.environ.get("ANIMA_INT8_PROJ", "1") != "0"
         )
-        if base_ok and getattr(torch.version, "hip", None):
-            base_ok = _hip_int8_proj_supported()
+        if base_ok and _is_hip():
+            base_ok = (
+                os.environ.get("ANIMA_ROCM_INT8_PROJ") == "1"
+                and _hip_int8_proj_supported()
+            )
         _proj_ok = base_ok
     return _proj_ok
 
@@ -356,28 +366,19 @@ def proj_op(
     the fused kernel's to a code at a rounding tie and the scale's last bit."""
     k = x.shape[-1]
     rows = x.reshape(-1, k)
-    use_rocm_fused = (
-        bool(getattr(torch.version, "hip", None))
-        and p.shape[0] <= 128
-        and os.environ.get("ANIMA_INT8_PROJ_ROCM_FUSED", "1") != "0"
-    )
-    if _fast_rows(rows) and kernel_divides_fp32() and not use_rocm_fused:
+    # RDNA4 (PR #123): the fused kernel is the faster one on 16-bit rows too
+    hip_fused = _is_hip() and p.shape[0] <= 128
+    if _fast_rows(rows) and kernel_divides_fp32() and not hip_fused:
         rows = rows.contiguous()
-        if getattr(torch.version, "hip", None):
+        if _is_hip():
             from comfy_kitchen.backends import hip as ckh
 
-            if hasattr(ckh, "quantize_int8_rowwise_convrot"):
-                q, xs = ckh.quantize_int8_rowwise_convrot(rows, GROUP)
-                h = F.linear(rows.to(p.dtype), p)
-            else:
-                q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(
-                    rows, p, out_dtype=p.dtype
-                )
+            q, xs = ckh.quantize_int8_rowwise_convrot(rows, GROUP)
         else:
             from comfy_kitchen.backends import cuda as ckc
 
             q, xs = ckc.quantize_int8_rowwise_convrot64(rows, GROUP)
-            h = F.linear(rows.to(p.dtype), p)
+        h = F.linear(rows.to(p.dtype), p)
     else:
         q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(rows, p, out_dtype=p.dtype)
     y = comfy_kitchen.int8_mm_quantized(q, xs, wq, s, out_dtype=torch.bfloat16)
@@ -574,7 +575,9 @@ def proj16_op(
     """
     k = x16.shape[-1]
     rows = x16.reshape(-1, k)
-    q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(rows, p, out_dtype=torch.float16)
+    q, xs, h = comfy_kitchen.quantize_int8_convrot_proj(
+        rows, p, out_dtype=torch.float16
+    )
     y = comfy_kitchen.int8_mm_quantized(
         q, xs, wq, s, bias=mean_out, out_dtype=torch.float16
     )
@@ -606,12 +609,7 @@ class _Int8LinearProj16(torch.autograd.Function):
         x16 = _centred16(x, mean)
         ctx.save_for_backward(x16, p, mean, bwd, bwd_s, sid)
         ctx.mode = mode
-        if (
-            getattr(torch.version, "hip", None)
-            and proj_available()
-            and p.shape[0] <= 128
-            and os.environ.get("ANIMA_INT8_PROJ16_ROCM_FUSED", "1") != "0"
-        ):
+        if _is_hip() and proj_available() and p.shape[0] <= 128:
             y16, h16 = proj16_op(x16, wq, s, p, mean_out)
             h = h16.float()
             if mean is not None:

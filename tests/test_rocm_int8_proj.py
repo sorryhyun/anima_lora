@@ -32,8 +32,15 @@ def test_proj16_op_fake_and_dispatch(monkeypatch, has_mean_out):
         assert out_dtype == torch.float16
         return torch.zeros((q.shape[0], wq.shape[0]), dtype=out_dtype)
 
-    monkeypatch.setattr(int8_linear.comfy_kitchen, "quantize_int8_convrot_proj", fake_quant, raising=False)
-    monkeypatch.setattr(int8_linear.comfy_kitchen, "int8_mm_quantized", fake_mm, raising=False)
+    monkeypatch.setattr(
+        int8_linear.comfy_kitchen,
+        "quantize_int8_convrot_proj",
+        fake_quant,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        int8_linear.comfy_kitchen, "int8_mm_quantized", fake_mm, raising=False
+    )
 
     x16 = torch.randn(2, 17, 256, dtype=torch.float16)
     wq = torch.zeros(512, 256, dtype=torch.int8)
@@ -64,17 +71,24 @@ def test_qkv_save_marks_proj16():
     assert saver.marked == 1
 
 
-def test_proj_available_checks_hip_support_on_rocm(monkeypatch):
-    """On ROCm, proj_available() returns False if comfy_kitchen lacks HIP support."""
+@pytest.mark.parametrize(
+    "opt_in, supported, expected",
+    [(None, True, False), ("0", True, False), ("1", False, False), ("1", True, True)],
+)
+def test_proj_available_is_opt_in_on_rocm(monkeypatch, opt_in, supported, expected):
+    """On ROCm, proj_available() needs ANIMA_ROCM_INT8_PROJ=1 and the HIP kernels."""
+    monkeypatch.delenv("ANIMA_INT8_PROJ", raising=False)
+    monkeypatch.delenv("ANIMA_ROCM_INT8_PROJ", raising=False)
+    if opt_in is not None:
+        monkeypatch.setenv("ANIMA_ROCM_INT8_PROJ", opt_in)
     monkeypatch.setattr(int8_linear, "_proj_ok", None)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.version, "hip", "7.18.0", raising=False)
-    monkeypatch.setattr(int8_linear.comfy_kitchen, "quantize_int8_convrot_proj", object(), raising=False)
-    monkeypatch.setattr(int8_linear.comfy_kitchen, "int8_mm_quantized", object(), raising=False)
-    monkeypatch.setattr(int8_linear, "_hip_int8_proj_supported", lambda: False)
-    assert not int8_linear.proj_available()
-
-    monkeypatch.setattr(int8_linear, "_proj_ok", None)
-    monkeypatch.setattr(int8_linear, "_hip_int8_proj_supported", lambda: True)
-    assert int8_linear.proj_available()
-    monkeypatch.setattr(int8_linear, "_proj_ok", None)
+    monkeypatch.setattr(
+        int8_linear.comfy_kitchen, "quantize_int8_convrot_proj", object(), raising=False
+    )
+    monkeypatch.setattr(
+        int8_linear.comfy_kitchen, "int8_mm_quantized", object(), raising=False
+    )
+    monkeypatch.setattr(int8_linear, "_hip_int8_proj_supported", lambda: supported)
+    assert int8_linear.proj_available() is expected
