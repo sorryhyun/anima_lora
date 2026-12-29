@@ -24,6 +24,47 @@ def test_cuda_keeps_flash():
     assert resolve_attention_mode("flash", _torch(None)) == "flash"
 
 
+def test_moss_sdpa_fp16_values_cast_rocm_only(monkeypatch):
+    """MOSS _FP16_VALUES SDPA cast runs on ROCm (avoiding fp32 O(L^2) math fallback)
+    while leaving NVIDIA untouched."""
+    import torch
+    from library.moss import model as moss_model
+
+    seen_dtypes = []
+
+    def fake_sdpa(q, k, v, attn_mask=None):
+        seen_dtypes.append((q.dtype, k.dtype, v.dtype))
+        return v
+
+    monkeypatch.setattr(moss_model, "_sdpa", fake_sdpa)
+    monkeypatch.setattr(moss_model, "flash_attn_func", None)
+    monkeypatch.setattr(moss_model, "_FP16_VALUES", True)
+    monkeypatch.setattr(moss_model, "rotate", lambda x, rope: x)
+
+    class _FakeTensor(torch.Tensor):
+        @property
+        def is_cuda(self):
+            return True
+
+    q = torch.randn(1, 8, 16, dtype=torch.float32).as_subclass(_FakeTensor)
+    k = torch.randn(1, 8, 16, dtype=torch.float32).as_subclass(_FakeTensor)
+    v = torch.randn(1, 8, 16, dtype=torch.float32).as_subclass(_FakeTensor)
+
+    # ROCm: casts fp32 _FP16_VALUES Q/K/V to bf16 for SDPA and returns fp32
+    seen_dtypes.clear()
+    monkeypatch.setattr(moss_model, "is_rocm", lambda _: True)
+    out_rocm = moss_model._attention(q, k, v, None, heads=2)
+    assert seen_dtypes == [(torch.bfloat16, torch.bfloat16, torch.bfloat16)]
+    assert out_rocm.dtype == torch.float32
+
+    # NVIDIA: untouched (keeps fp32 when flash is absent)
+    seen_dtypes.clear()
+    monkeypatch.setattr(moss_model, "is_rocm", lambda _: False)
+    out_cuda = moss_model._attention(q, k, v, None, heads=2)
+    assert seen_dtypes == [(torch.float32, torch.float32, torch.float32)]
+    assert out_cuda.dtype == torch.float32
+
+
 def test_update_reuses_saved_rocm_backend(monkeypatch, tmp_path):
     (tmp_path / ".anima_backend").write_text("rocm\n", encoding="ascii")
     monkeypatch.setattr(update, "ROOT", tmp_path)
@@ -306,8 +347,8 @@ def test_update_keeps_the_fa2_sm120_stack(monkeypatch, tmp_path):
     assert update._uv_sync_command() == (opt_in, None)
 
 
-def test_rocm_group_resolves_pytorch_214_rocm101():
-    """Select stable ROCm 10.1 with its Windows SDK and no CUDA Flash wheel."""
+def test_rocm_group_resolves_pytorch_214_rocm102():
+    """Select stable ROCm 10.2 with PyTorch 2.14, Windows SDK and no CUDA Flash wheel."""
     result = subprocess.run(
         [
             "uv",
@@ -329,17 +370,15 @@ def test_rocm_group_resolves_pytorch_214_rocm101():
     torch_lines = [line for line in lines if line.startswith("torch==")]
     torchvision_lines = [line for line in lines if line.startswith("torchvision==")]
 
-    assert any("torch==2.14.0+rocm10.1.0" in line for line in torch_lines), torch_lines
+    assert any("torch==2.14.0+rocm10.2.0" in line for line in torch_lines), torch_lines
     assert any(
-        "torchvision==0.29.0a0+rocm10.1.0" in line for line in torchvision_lines
+        "torchvision==0.29.0+rocm10.2.0" in line for line in torchvision_lines
     ), torchvision_lines
+    assert not any("+rocm10.1.0" in line for line in torch_lines), torch_lines
     assert not any("+rocm7.14.0" in line for line in torch_lines), torch_lines
-    assert not any("+rocm7.14.0" in line for line in torchvision_lines), (
-        torchvision_lines
-    )
     assert any("amd-torch-device-gfx1200" in line for line in lines)
     assert any("amd-torch-device-gfx1201" in line for line in lines)
-    assert any(line.startswith("rocm-sdk-devel==10.1.0") for line in lines)
+    assert any(line.startswith("rocm-sdk-devel==10.2.0") for line in lines)
     assert any(line.startswith("triton-windows==3.8.") for line in lines)
     assert not any(
         line.startswith("flash-attn") and "win_amd64" in line for line in lines
