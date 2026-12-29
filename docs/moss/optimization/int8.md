@@ -110,6 +110,20 @@ above, 2–4% faster than 0.1. Below 16 GB run 0.1. At swap 0 budget 0.4 OOMs on
 0.5 does not fit even with `stream`. The default is 0.4 at swap 30: with fp16 blocks 12.70 GB on a 4,551-token
 sample and 1.4 GB free, against 13.80 GB and 0.3 GB at swap 20, at the same speed.
 
+`--act_offload_blocks N` keeps the saved activations of the first N blocks in pinned host RAM. It pays on
+i2i pairs with a full-size reference, whose activations force a low budget. swap_text at rank 64 on
+PCIe 4.0 x16 (fp16 blocks, `int8_save` off, at most about 4,100 image, 4,100 reference and 1,742 text tokens), steps 4–24,
+one run per arm:
+
+| budget | offloaded blocks | swap | s/step | peak | host RAM |
+|---|---|---|---|---|---|
+| 0.03 | 0 | 36 | 2.49 | 12.7 GB | – |
+| 0.1 | 0 | 36 | OOM at step 1 | | |
+| 0.1 | 20 | 36 | 2.42 | 11.3 GB | 4.2 GiB |
+| 0.2 | 36 | 36 | 2.33 | 8.1 GB | 12.6 GiB |
+| 0.2 | 36 | 0 | 2.30 | 12.2 GB | 12.6 GiB |
+| 0.4 (before the staging slots left the card in the forward) | 36 | 36 | 2.43 | 10.4 GB | 19.4 GiB |
+
 `--ema_card` and the swap are the other levers:
 [EMA](training_step.md#ema-shadow-on-the-card),
 [swap](training_step.md#block-swap-over-the-int8-copies). The bf16 plan turns `--ema_card`

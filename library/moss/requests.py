@@ -1245,9 +1245,9 @@ class TrainRequest(Request):
     act_offload_blocks: int = _f(
         0,
         "number of compiled blocks whose saved-for-backward activations are offloaded to "
-        "page-locked host RAM and prefetched back one block ahead (0 = off). Bit-identical "
-        "at a fixed activation_memory_budget; lets 16 GB cards raise budget from 0.35 to "
-        "0.6 (e.g. --act_offload_blocks 36 --activation_memory_budget 0.6)",
+        "page-locked host RAM and prefetched back one block ahead (0 = off). It frees VRAM for a "
+        "higher activation_memory_budget. The best budget depends on the PCIe link: on 4.0 x16, "
+        "36 blocks at 0.2 beat 0.4 on i2i pairs. docs/moss/optimization/int8.md",
         advanced=True,
     )
     blocks_to_swap: int = _f(

@@ -53,6 +53,7 @@ def test_act_offload_empty_block_prefetch_and_close_restores_forward(monkeypatch
 def test_act_offload_skips_frozen_parameters_and_param_storages(monkeypatch):
     """Frozen nn.Parameters (and plain tensor views sharing their storage, e.g. under
     torch.compile) must never be offloaded, preventing races with block swapping."""
+
     class _DummyStream:
         def synchronize(self):
             pass
@@ -63,7 +64,9 @@ def test_act_offload_skips_frozen_parameters_and_param_storages(monkeypatch):
         def __init__(self):
             super().__init__()
             # Large enough (> MIN_BYTES) to trigger offloading if not skipped
-            self.w = torch.nn.Parameter(torch.randn(1024, 512, dtype=torch.bfloat16), requires_grad=False)
+            self.w = torch.nn.Parameter(
+                torch.randn(1024, 512, dtype=torch.bfloat16), requires_grad=False
+            )
 
         def forward(self, x, rope):
             # Save a plain view of the frozen parameter in autograd graph
@@ -76,5 +79,72 @@ def test_act_offload_skips_frozen_parameters_and_param_storages(monkeypatch):
         rope = torch.zeros(1)
         _ = blk.forward(x, rope)
         assert off.used[0] == 0 and off.host[0] is None
+    finally:
+        off.close()
+
+
+def test_act_offload_refuses_a_run_whose_activations_are_overwritten(monkeypatch):
+    class _DummyStream:
+        def synchronize(self):
+            pass
+
+    monkeypatch.setattr(torch, "Stream", lambda device=None: _DummyStream())
+    off = ActOffload(1, torch.device("cpu"))
+    try:
+        off.runs[0] = 2
+        with pytest.raises(RuntimeError, match="ran forward again before the backward"):
+            off.get(0, 1, 0)
+    finally:
+        off.close()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_act_offload_gradients_and_slots_on_the_card():
+    """Same gradients as without the offload, over lengths that grow and shrink; the staging slots are
+    off the card at the end of each forward and the last offloaded block is fetched ahead."""
+
+    class _Block(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = torch.nn.Linear(1024, 1024, bias=False)
+            self.b = torch.nn.Linear(1024, 1024, bias=False)
+
+        def forward(self, x, rope):
+            return x + self.b(torch.tanh(self.a(x)))
+
+    torch.manual_seed(0)
+    dev = torch.device("cuda")
+    blocks = torch.nn.ModuleList([_Block() for _ in range(6)]).to(dev)
+    rope = torch.zeros(1, device=dev)
+
+    def run(x):
+        for block in blocks:
+            x = block.forward(x, rope)
+        return x.square().mean()
+
+    def grads(x, check=None):
+        blocks.zero_grad()
+        loss = run(x)
+        if check is not None:
+            check()
+        loss.backward()
+        return [p.grad.clone() for p in blocks.parameters()]
+
+    xs = [torch.randn(1, n, 1024, device=dev) for n in (1024, 2048, 512, 2048)]
+    plain = [grads(x) for x in xs]
+    off = attach_act_offload(blocks, 4, dev)
+    try:
+
+        def slots_free():
+            assert all(s is None for s in off.slots)
+
+        for x, want in zip(xs, plain):
+            for got, ref in zip(grads(x, slots_free), want, strict=True):
+                assert torch.equal(got, ref)
+        assert off.bytes > 0 and off.cold == 0
+        first, second = run(xs[0]), run(xs[1])
+        second.backward()
+        with pytest.raises(RuntimeError, match="ran forward again"):
+            first.backward()
     finally:
         off.close()

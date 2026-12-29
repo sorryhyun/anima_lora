@@ -2,10 +2,10 @@
 
 Moves saved-for-backward tensors of the first ``n_blocks`` compiled blocks to
 page-locked host RAM during forward and prefetches them back one block ahead
-during backward into a fixed ring of GPU staging slots. Bit-identical to an
-un-offloaded run at the SAME ``activation_memory_budget``; allows raising
-``activation_memory_budget`` (e.g. 0.35 -> 0.6) on 16 GB cards without hitting
-the WDDM VRAM ceiling (changing the budget itself changes the Inductor partition).
+during backward into a ring of GPU staging slots, which is off the card during the
+forward. At one ``activation_memory_budget`` the gradients are those of a run without
+it; the VRAM it frees can go to a higher budget (which changes the Inductor
+partition). One backward per forward: a block has one host buffer.
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ MIN_BYTES = 1 << 20
 DEFAULT_RAM_HEADROOM_GB = 4.0
 
 
-def _check_host_ram(additional_bytes: int, headroom_gb: float = DEFAULT_RAM_HEADROOM_GB) -> None:
+def _check_host_ram(
+    additional_bytes: int, headroom_gb: float = DEFAULT_RAM_HEADROOM_GB
+) -> None:
     """Refuse pinning more host memory if available RAM would drop below ``headroom_gb``."""
     avail = psutil.virtual_memory().available
     headroom = int(headroom_gb * (1024**3))
@@ -48,6 +50,7 @@ class ActOffload:
         self.host: list = [None] * self.n
         self.used: list[int] = [0] * self.n
         self.meta: list = [[] for _ in range(self.n)]
+        self.runs: list[int] = [0] * self.n
         self.inflight: dict = {}
         self.slots: list = [None] * n_slots
         self.last_use: list = [None] * n_slots
@@ -67,6 +70,37 @@ class ActOffload:
         self.current = self.loading = -1
         self.active = self.loading_slot = 0
         self.pending = None
+
+    def release_slots(self) -> None:
+        """Give the staging ring back for the forward, whose end is the step's peak."""
+        if self.pending is not None:
+            self.pending.result()
+        # The caching allocator hands a freed slot out again on the default stream, behind the
+        # backward's last reads; the copies into it were waited for in `_copy`.
+        self.slots = [None] * len(self.slots)
+        self.last_use = [None] * len(self.last_use)
+
+    def _fill_slots(self) -> None:
+        size = max(self.used, default=0)
+        if all(buf is not None and buf.numel() >= size for buf in self.slots):
+            return
+        for ev in self.last_use:
+            if ev is not None:
+                ev.synchronize()
+        self.slots = [
+            torch.empty(size, dtype=torch.uint8, device=self.device) for _ in self.slots
+        ]
+        # Ops already queued on the default stream may still use this memory: `_copy` waits for them.
+        ev = torch.Event(device=self.device)
+        ev.record()
+        self.last_use = [ev] * len(self.slots)
+        self.loading = -1
+
+    def warm(self) -> None:
+        """Fetch the last offloaded block while the backward runs the block after it."""
+        if self.current < 0 and self.pending is None and any(self.used):
+            self._fill_slots()
+            self.start(self.n - 1, self.active)
 
     def close(self) -> None:
         if self._closed:
@@ -104,10 +138,19 @@ class ActOffload:
         if not torch.is_grad_enabled():
             return fn(x, rope, *args, **kw)
         if i == 0:
+            self.release_slots()
             self.reset()
         self.drain(i - self.lag)
         if i >= self.n:
-            return fn(x, rope, *args, **kw)
+            y = fn(x, rope, *args, **kw)
+            if i == self.n and y.requires_grad:
+                y.register_hook(lambda _grad: self.warm())
+            return y
+        # The block has one host buffer: a handle of an earlier run is refused in `get`.
+        self.runs[i] += 1
+        run = self.runs[i]
+        if self.current == i:
+            self.current = -1
         skip = {rope.data_ptr()}
         skip_storages = (
             {p.untyped_storage().data_ptr() for p in _block.parameters()}
@@ -136,7 +179,7 @@ class ActOffload:
             meta.append(
                 (seen[st.data_ptr()], t.dtype, t.shape, t.stride(), t.storage_offset())
             )
-            return (i, len(meta) - 1)
+            return (i, run, len(meta) - 1)
 
         def unpack(h):
             return h if torch.is_tensor(h) else self.get(*h)
@@ -182,22 +225,10 @@ class ActOffload:
 
     def _enter(self, block: int) -> None:
         t = time.perf_counter()
-        size = max(self.used, default=0)
         if self.pending is not None:
             self.pending.result()
             self.pending = None
-        if any(buf is None or buf.numel() < size for buf in self.slots):
-            # Drain all in-flight slot uses before reallocating the staging ring.
-            for ev in self.last_use:
-                if ev is not None:
-                    ev.synchronize()
-            self.slots = [
-                torch.empty(size, dtype=torch.uint8, device=self.device)
-                for _ in self.slots
-            ]
-            # Fresh slots may reuse memory still referenced by default-stream ops.
-            torch.cuda.current_stream().synchronize()
-            self.loading = -1
+        self._fill_slots()
         prev = self.active
         ev = torch.Event(device=self.device)
         ev.record()
@@ -214,17 +245,23 @@ class ActOffload:
         self.wait_bwd += time.perf_counter() - t
 
     def start(self, block: int, avoid: int) -> None:
-        while block >= 0 and (self.used[block] <= 0 or not torch.is_tensor(self.host[block])):
+        while block >= 0 and (
+            self.used[block] <= 0 or not torch.is_tensor(self.host[block])
+        ):
             block -= 1
         if block < 0:
             return
-        spare = next(
-            s for s in range(len(self.slots)) if s not in (self.active, avoid)
-        )
+        spare = next(s for s in range(len(self.slots)) if s not in (self.active, avoid))
         self.loading, self.loading_slot = block, spare
         self.pending = self.pool.submit(self._copy, block, spare)
 
-    def get(self, block: int, k: int) -> torch.Tensor:
+    def get(self, block: int, run: int, k: int) -> torch.Tensor:
+        if run != self.runs[block]:
+            raise RuntimeError(
+                f"act_offload: block {block} ran forward again before the backward of its earlier "
+                "run, whose activations are overwritten. Run backward after each forward, or set "
+                "--act_offload_blocks 0."
+            )
         if block != self.current:
             self._enter(block)
         off, dtype, shape, stride, start = self.meta[block][k]
@@ -242,9 +279,7 @@ def attach_act_offload(blocks, n_blocks: int, device: torch.device) -> ActOffloa
     for i, block in enumerate(blocks):
         fn = block.forward
         off._wrapped.append((block, fn))
-        block.forward = (
-            lambda x, rope, *ar, _fn=fn, _i=i, _blk=block, **kw: off.forward(
-                _i, _fn, x, rope, *ar, _block=_blk, **kw
-            )
+        block.forward = lambda x, rope, *ar, _fn=fn, _i=i, _blk=block, **kw: (
+            off.forward(_i, _fn, x, rope, *ar, _block=_blk, **kw)
         )
     return off
