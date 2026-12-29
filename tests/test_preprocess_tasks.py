@@ -308,7 +308,7 @@ def test_pe_runs_only_with_repa_or_by_name(chain):
 
 @pytest.mark.core
 def test_a_missing_model_skips_only_its_own_step(chain, capsys):
-    chain.missing = {"sam3", "ocr_reader_18_v1_2"}
+    chain.missing = {"sam3", "ocr_reader_18_v1_3"}
     _preprocess()
 
     assert "position" not in chain.order and "ocr" not in chain.order
@@ -317,7 +317,7 @@ def test_a_missing_model_skips_only_its_own_step(chain, capsys):
     summary = capsys.readouterr().out.split("skipped, for want of a model:")[1]
     assert "position: " in summary and "make download-model ARGS=sam3" in summary
     assert "hf auth login" in summary  # SAM3 is gated
-    assert "ocr: " in summary and "ARGS=ocr_reader_18_v1_2" in summary
+    assert "ocr: " in summary and "ARGS=ocr_reader_18_v1_3" in summary
 
 
 def test_a_skipped_cache_fails_the_run_after_the_rest(chain):
@@ -374,7 +374,7 @@ def test_every_step_model_row_is_in_the_catalog():
     }
     assert set(rows["autotag"]) == {"tagger", "tagger_backbone"}
     assert "sam3" in rows["position"]
-    assert set(rows["ocr"]) == {"ocr_reader_18_v1_2", "animetext_det"}
+    assert set(rows["ocr"]) == {"ocr_reader_18_v1_3", "animetext_det"}
     named = [r for ids in rows.values() for r in ids]
     named += [*P._te_rows(), *(r for ids in P._PE_ROWS.values() for r in ids)]
     assert all(r in DL.by_id() for r in (*named, "anima_vae", "tagger"))

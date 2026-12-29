@@ -38,6 +38,6 @@ make download-model ARGS=ocr # by pack, legacy alias, or row id
 
 SAM3 (`masking`), the tagger backbone and the OCR reader are not in the first-run set:
 `make preprocess` fetches what its steps need (SAM3 only with access granted). The `ocr` pack
-holds every reader; the one preprocessing reads with is `ocr_reader_18_v1_2` + `animetext_det`.
+holds every reader; the one preprocessing reads with is `ocr_reader_18_v1_3` + `animetext_det`.
 `make download-model ARGS=Anima-2.9B-preview-v1` fetches a depth variant
 (no name lists them).

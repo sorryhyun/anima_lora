@@ -648,7 +648,7 @@ requires-dist = [
     { name = "accelerate", specifier = ">=1.16.0" },
     { name = "aiohttp", specifier = ">=3.13.5" },
     { name = "alembic", specifier = ">=1.18.4" },
-    { name = "anime-tools", extras = ["all"], git = "https://github.com/sorryhyun/anime_tools?tag=v0.26.0" },
+    { name = "anime-tools", extras = ["all"], git = "https://github.com/sorryhyun/anime_tools?tag=v0.27.0" },
     { name = "av", specifier = ">=17.0.1" },
     { name = "blake3", specifier = ">=1.0.8" },
     { name = "chardet" },
@@ -854,8 +854,8 @@ torch-214 = [
 
 [[package]]
 name = "anime-tools"
-version = "0.26.0"
-source = { git = "https://github.com/sorryhyun/anime_tools?tag=v0.26.0#ac9d324a899569fb86d6fd6c055b3069912a5cc5" }
+version = "0.27.0"
+source = { git = "https://github.com/sorryhyun/anime_tools?tag=v0.27.0#6e9cd4e4436decac2c490b023f2ef6d0f547417e" }
 dependencies = [
     { name = "fastapi" },
     { name = "huggingface-hub" },
