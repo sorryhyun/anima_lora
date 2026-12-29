@@ -14,7 +14,7 @@ make lora ARGS="--block_dtype bf16"    # the same step within about 1 %, 0.5 GB 
 | `stream = "fp32"` (default) | fp16 values are handed on in fp32 around the blocks |
 | `attn_mode = "flash"` on our FlashAttention wheel | the wheel can write its output in fp16; `make sync` installs it on RTX 30 to 50 |
 
-If one is missing, the blocks train in bf16 and the log says so. Turbo takes the same key, `bf16` by default. The LoRA records
+If one is missing, the blocks train in bf16 and the log says so. Turbo takes the same key, `fp16` by default too. The LoRA records
 `ss_block_dtype` and loads anywhere a bf16 one does. Generation already runs fp16 blocks by default
 ([fp32_stream.md](../optimizations/fp32_stream.md)); this page is about training only.
 

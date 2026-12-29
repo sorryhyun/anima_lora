@@ -120,8 +120,9 @@ The stacks take all of it at `student_rank = 96` / `fake_rank = 96` (alpha 220.4
 alpha / √rank is 22.5), `adaln_rank = 96`, `adaln_alpha = 220.45`, `train_adaln_down = true`
 and `train_final = true`; without the last two the adaln down-projections and the final layer
 stay at the base's. At rank 96 with these targets the loop fits a 16 GB card only with the
-partitioner recomputing: at `activation_memory_budget` 0.4 (`turbo.toml`'s) it peaks at
-12.6 GB, 3.0 – 3.2 s an iteration, over 1 000 iterations; at 0.5 and above it ran out of memory.
+partitioner recomputing and `int8_save = false`: on fp16 blocks and fp32 stacks it peaks at 12.4 GB,
+3.0 s an iteration, at `activation_memory_budget` 0.2, and at 0.3 (`turbo.toml`'s) a run peaked at
+15.0 GB over 7 500 iterations on a FlashAttention wheel before `261229`, which takes about 0.5 GB more.
 `--grad_ckpt` fits in 6.9 GB at a second forward per grad pass.
 
 Prefer the `_asvd` file (activation-whitened extraction, `--act_scales`): same rank and
@@ -149,11 +150,11 @@ the flag wins over the TOML. The shipped defaults:
 | top | `output_name` | `anima_turbo` | output stem under `output/ckpt/` |
 | top | `iterations` | `1000` | the v1 length (private experiment); Hub v3 ran 10k from a warm start |
 | top | `dit_path` / `dit_nonquant_path` | int8 GPTQ file / bf16 DiT | forward copies and bf16 weights (`docs/anima/optimizations/int8.md` § Forward copies) |
-| top | `activation_memory_budget` | `0.4` (code default `1.0`) | compile partitioner's saved-activation fraction; below 1 it recomputes in the backward. Ignored under `--grad_ckpt` |
+| top | `activation_memory_budget` | `0.3` (code default `1.0`) | compile partitioner's saved-activation fraction; below 1 it recomputes in the backward. Ignored under `--grad_ckpt` |
 | top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way. Code defaults are `off` / `fp32` |
-| `[network]` | `student_rank` / `fake_rank` | `64` / `64` (alpha `180` / `180`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); the warm start SVD-truncates the r96 delta to this rank |
-| top | `block_dtype` | `bf16` | `fp16`: the frozen blocks hand on fp16 values, and the int8 kernels take calibrated input means off, as generation does (`docs/anima/experimental/fp16_training.md`) |
-| top | `int8_save` | `true` | Keeps every int8 output that carries a LoRA down for the backward; `activation_memory_budget` does not reach those. `false` lets the budget recompute some. Rank 96 with every target on and `lora_dtype = "fp32"` runs out of 16 GB with it on, and peaks at 12.9 GB with it off at budget 0.2 |
+| `[network]` | `student_rank` / `fake_rank` | `96` / `96` (alpha `220.45` / `220.45`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); a warm start takes the r96 delta whole, and a lower rank SVD-truncates it |
+| top | `block_dtype` | `fp16` | The frozen blocks hand on fp16 values, and the int8 kernels take calibrated input means off, as generation does (`docs/anima/experimental/fp16_training.md`). It needs the fp32 stream and our FlashAttention wheel; without them the blocks run in `bf16` and the log says so. `bf16` peaks about 0.5 GB lower |
+| top | `int8_save` | `false` (code default `true`) | `true` keeps every int8 output that carries a LoRA down for the backward; `activation_memory_budget` does not reach those. `false` lets the budget recompute some. Rank 96 with every target on and `lora_dtype = "fp32"` runs out of 16 GB with it on |
 | `[network]` | `lora_dtype` | `fp32` | dtype of both stacks' trained weights and AdamW moments. In `bf16` an update under half a weight's last bit is lost and the second moment hardly decays, so `fp32` steps further at the same `student_lr` / `fake_lr`. `fp32` takes about 3 GB more at rank 96 with every target on. The file is saved in bf16 either way. Runs before 2026-12-26 were bf16 |
 | `[network]` | `train_adaln` / `adaln_rank` / `adaln_alpha` | `true` / `16` / `90` | adaln LoRA on student + fake (`docs/anima/methods/adaln.md` §Turbo) |
 | `[network]` | `train_adaln_down` / `train_final` | `false` / `false` | also target the fused adaln down-projection (at the adaln rank and alpha; needs `train_adaln`) and `final_layer.linear` (rank `min(rank, 64)`), on both stacks. The student ships them as `adaln_modulation_{branch}_1` and `final_layer_linear` |
@@ -211,7 +212,7 @@ The builder reads the teacher settings (`dit_path`, `dit_nonquant_path`, `int8`,
 `stream`, `teacher_cfg`, `flow_shift`, `k_anchor`, `teacher_anchor_steps`, `teacher_negative`),
 `data_dir` and `seed` from `--config`. A flag of the same name overrides each one. An int8 teacher
 runs with `--int8_mean` as in generation (`optimizations/int8.md`; on for a new cache, fixed by its
-first build), which the training teacher does not. It writes
+first build), as the training teacher does on fp16 blocks. It writes
 `--draws` targets for each of `--prompts` samples of `data_dir` (0: all of them). It resumes
 where it stopped, and `--grow` / a larger `--draws` extend a cache in place. The noise of a pair
 is regenerated from a seed hashed from (seed, sample key, draw), so only the target is stored,

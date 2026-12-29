@@ -329,7 +329,7 @@ class TurboConfig:
     )
     block_dtype: str = knob(
         "block_dtype",
-        "bf16",
+        "fp16",
         "What the frozen block linears and FlashAttention hand on, teacher included. fp16 "
         "on the int8 base also takes the calibrated input means off, as generation does; "
         "it needs stream fp32 and FlashAttention with fp16 output, else bf16.",

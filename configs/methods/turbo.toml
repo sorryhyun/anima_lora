@@ -18,15 +18,17 @@ seed = 42
 channel_scaling_alpha = 0.0
 compile_dynamic_seq = true
 dynamo_recompile_limit = 64
-activation_memory_budget = 0.4
+activation_memory_budget = 0.3
 int8 = "stream"
+int8_save = false  # on, the budget does not reach the int8 outputs, and rank 96 with every target on runs out of 16 GB
 stream = "fp32"
+block_dtype = "fp16"  # the frozen blocks as generation runs them; bf16 without our FlashAttention wheel
 
 [network]
-student_rank = 64
-student_alpha = 180
-fake_rank = 64
-fake_alpha = 180
+student_rank = 96
+student_alpha = 220.45  # 180 * sqrt(96 / 64)
+fake_rank = 96
+fake_alpha = 220.45
 lora_dtype = "fp32"  # both stacks' trained weights and AdamW moments; bf16 rounds small updates away
 attn_mode = "flash"
 student_down_init = "weight_svd"

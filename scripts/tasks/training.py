@@ -70,7 +70,7 @@ def cmd_turbo(extra):
     Reads ``configs/methods/turbo.toml``; trailing args are forwarded so user
     CLI flags override TOML values, e.g.::
 
-        make turbo                                  # defaults: rank=64, 4-step
+        make turbo                                  # defaults: rank=96, 4-step
         make turbo ARGS="--student_rank 64 --iterations 5000"
         make turbo ARGS="--single_prompt_idx 0"     # single-prompt overfit
         make turbo ARGS=--queue                     # enqueue on the daemon
