@@ -33,9 +33,9 @@ class RunContext:
     cond_dtype: torch.dtype  # text embeddings
 
     student_opt: torch.optim.Optimizer
-    fake_opt: torch.optim.Optimizer
+    fake_opt: torch.optim.Optimizer | None  # None: a run without the fake
     student_sched: object
-    fake_sched: object
+    fake_sched: object | None
 
     dataloader: torch.utils.data.DataLoader
     data_iter: object
@@ -67,7 +67,6 @@ class RunContext:
     # Mean student LR over the EMA's updates (0 under the constant schedule): the
     # loop steps the EMA at rate lr / ema_lr_mean, so its span is a share of summed LR.
     ema_lr_mean: float
-    # time.monotonic() of the last console step line (off a TTY).
 
     def next_batch(self) -> Batch:
         """The next batch on the device; a new epoch (and anchor draw) at the end."""

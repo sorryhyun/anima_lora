@@ -8,7 +8,7 @@ and run `--infer_steps` matched to `student_steps` (currently 4) with `--cfg 1.0
 
 Structure and math: `docs/anima/structure/turbo.md`.
 
-- Training: `scripts/distill_turbo/distill.py` — bespoke single-GPU loop
+- Training: `library/anima/turbo/` (`loop.py`; entry `scripts/distill_turbo/distill.py`) — bespoke single-GPU loop
   (bypasses `train.py`/accelerate).
 - Harness: `networks/methods/turbo_dmd.py::TurboDMDNetwork` — two `LoRANetwork`
   stacks (student + fake) view-toggled on one frozen DiT.
@@ -34,7 +34,7 @@ A ready-made 4-step student is published at
 point `--lora_weight` (or `make test TURBO=1`'s `output/ckpt/`) at its `.safetensors`.
 The published student was trained with terms the loop no longer has (the GAN, L_CDM, MFD, the
 transition-aware fake and the dynamic schedule); `make turbo` now runs the base DP-DMD loop only.
-A TOML that sets a removed key to a non-default value is refused (`scripts/distill_turbo/config.py::_REMOVED_KEYS`).
+A TOML that sets a removed key to a non-default value is refused (`library/anima/turbo/config.py::_REMOVED_KEYS`).
 
 `make turbo` honors `PRESET` (translates `blocks_to_swap` /
 `gradient_checkpointing` / `sample_ratio` from `configs/presets.toml` into CLI
@@ -111,7 +111,7 @@ projections, `final_layer.linear`):
 ```bash
 python scripts/toolkits/extract_delta_lora.py \
     --tuned models/diffusion_models/anima-turbo-v1.2b.safetensors \
-    --rank 96 --act_scales models/extracted/act_scales_base_4step.safetensors \
+    --rank 96 --act_scales networks/calibration/act_scales_base_4step.safetensors \
     --include_adaln --include_adaln_down --include_final \
     --out models/extracted/anima_turbo_v1.2b_delta_r96_asvd_all.safetensors
 ```
@@ -130,35 +130,56 @@ size as the plain SVD extraction, and a rank-96 ASVD delta reconstructs about as
 a plain rank-128 one. The official turbo is a working few-step map but mode-collapsed;
 DP-DMD's anchor has to re-expand the modes.
 
+### The 10k warm-start recipe
+
+The recipe of our present student, on a merged-soup teacher (`dit_path` / `dit_nonquant_path`), against
+`turbo.toml`:
+
+| Key | Value |
+|---|---|
+| `iterations` / `save_every` | `10000` / `2500` |
+| `student_init_weights`, `fake_init_weights` | the v1.2b file above |
+| `student_down_init`, `fake_down_init` | `kaiming` |
+| `adaln_rank`, `adaln_alpha` | `96`, `220.45` |
+| `train_adaln_down`, `train_final` | `true` |
+| `student_lr`, `fake_lr` | `2.5e-5` |
+| `dm_palette_weight`, `dm_palette_schedule` | `0.3`, `cosine` |
+| `anchor_cache` | a cache of the whole set, 2 draws (below) |
+| `validate_every_n_steps` | `0` |
+
+It takes about 8 h 30 min on a 16 GB card. The lr belongs to the length and the warm start: `turbo.toml`'s
+`5e-5` is for its 1 000 iterations from the `weight_svd` cold start.
+
 `fake_init_weights` normally points at the same file, so the critic starts calibrated to
 the warm-started student.
 
 Constraints. Warm start is mutually exclusive with `*_down_init = "weight_svd"`
 (config validation rejects it; set `student_down_init = "kaiming"`). It runs after
 `.to(device)` (SVD on-device) and before `compile_dit_blocks` traces the forwards. A
-MoE / step-expert checkpoint is refused. Rank warm-started checkpoints by rendered
+MoE checkpoint is refused. Rank warm-started checkpoints by rendered
 4-step grids, not `fm_mse`.
 
 ## Config surface (`configs/methods/turbo.toml`)
 
 Sectioned, bespoke. Every key is also a CLI flag named after its `TurboConfig` field
-(`--student_steps` for `dmd.student_steps`; `scripts/distill_turbo/config.py`), and
-the flag wins over the TOML. The shipped defaults:
+(`--student_steps` for `dmd.student_steps`; `library/anima/turbo/config.py`), and
+the flag wins over the TOML. A key the TOML leaves out takes the same value from the code. The exceptions are
+`DERIVED_DEFAULTS` there: the DiT paths, the alphas and the adaln rank (they follow the rank), and the down inits. The shipped defaults:
 
 | Section | Key | Default | Notes |
 |---|---|---|---|
 | top | `output_name` | `anima_turbo` | output stem under `output/ckpt/` |
 | top | `iterations` | `1000` | the v1 length (private experiment); Hub v3 ran 10k from a warm start |
 | top | `dit_path` / `dit_nonquant_path` | int8 GPTQ file / bf16 DiT | forward copies and bf16 weights (`docs/anima/optimizations/int8.md` § Forward copies) |
-| top | `activation_memory_budget` | `0.3` (code default `1.0`) | compile partitioner's saved-activation fraction; below 1 it recomputes in the backward. Ignored under `--grad_ckpt` |
-| top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way. Code defaults are `off` / `fp32` |
+| top | `activation_memory_budget` | `0.3` | compile partitioner's saved-activation fraction; below 1 it recomputes in the backward. Ignored under `--grad_ckpt` |
+| top | `int8` / `stream` | `stream` / `fp32` | teacher, student and fake forwards on the int8 base and the fp32 residual stream (`docs/anima/optimizations/int8.md`, `fp32_stream.md`). The output is a normal LoRA either way |
 | `[network]` | `student_rank` / `fake_rank` | `96` / `96` (alpha `220.45` / `220.45`) | `fake_rank ≥ student_rank` (fake is a score tracker, capacity ceiling on DM strength); a warm start takes the r96 delta whole, and a lower rank SVD-truncates it |
 | top | `block_dtype` | `fp16` | The frozen blocks hand on fp16 values, and the int8 kernels take calibrated input means off, as generation does (`docs/anima/experimental/fp16_training.md`). It needs the fp32 stream and our FlashAttention wheel; without them the blocks run in `bf16` and the log says so. `bf16` peaks about 0.5 GB lower |
-| top | `int8_save` | `false` (code default `true`) | `true` keeps every int8 output that carries a LoRA down for the backward; `activation_memory_budget` does not reach those. `false` lets the budget recompute some. Rank 96 with every target on and `lora_dtype = "fp32"` runs out of 16 GB with it on |
+| top | `int8_save` | `false` | `true` keeps every int8 output that carries a LoRA down for the backward; `activation_memory_budget` does not reach those. `false` lets the budget recompute some. Rank 96 with every target on and `lora_dtype = "fp32"` runs out of 16 GB with it on |
 | `[network]` | `lora_dtype` | `fp32` | dtype of both stacks' trained weights and AdamW moments. In `bf16` an update under half a weight's last bit is lost and the second moment hardly decays, so `fp32` steps further at the same `student_lr` / `fake_lr`. `fp32` takes about 3 GB more at rank 96 with every target on. The file is saved in bf16 either way. Runs before 2026-12-26 were bf16 |
 | `[network]` | `train_adaln` / `adaln_rank` / `adaln_alpha` | `true` / `16` / `90` | adaln LoRA on student + fake (`docs/anima/methods/adaln.md` §Turbo) |
 | `[network]` | `train_adaln_down` / `train_final` | `false` / `false` | also target the fused adaln down-projection (at the adaln rank and alpha; needs `train_adaln`) and `final_layer.linear` (rank `min(rank, 64)`), on both stacks. The student ships them as `adaln_modulation_{branch}_1` and `final_layer_linear` |
-| `[network]` | `student_down_init` / `fake_down_init` | `weight_svd` / `weight_svd` | cold start: LoRA down from the base weight's top singular directions |
+| `[network]` | `student_down_init` / `fake_down_init` | `weight_svd` / `weight_svd` | cold start: LoRA down from the base weight's top singular directions (code default `kaiming`, as a warm start needs) |
 | `[network]` | `student_init_weights` / `fake_init_weights` | `""` (off) | warm start from an extracted delta (below); excludes `weight_svd` |
 | `[dmd]` | `student_steps` (N) | `4` | Euler steps the student rolls; inference matches (`--infer_steps 4`) |
 | `[dmd]` | `teacher_cfg` (α) | `4` | CFG scale baked into the teacher anchor + DMD real score (Anima prod CFG=4) |
@@ -166,9 +187,9 @@ the flag wins over the TOML. The shipped defaults:
 | `[dmd]` | `norm_floor` | `0.05` | clamp_min for the `dm_x0_norm` denominator (latent scale) |
 | `[dmd]` | `dm_palette_weight` | unset (code default `1`) | weight of the DM gradient on the latent's four palette / light / layout directions (those of [`palette_loss_weight`](../experimental/vae_calibrated_loss.md)), at every grad step, after `dm_x0_norm`; the step-0 anchor keeps its whole loss. `1` is off. Stamped as `ss_turbo_dm_palette_weight` |
 | `[dmd]` | `dm_palette_schedule` | unset (code default `"constant"`) | `cosine` raises `dm_palette_weight` to `1` over `iterations` on a half cosine (`0.3`: 0.40 at a quarter of the run, 0.65 at half); `constant` holds it. Stamped as `ss_turbo_dm_palette_schedule` when `cosine` |
-| `[dmd]` | `teacher_negative` | `make test`'s negative prompt (code default `""`) | the teacher's CFG unconditional input, for the anchor and the DMD real score; `""` is the T5("") sidecar. Stamped as `ss_turbo_teacher_negative` |
-| `[dmd]` | `p_last` | `0.5` (code default `0`) | probability that an iteration's grad step is the last step; the others draw uniformly from 1..N−2. `0` draws g ~ U{1..N−1} |
-| `[dmd]` | `band` | `true` (code default `false`) | DM query and fake renoise levels drawn inside the grad step's interval (σ_{g+1}, σ_g) instead of over [0, 1); the fake head-start keeps the full range |
+| `[dmd]` | `teacher_negative` | `make test`'s negative prompt | the teacher's CFG unconditional input, for the anchor and the DMD real score; `""` is the T5("") sidecar. Stamped as `ss_turbo_teacher_negative` |
+| `[dmd]` | `p_last` | `0.5` | probability that an iteration's grad step is the last step; the others draw uniformly from 1..N−2. `0` draws g ~ U{1..N−1} |
+| `[dmd]` | `band` | `true` | DM query and fake renoise levels drawn inside the grad step's interval (σ_{g+1}, σ_g) instead of over [0, 1); the fake head-start keeps the full range |
 | `[dpdmd]` | `k_anchor` (K) | `7` | teacher steps rolled to the diversity anchor; must end on the student's σ₁ (below) |
 | `[dpdmd]` | `teacher_anchor_steps` | `28` | teacher σ-grid the K is counted against |
 | `[dpdmd]` | `div_weight` (λ) | `0.1` | weight on the first-step diversity MSE; `0` skips the teacher anchor (its `2·k_anchor` teacher forwards per step) and the diversity term |
@@ -179,7 +200,7 @@ the flag wins over the TOML. The shipped defaults:
 | `[optim]` | `fake_warmup_steps` | `200` | fake (critic) head-start before the main loop — kills the early grad_signal_rms spike (~step 50); `0` = off |
 | `[optim]` | `grad_clip` | `1.0` | grad-norm cap (both nets) |
 | `[optim]` | `lr_schedule` / `grad_accum` | `cosine` / `1` | shape after the 2 % linear warmup (student, fake); iterations per student optimizer step |
-| `[ema]` | `window` | `0.2` (code fallback `0.0`) | student EMA span as a fraction of the run (0 = off); the EMA is the checkpoint that ships. Under `lr_schedule = "constant"` it is a fraction of the updates; under `cosine`, of the summed LR (each update decays the shadow by `decay ** (lr / mean lr)`; 0.2 reaches back about 45 % of the updates) |
+| `[ema]` | `window` | `0.2` | student EMA span as a fraction of the run (0 = off); the EMA is the checkpoint that ships. Under `lr_schedule = "constant"` it is a fraction of the updates; under `cosine`, of the summed LR (each update decays the shadow by `decay ** (lr / mean lr)`; 0.2 reaches back about 45 % of the updates) |
 | `[sampling]` | `t_distribution` | `uniform` | τ sampling for the fake update + warmup (or `sigmoid`) |
 | `[sampling]` | `flow_shift` | `3.0` | σ-schedule shift for the student/teacher Euler grids (matches inference; the `k_anchor` σ is shift-coupled, so change both together) |
 
@@ -223,7 +244,7 @@ of its `data_dir`; epoch e reads draw e mod `draws`. `manifest.json` records the
 rolled at another `k_anchor`, `teacher_anchor_steps`, `flow_shift` or `teacher_cfg` is refused.
 Another DiT, int8 mode, stream or negative prompt only gets a warning, because the run's DMD real
 score still uses the run's own teacher. With `anchor_only`, an iteration is then one student
-forward and backward.
+forward and backward, and the fake stack is not built.
 
 ## Inference: step count
 
@@ -274,10 +295,13 @@ live TB scalars:
 
 ## Loop gotchas
 
-- **A key in the wrong TOML section silently defaults.** `toml_get(cfg, "dmd.student_steps", …)`
-  ignores a misplaced key with no warning. Verify every arm via the `ss_turbo_*` safetensors metadata or the `.snapshot.toml`, and
+- **A key in the wrong TOML section falls back to the shipped value.** The log names it at startup
+  (`turbo config: not read by the loop`). Verify every arm via the `ss_turbo_*` safetensors metadata or the `.snapshot.toml`, and
   read the snapshot's `# source config:` line — GUI/daemon runs read
   `configs/gui-methods/custom/turbo.toml`, not `configs/methods/turbo.toml`.
+- **Resume.** `--resume auto` picks up `<output_name>_resume.pt`: both stacks, their optimizers and
+  schedules, the RNG and the EMA. A bundle written before 2026-12-30 holds no EMA, so the EMA starts again
+  from the resumed weights (the log says so).
 - **Diversity can plateau with every DM scalar healthy** — pose diversity shows only in grids.
 
 ## Limitations & composition

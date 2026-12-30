@@ -261,7 +261,7 @@ def compile_dit_blocks_for_pool(
     """Partitioner budget → per-signature cache isolation → block compile, for a
     self-describing distillation pool.
 
-    Shared by ``distill_turbo`` / ``distill_mod``. ``token_counts`` are the
+    Shared by the turbo loop and ``distill_mod``. ``token_counts`` are the
     distinct ``(W//patch)*(H//patch)`` counts of the cached pool. The dynamo
     cache defaults to ``2*n_shapes + 8``. Returns the result even when
     ``enabled`` is False, for logging. Run after the network's ``apply_to``.

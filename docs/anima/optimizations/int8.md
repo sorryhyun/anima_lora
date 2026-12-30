@@ -116,8 +116,8 @@ the set's first 30, peak over those steps; two runs of one partition differed by
 Budgets from about 0.48 to 0.99 are one partition. No full LoRA has run below 0.99.
 
 **LoRA down from the quantizer's read.** On the fork's build a LoRA module on an int8 linear takes
-its down from the kernel that quantizes the linear's input, in training forwards (LoRA and the
-turbo student's step-expert modules; Hydra and eval forwards keep the separate down;
+its down from the kernel that quantizes the linear's input, in training forwards (LoRA,
+the turbo stacks included; Hydra and eval forwards keep the separate down;
 `ANIMA_INT8_PROJ=0` turns it off). An op that carries a down is marked saved, as is q|k|v
 (`ANIMA_INT8_QKV_SAVE=0` drops the marks): unmarked, turbo at budget 0.4 recomputed two of a
 block's three square linears in every grad forward (1.5 GB less peak, the iteration level to 2%

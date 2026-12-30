@@ -48,27 +48,6 @@ def _has_te_keys(path: str) -> bool:
         return False
 
 
-def _is_step_expert_turbo(path: str) -> bool:
-    """Peek at safetensors metadata for ``ss_turbo_per_step_expert``.
-
-    These files also match ``_is_hydra_moe`` (same ``.lora_ups.{k}.weight``
-    keys) but select heads by denoise step, not a router, so this stamp must be
-    checked before ``hydra_mode``.
-    """
-    from safetensors import safe_open
-
-    try:
-        with safe_open(path, framework="pt") as f:
-            md = f.metadata() or {}
-            return str(md.get("ss_turbo_per_step_expert", "")).strip() in (
-                "1",
-                "true",
-                "True",
-            )
-    except Exception:
-        return False
-
-
 def attach_adapters(
     model: anima_models.Anima,
     args: argparse.Namespace,
@@ -76,13 +55,11 @@ def attach_adapters(
     *,
     pgraft_mode: bool,
     hydra_mode: bool,
-    step_expert_mode: bool = False,
 ) -> None:
     """Attach LoRA-family adapters that ride as dynamic forward hooks.
 
     For the routes that can't take ``load_anima_model``'s static merge:
-    P-GRAFT (toggleable mid-denoising), HydraLoRA moe (router-live) and
-    per-step-expert turbo. Each network is ``apply_to``'d onto ``model`` in
+    P-GRAFT (toggleable mid-denoising) and HydraLoRA moe (router-live). Each network is ``apply_to``'d onto ``model`` in
     place and stashed on it for the sampler sites to find.
     """
     if pgraft_mode and not hydra_mode:
@@ -189,40 +166,12 @@ def attach_adapters(
                 f"cutoff_step={getattr(args, 'lora_cutoff_step', None)})"
             )
 
-    # Per-step-expert turbo: K up-heads can't merge; generation.py selects the
-    # head once per step.
-    if step_expert_mode:
-        from safetensors import safe_open
-        from networks.methods.turbo_dmd import load_step_expert_student
-
-        logger.info("step-expert turbo: loading as router-free kept-live hooks")
-        for lora_weight_path in args.lora_weight:
-            with safe_open(lora_weight_path, framework="pt") as f:
-                se_metadata = dict(f.metadata() or {})
-            lora_sd = load_file(lora_weight_path)
-            lora_sd = {k: v for k, v in lora_sd.items() if k.startswith("lora_unet_")}
-            multiplier = (
-                args.lora_multiplier
-                if isinstance(args.lora_multiplier, (int, float))
-                else args.lora_multiplier[0]
-            )
-            network = load_step_expert_student(
-                model, lora_sd, se_metadata, multiplier=multiplier
-            )
-            network.to(device, dtype=torch.bfloat16)
-            network.eval().requires_grad_(False)
-            # own slot: no router, no cutoff reuse
-            step_nets = list(getattr(model, "_step_expert_networks", []))
-            step_nets.append(network)
-            model._step_expert_networks = step_nets
-
 
 _ADAPTER_SLOTS = (
     "_pgraft_network",
     "_pgraft_networks",
     "_hydra_network",
     "_hydra_networks",
-    "_step_expert_networks",
 )
 
 
@@ -266,15 +215,13 @@ def swap_adapters(
     """Replace the kept-live adapters on a loaded DiT with ``lora_weight``."""
     detach_adapters(model)
     args.lora_weight = list(lora_weight)
-    step_expert = any(_is_step_expert_turbo(p) for p in lora_weight)
-    hydra = not step_expert and any(_is_hydra_moe(p) for p in lora_weight)
+    hydra = any(_is_hydra_moe(p) for p in lora_weight)
     attach_adapters(
         getattr(model, "_orig_mod", model),
         args,
         device,
-        pgraft_mode=not (hydra or step_expert),
+        pgraft_mode=not hydra,
         hydra_mode=hydra,
-        step_expert_mode=step_expert,
     )
 
 
@@ -302,27 +249,9 @@ def load_dit_model(
 
     vocab_pack = resolve_active_pack(args)
 
-    # Hydra and step-expert files skip the static merge. Step-expert is checked
-    # first: its files also match _is_hydra_moe.
-    step_expert_mode = False
-    if args.lora_weight is not None and len(args.lora_weight) > 0:
-        se_flags = [_is_step_expert_turbo(p) for p in args.lora_weight]
-        if any(se_flags):
-            if not all(se_flags) or len(args.lora_weight) > 1:
-                raise ValueError(
-                    "Per-step-expert turbo must be loaded alone (one "
-                    "--lora_weight). Its K up-heads are kept-live and head "
-                    "selection is by denoise step — composing it with other "
-                    "LoRAs / merge is unsupported."
-                )
-            step_expert_mode = True
-
+    # Hydra files skip the static merge.
     hydra_mode = False
-    if (
-        not step_expert_mode
-        and args.lora_weight is not None
-        and len(args.lora_weight) > 0
-    ):
+    if args.lora_weight is not None and len(args.lora_weight) > 0:
         hydra_flags = [_is_hydra_moe(p) for p in args.lora_weight]
         if any(hydra_flags):
             if not all(hydra_flags):
@@ -351,7 +280,6 @@ def load_dit_model(
     if (
         not pgraft_mode
         and not hydra_mode
-        and not step_expert_mode
         and args.lora_weight is not None
         and len(args.lora_weight) > 0
     ):
@@ -454,7 +382,6 @@ def load_dit_model(
         device,
         pgraft_mode=pgraft_mode,
         hydra_mode=hydra_mode,
-        step_expert_mode=step_expert_mode,
     )
 
     if getattr(args, "compile", False):

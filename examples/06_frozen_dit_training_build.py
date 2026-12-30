@@ -16,7 +16,7 @@ and drives its own optimizer, using the three helpers in
   - enable_training_grad_ckpt(model, enabled=...)
         unsloth CPU-offload gradient checkpointing (model must stay in train()).
 
-This is the sequence `scripts/distill_turbo/setup.py` and the private
+This is the sequence `library/anima/turbo/setup.py` and the private
 mod-guidance distillation script run, stopped once the model is ready
 to train (no dataset, no optimizer step); it prints the trainable-param split.
 
@@ -104,7 +104,7 @@ def main() -> None:
         f"({trainable / total * 100:.3f}% of the {total / 1e9:.2f}B-param DiT)"
     )
     print(
-        "plug in your dataset + optimizer from here (see scripts/distill_turbo/setup.py)."
+        "plug in your dataset + optimizer from here (see library/anima/turbo/setup.py)."
     )
 
 

@@ -174,7 +174,7 @@ routing axes: `lora-routing` skill).
   Train targets run through the daemon (attach by default); `--queue` detaches,
   `--inline` bypasses it; `ANIMA_ACCELERATE_LAUNCH=1` wraps in `accelerate launch`
   for multi-GPU (forces inline).
-- `make turbo` — DP-DMD distiller: bespoke loop under `scripts/distill_turbo/`, so
+- `make turbo` — DP-DMD distiller: bespoke loop under `library/anima/turbo/`, so
   `train.py` infra (compile cache, `--deterministic`, `print-config`) does not reach it.
   Ships on `int8 = "stream"` + `stream = "fp32"`.
   Output is a normal LoRA — infer with `--infer_steps 4 --cfg 1.0` (`make test TURBO=1`).
@@ -196,7 +196,7 @@ routing axes: `lora-routing` skill).
   (`library/anima/pixel_head.py`, catalog `anima_pixel_head`) instead of the VAE; trained at
   shift-3 Euler 20–50 steps and the 4-step turbo, warns elsewhere. `docs/anima/inference/pixel_head.md`.
 - `make merge ADAPTER_DIR=… [MULTIPLIER=0.8]` bakes a LoRA / T-LoRA into the DiT;
-  refuses Hydra-moe / postfix / prefix / register tokens / step-expert turbo heads unless `--allow-partial`.
+  refuses Hydra-moe / postfix / prefix / register tokens unless `--allow-partial`.
 - `--sigma_lowres` (σ-demoted training, opt-in): the research line is archived but the
   feature is live; needs the sibling latents the `vae` step emits (`sigma_demote`).
 

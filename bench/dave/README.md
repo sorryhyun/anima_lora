@@ -405,7 +405,7 @@ make turbo  # then add to the turbo config or CLI:
 #   --validate_every_n_steps 750 --val_diversity_seeds 8 [--val_prompt_idx N]
 ```
 
-Code: `scripts/distill_turbo/diversity.py` (probe), `config.py` (`io.validate_every_n_steps`
+Code: `library/anima/turbo/diversity.py` (probe), `config.py` (`io.validate_every_n_steps`
 / `val_diversity_seeds` / `val_prompt_idx`), `distill.py` (held-out capture + in-loop call).
 Status: wired + unit-smoke-tested (layout-invariance, cosine math, config round-trip);
 **not yet exercised in a live distill run**.

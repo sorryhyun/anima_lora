@@ -2,7 +2,7 @@
 
 Loads pre-cached VAE latents + text encoder outputs from disk, grouped by
 latent resolution so each batch has uniform spatial dims. Used by the private mod-guidance
-distiller and ``scripts/distill_turbo/distill.py``.
+distiller and ``library/anima/turbo/setup.py``.
 """
 
 from __future__ import annotations

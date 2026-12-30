@@ -70,7 +70,7 @@ opinionated LR/epochs/output_name. The default `lora.toml` is plain LoRA
 (weight-SVD `down_init`), with REPA off and T-LoRA commented out; Hydra routing is opt-in
 via the three-axis surface (`lora-routing` skill).
 
-`turbo.toml` uses a bespoke sectioned schema read only by `scripts/distill_turbo/`;
+`turbo.toml` uses a bespoke sectioned schema read only by `library/anima/turbo/`;
 don't `print-config METHOD=turbo`.
 
 ## Self-contained per-method dir — `<method>/<method>.toml`

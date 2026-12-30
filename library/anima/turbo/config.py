@@ -4,6 +4,10 @@ Each ``TurboConfig`` field is declared once with :func:`knob`: its dotted key in
 sectioned TOML (``configs/methods/turbo.toml``), its default and its CLI help. Every
 field is a ``--<name>`` flag; precedence is CLI → TOML → default. Knob docs:
 ``docs/anima/methods/turbo.md``.
+
+The defaults are ``turbo.toml``'s values, so a key missing from a config, or put in the
+wrong section (warned about), runs the shipped recipe. What differs is in
+``DERIVED_DEFAULTS``: values that only fit beside another key of that file.
 """
 
 from __future__ import annotations
@@ -46,7 +50,7 @@ class TurboConfig:
     output_dir: str = knob("output_dir", "output/ckpt")
     output_name: str = knob("output_name", "anima_turbo")
     log_dir: str = knob("io.log_dir", "output/logs/turbo")
-    save_every: int = knob("io.save_every", 1000)
+    save_every: int = knob("io.save_every", 250)
     resume: str = knob(
         None,
         "",
@@ -54,12 +58,12 @@ class TurboConfig:
         "output/ckpt/<name>/<name>_resume.pt if present, else starts fresh; a named "
         "path must exist. Written every --save_every.",
     )
-    log_interval: int = knob("io.log_interval", 2)
+    log_interval: int = knob("io.log_interval", 5)
     no_log: bool = knob(None, False)
 
     # Diversity validation (DAVE same-prompt probe)
     validate_every_n_steps: int = knob(
-        "io.validate_every_n_steps", 0, "Diversity probe every N steps (0 off)."
+        "io.validate_every_n_steps", 250, "Diversity probe every N steps (0 off)."
     )
     val_diversity_seeds: int = knob(
         "io.val_diversity_seeds", 8, "Seeds the diversity probe rolls (>=2)."
@@ -72,7 +76,7 @@ class TurboConfig:
     )
 
     # Run shape
-    iterations: int = knob("iterations", 20000)
+    iterations: int = knob("iterations", 1000)
     batch_size: int = knob("batch_size", 1)
     seed: int = knob("seed", 42)
     sample_ratio: float = knob(None, 1.0)
@@ -81,8 +85,8 @@ class TurboConfig:
     )
 
     # LoRA stacks
-    student_rank: int = knob("network.student_rank", 48)
-    fake_rank: int = knob("network.fake_rank", 48)
+    student_rank: int = knob("network.student_rank", 96)
+    fake_rank: int = knob("network.fake_rank", 96)
     student_alpha: float | None = knob(
         "network.student_alpha", None, "Unset: student_rank."
     )
@@ -115,7 +119,7 @@ class TurboConfig:
     fake_init_weights: str = knob("network.fake_init_weights", "")
     train_adaln: bool = knob(
         "network.train_adaln",
-        False,
+        True,
         "adaln_up_{branch} targets; the student ships them in the ComfyUI layout.",
     )
     fake_adaln: bool | None = knob(
@@ -163,7 +167,7 @@ class TurboConfig:
     )
     div_weight: float = knob(
         "dpdmd.div_weight",
-        5e-2,
+        0.1,
         "λ on the step-0 anchor loss; 0 skips the teacher anchor.",
     )
     anchor_only: bool = knob(
@@ -192,7 +196,7 @@ class TurboConfig:
     teacher_cfg: float = knob("dmd.teacher_cfg", 4.0)
     dm_x0_norm: bool = knob(
         "dmd.dm_x0_norm",
-        False,
+        True,
         "Replace τ-damping with per-sample x0-space normalisation: "
         "τ·Δ / clamp(τ·mean|v_real|, norm_floor), so τ cancels.",
     )
@@ -215,36 +219,37 @@ class TurboConfig:
     )
     teacher_negative: str = knob(
         "dmd.teacher_negative",
-        "",
+        "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, "
+        "sepia",
         "Negative prompt as the teacher's CFG unconditional input (the anchor and "
         "the DMD real score), encoded at startup through Qwen3 and the DiT's LLM "
         'adapter. Empty: the T5("") sidecar.',
     )
     p_last: float = knob(
         "dmd.p_last",
-        0.0,
+        0.5,
         "Probability that an iteration's grad step is the last step; the others "
         "draw it uniformly from 1..N-2. 0: g ~ U{1..N-1}.",
     )
     band: bool = knob(
         "dmd.band",
-        False,
+        True,
         "Draw the DM query level and the fake's renoise levels from the grad "
         "step's own interval U(σ_{g+1}, σ_g) instead of over [0, 1) (AnyFlow "
         "2.0's local band). The fake head-start keeps the full range.",
     )
 
     # Optimizer + scheduler
-    student_lr: float = knob("optim.student_lr", 1e-5)
-    fake_lr: float = knob("optim.fake_lr", 1e-5)
+    student_lr: float = knob("optim.student_lr", 5e-5)
+    fake_lr: float = knob("optim.fake_lr", 5e-5)
     fake_steps_per_student_step: int = knob(
         "optim.fake_steps_per_student_step",
-        1,
+        4,
         "Fake updates per student step, each on fresh (τ, ε).",
     )
     fake_warmup_steps: int = knob(
         "optim.fake_warmup_steps",
-        0,
+        200,
         "Fake-only head-start updates before the main loop. Without it the "
         "warm-start fake is miscalibrated when the student reaches full LR "
         "(grad_signal_rms spike near step 50).",
@@ -267,7 +272,7 @@ class TurboConfig:
     )
     ema_window: float = knob(
         "ema.window",
-        0.0,
+        0.2,
         "Student EMA span as a fraction of the run (0 off); saves a "
         "*_ema.safetensors beside each checkpoint.",
     )
@@ -296,13 +301,13 @@ class TurboConfig:
     dynamo_recompile_limit: int = knob("dynamo_recompile_limit", 64)
     activation_memory_budget: float = knob(
         "activation_memory_budget",
-        1.0,
+        0.3,
         "Compile partitioner saved-activation fraction (<1 recomputes in backward). "
         "Ignored under --grad_ckpt.",
     )
     int8: str = knob(
         "int8",
-        "off",
+        "stream",
         "Frozen DiT linears as int8 GEMMs, teacher included "
         "(docs/anima/optimizations/int8.md).",
         choices=("off", "fwd", "full", "stream"),
@@ -315,7 +320,7 @@ class TurboConfig:
     )
     int8_save: bool = knob(
         "int8_save",
-        True,
+        False,
         "Keep every int8 output that carries a LoRA down for the backward. "
         "activation_memory_budget does not reach those; off, the budget covers them and "
         "recomputes some, for less VRAM.",
@@ -338,6 +343,47 @@ class TurboConfig:
 
 
 _FIELDS = {f.name: f for f in dataclasses.fields(TurboConfig)}
+
+
+# turbo.toml keys whose code default stays apart: the alphas follow the rank, the adaln
+# rank and alpha the network's, the down init has to be kaiming under a warm start, and
+# the plain DiT serves with or without an int8 file beside it.
+DERIVED_DEFAULTS = frozenset(
+    {
+        "dit_path",
+        "dit_nonquant_path",
+        "network.student_alpha",
+        "network.fake_alpha",
+        "network.fake_adaln",
+        "network.adaln_rank",
+        "network.adaln_alpha",
+        "network.student_down_init",
+        "network.fake_down_init",
+    }
+)
+
+
+def flat_keys(cfg: dict, prefix: str = "") -> list[str]:
+    """The dotted keys of a sectioned TOML."""
+    keys: list[str] = []
+    for k, v in cfg.items():
+        if isinstance(v, dict):
+            keys += flat_keys(v, f"{prefix}{k}.")
+        else:
+            keys.append(prefix + k)
+    return keys
+
+
+def unread_keys(cfg: dict) -> dict[str, str]:
+    """Keys of ``cfg`` the loop does not read → the key of the same name it does read
+    ("" when there is none)."""
+    read = {f.metadata["toml"] for f in _FIELDS.values()} - {None}
+    by_leaf = {k.rsplit(".", 1)[-1]: k for k in read}
+    return {
+        k: by_leaf.get(k.rsplit(".", 1)[-1], "")
+        for k in flat_keys(cfg)
+        if k not in read and k not in _REMOVED_KEYS
+    }
 
 
 def _scalar_type(f: dataclasses.Field) -> type:
@@ -416,6 +462,13 @@ def resolve_config(args: argparse.Namespace, cfg: dict) -> TurboConfig:
                 f"{key} = {value!r}: this feature was removed from the turbo loop "
                 f"(only {allowed!r} runs). Drop the key."
             )
+
+    unread = unread_keys(cfg)
+    if unread:
+        logger.warning(
+            "turbo config: not read by the loop: "
+            + ", ".join(k + (f" (it is {v})" if v else "") for k, v in unread.items())
+        )
 
     values: dict[str, Any] = {}
     for name, f in _FIELDS.items():

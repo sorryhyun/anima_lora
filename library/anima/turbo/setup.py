@@ -120,7 +120,9 @@ def compile_turbo_dit(
     )
 
 
-def _build_model(cfg: TurboConfig, device, dtype) -> tuple[Anima, TurboDMDNetwork, str]:
+def _build_model(
+    cfg: TurboConfig, device, dtype, with_fake: bool
+) -> tuple[Anima, TurboDMDNetwork, str]:
     logger.info(f"loading DiT: {cfg.dit_path}")
     model: Anima = anima_utils.load_anima_model(
         device,
@@ -171,12 +173,13 @@ def _build_model(cfg: TurboConfig, device, dtype) -> tuple[Anima, TurboDMDNetwor
         train_adaln_down=cfg.train_adaln_down,
         train_final=cfg.train_final,
         before_apply=convert_base,
+        with_fake=with_fake,
     )
     turbo.freeze_dit()
     # The rank GEMMs cast to the base output's dtype, so this sets only what AdamW steps on.
     lora_dtype = torch.float32 if cfg.lora_dtype == "fp32" else dtype
-    turbo.student.to(device=device, dtype=lora_dtype)
-    turbo.fake.to(device=device, dtype=lora_dtype)
+    for net in turbo.stacks():
+        net.to(device=device, dtype=lora_dtype)
     return model, turbo, int8_base_id
 
 
@@ -371,9 +374,11 @@ def _build_logging(args, cfg: TurboConfig):
     return writer, run_log, progress_sink
 
 
-def _build_ema(cfg: TurboConfig, turbo, student_updates: int, start_step: int):
+def _build_ema(
+    cfg: TurboConfig, turbo, student_updates: int, start_step: int, state: dict | None
+):
     """Student EMA from the end of the LR warmup; returns ``(ema, ema_lr_mean)``.
-    Shadows are not in the resume bundle, so a resumed run re-seeds."""
+    ``state``: the resume bundle's shadow. A resumed run without one re-seeds."""
     if cfg.ema_window <= 0.0:
         return None, 0.0
     ema = AdapterEMA(
@@ -384,6 +389,13 @@ def _build_ema(cfg: TurboConfig, turbo, student_updates: int, start_step: int):
         start=scheduler_warmup_steps(student_updates),
     )
     ema.n_updates = start_step // cfg.grad_accum
+    if state is not None:
+        ema.load_state_dict(state)
+    elif ema.n_updates >= ema.start:
+        logger.warning(
+            "resume: the bundle holds no EMA shadow; the EMA starts again from the "
+            "resumed weights."
+        )
     logger.info(f"student {ema.describe()}")
     if cfg.lr_schedule == "constant":
         return ema, 0.0
@@ -397,7 +409,12 @@ def _build_ema(cfg: TurboConfig, turbo, student_updates: int, start_step: int):
     return ema, lr_mean
 
 
-def build_run(args, cfg: TurboConfig) -> RunContext:
+def build_run(args, cfg: TurboConfig, *, with_fake: bool | None = None) -> RunContext:
+    """The built run. ``with_fake`` False leaves the fake stack, its optimizer and its
+    head-start out, for a loop that takes no DM gradient (unset: off under
+    ``dpdmd.anchor_only``, the one mode of ours that never asks the fake)."""
+    if with_fake is None:
+        with_fake = not cfg.anchor_only
     device, dtype = resolve_device_dtype()
     # The teacher's CFG unconditional input. Not zeros: an all-zero crossattn is
     # off-distribution, and its uncond direction amplified at (α-1)=3× drives the
@@ -427,7 +444,7 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
         pin_dynamo_limit("recompile_limit", cfg.dynamo_recompile_limit)
     torch.set_num_threads(torch.get_num_threads())
 
-    model, turbo, int8_base_id = _build_model(cfg, device, dtype)
+    model, turbo, int8_base_id = _build_model(cfg, device, dtype, with_fake)
     state_dtype = latent_dtype(model, dtype)
 
     # A resume bundle supersedes the warm start. The warm start runs after .to()
@@ -436,7 +453,7 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
     if resume_state is None:
         if cfg.student_init_weights:
             warm_start_plain_lora(turbo.student, cfg.student_init_weights, "student")
-        if cfg.fake_init_weights:
+        if cfg.fake_init_weights and turbo.fake is not None:
             warm_start_plain_lora(turbo.fake, cfg.fake_init_weights, "fake")
 
     _compile(cfg, model)
@@ -450,14 +467,17 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
         student_opt, student_updates, cfg.student_lr, cfg.lr_schedule
     )
     # The fake schedule spans the head-start too (warmup.py).
-    fake_opt = _adamw(turbo.fake_params(), cfg.fake_lr, cfg)
-    fake_sched = make_scheduler(
-        fake_opt,
-        cfg.iterations * cfg.fake_steps_per_student_step + cfg.fake_warmup_steps,
-        cfg.fake_lr,
-        cfg.lr_schedule,
-    )
+    fake_opt = fake_sched = None
+    if turbo.fake is not None:
+        fake_opt = _adamw(turbo.fake_params(), cfg.fake_lr, cfg)
+        fake_sched = make_scheduler(
+            fake_opt,
+            cfg.iterations * cfg.fake_steps_per_student_step + cfg.fake_warmup_steps,
+            cfg.fake_lr,
+            cfg.lr_schedule,
+        )
     start_step = 0
+    ema_state = None
     if resume_state is not None:
         start_step = apply_resume_state(
             resume_state,
@@ -477,6 +497,7 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
             f"resume: continuing at step {start_step}/{cfg.iterations} "
             f"(student LR {student_sched.get_last_lr()[0]:.3g})"
         )
+        ema_state = resume_state.get("ema")
         # The bundle (two AdamW moment sets) is the largest transient in the process.
         resume_state = None
 
@@ -539,7 +560,7 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
             "state. Set dpdmd.k_anchor so that σ_k is the student's σ_1."
         )
 
-    ema, ema_lr_mean = _build_ema(cfg, turbo, student_updates, start_step)
+    ema, ema_lr_mean = _build_ema(cfg, turbo, student_updates, start_step, ema_state)
 
     ctx = RunContext(
         model=model,
@@ -578,9 +599,9 @@ def build_run(args, cfg: TurboConfig) -> RunContext:
     )
 
     # The restored critic of a resumed run is already calibrated.
-    if start_step > 0:
+    if with_fake and start_step > 0:
         logger.info("resume: skipping the fake head-start.")
-    else:
+    elif with_fake:
         run_fake_warmup(ctx, cfg)
 
     logger.info(

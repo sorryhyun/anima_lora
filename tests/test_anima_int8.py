@@ -55,7 +55,6 @@ from library.runtime.dit_setup import (
 )
 from networks.lora_modules.base import BaseLoRAModule
 from networks.lora_modules.lora import LoRAModule
-from networks.lora_modules.step_expert import StepExpertLoRAModule
 
 
 @contextmanager
@@ -531,19 +530,10 @@ def lora_on(lin: nn.Module, kind: str, rank: int, channel_scale=None) -> BaseLoR
     """A LoRA module built on the float linear (as create_network does), up drawn so its
     delta and gradients are not zero; ``apply_to`` is the caller's."""
     torch.manual_seed(rank)
-    if kind == "step_expert":
-        mod = StepExpertLoRAModule(
-            f"m{rank}", lin, lora_dim=rank, alpha=rank, channel_scale=channel_scale
-        )
-        mod.set_step(1)
-        ups = list(mod.lora_ups)
-    else:
-        mod = LoRAModule(
-            f"m{rank}", lin, lora_dim=rank, alpha=rank, channel_scale=channel_scale
-        )
-        ups = [mod.lora_up]
-    for up in ups:
-        nn.init.normal_(up.weight, std=0.02)
+    mod = LoRAModule(
+        f"m{rank}", lin, lora_dim=rank, alpha=rank, channel_scale=channel_scale
+    )
+    nn.init.normal_(mod.lora_up.weight, std=0.02)
     return mod.to("cuda")
 
 
@@ -574,7 +564,6 @@ def grads(*mods: BaseLoRAModule) -> list[torch.Tensor]:
         ("stream", torch.float32, "lora", False),
         ("stream", torch.bfloat16, "lora", True),
         ("full", torch.float32, "lora", True),
-        ("stream", torch.bfloat16, "step_expert", False),
     ],
 )
 def test_lora_module_down_from_the_quantizer_read_matches_its_own(

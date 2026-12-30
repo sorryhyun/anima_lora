@@ -221,7 +221,8 @@ def main() -> None:
         default=None,
         help="Per-input-channel activation RMS file (safetensors keyed by "
         "runtime module path, e.g. blocks.0.self_attn.qkv_proj) — switches to "
-        "activation-weighted (ASVD-style) truncation.",
+        "activation-weighted (ASVD-style) truncation. The base DiT's on the 4-step grid: "
+        "networks/calibration/act_scales_base_4step.safetensors.",
     )
     ap.add_argument(
         "--act_alpha",

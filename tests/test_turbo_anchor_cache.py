@@ -9,7 +9,7 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from scripts.distill_turbo.anchor_cache import (
+from library.anima.turbo.anchor_cache import (
     FORMAT,
     MANIFEST,
     AnchorDataset,

@@ -25,7 +25,7 @@ def anchor_target(velocity, eps: torch.Tensor, sigmas: list[float], k: int):
 
     The student's step 0 applies this velocity over its own interval ``[σ_1, 1]``, so
     it lands on the teacher's state ``z_k`` only when ``σ_k`` is the student's ``σ_1``
-    (``config.anchor_gap`` measures the difference). The anchor cache builder rolls
+    (``setup.build_run`` warns when it is not). The anchor cache builder rolls
     the same function."""
     z = eps
     for i in range(k):

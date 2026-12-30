@@ -1,4 +1,4 @@
-"""Invariant tests for the turbo crash-resume bundle (scripts/distill_turbo/resume.py).
+"""Invariant tests for the turbo crash-resume bundle (library/anima/turbo/resume.py).
 
 The bundle exists because ``save_student`` ships ONLY the student LoRA — a crash
 (the Xid-8 GPU hang that killed anima_turbo_T2 at step 3155) otherwise threw away
@@ -25,7 +25,9 @@ import pytest
 import torch
 from torch import nn
 
-from scripts.distill_turbo.resume import (
+from library.training.ema import AdapterEMA
+
+from library.anima.turbo.resume import (
     ResumeMismatchError,
     apply_resume_state,
     load_resume_state,
@@ -160,7 +162,7 @@ def test_extending_iterations_resumes_onto_new_curve(tmp_path):
     Uses the real make_scheduler shape (warmup → cosine SequentialLR), because
     the failure lives in the nested schedulers' state_dicts.
     """
-    from scripts.distill_turbo.primitives import make_scheduler
+    from library.anima.turbo.primitives import make_scheduler
 
     def _real_scheds(cfg, opts):
         return tuple(
@@ -284,7 +286,7 @@ def test_partial_write_does_not_destroy_previous_bundle(tmp_path):
     _spin(turbo, opts, scheds, steps=10)
     with pytest.raises(RuntimeError):
         # Simulate the process dying inside the second save.
-        import scripts.distill_turbo.resume as R
+        import library.anima.turbo.resume as R
 
         real_save = torch.save
         try:
@@ -304,3 +306,49 @@ def test_partial_write_does_not_destroy_previous_bundle(tmp_path):
 
     # The step-10 bundle must still be intact and loadable.
     assert load_resume_state(path)["step"] == 10
+
+
+def test_ema_shadow_comes_back(tmp_path):
+    """The EMA goes on from the bundle, and not from the resumed live weights."""
+    cfg = _Cfg(output_dir=str(tmp_path))
+    turbo, *rest = _build(cfg)
+    opts, scheds = tuple(rest[:2]), tuple(rest[2:])
+    ema = AdapterEMA(list(turbo.student.parameters()), 0.2, "", updates=100, start=2)
+    for _ in range(10):
+        _spin(turbo, opts, scheds, steps=1)
+        ema.step()
+    path = resume_path_for(cfg.output_dir, cfg.output_name)
+    save_resume_state(
+        path,
+        step=10,
+        cfg=cfg,
+        turbo=turbo,
+        student_opt=opts[0],
+        fake_opt=opts[1],
+        student_sched=scheds[0],
+        fake_sched=scheds[1],
+        ema=ema,
+    )
+    fresh, *_ = _build(cfg)
+    again = AdapterEMA(list(fresh.student.parameters()), 0.2, "", updates=100, start=2)
+    again.load_state_dict(load_resume_state(path)["ema"])
+    assert again.n_updates == 10 and again.started
+    for a, b in zip(again.shadows[0], ema.shadows[0]):
+        torch.testing.assert_close(a, b)
+
+
+def test_a_run_without_the_fake(tmp_path):
+    """Its bundle resumes into another such run; a run that trains a fake refuses it."""
+    cfg = _Cfg(output_dir=str(tmp_path))
+    turbo, *rest = _build(cfg)
+    opts, scheds = tuple(rest[:2]), tuple(rest[2:])
+    _spin(turbo, opts, scheds, steps=3)
+    turbo.fake = None
+    state = load_resume_state(
+        _save(tmp_path, cfg, 3, turbo, (opts[0], None), (scheds[0], None))
+    )
+    fresh, *r = _build(cfg)
+    with pytest.raises(ResumeMismatchError, match="without the fake"):
+        _apply(state, cfg, fresh, tuple(r[:2]), tuple(r[2:]))
+    fresh.fake = None
+    assert _apply(state, cfg, fresh, (r[0], None), (r[2], None)) == 3

@@ -68,7 +68,7 @@ probe support.
 
 **Loop.** Two-view forward on one frozen DiT, exactly the turbo shape: teacher
 view = teacher stack on, student LoRA off; student view = frozen student stack
-+ trainable `θ`. `scripts/distill_turbo/setup.py::_forward(view, …)` +
++ trainable `θ`. `library/anima/turbo/setup.py::_forward(view, …)` +
 `turbo.set_view` is the mechanism; the `_teacher_cfg_velocity` closure is the
 CFG'd teacher. Plain `use_reentrant=False` checkpointing (the reentrant
 unsloth variant drops grad on all-detached multi-forward objectives). Mirror
@@ -86,7 +86,7 @@ find something the closed-form merge missed."
 | piece | where | state |
 |---|---|---|
 | load → apply → compile ordering | `library/harness.py::build_anima` | shipped; use it, don't open-code |
-| view-toggled LoRA stacks on one frozen DiT, CFG'd teacher closure | `scripts/distill_turbo/setup.py` (`_forward`, `_teacher_cfg_velocity`), `steps.py::teacher_anchor` | shipped for DMD; the two-view forward is the reusable part |
+| view-toggled LoRA stacks on one frozen DiT, CFG'd teacher closure | `library/anima/turbo/setup.py` (`_forward`, `_teacher_cfg_velocity`), `steps.py::teacher_anchor` | shipped for DMD; the two-view forward is the reusable part |
 | exact N→1 concat merge (baseline + warm start) | `scripts/toolkits/merge_loras.py` | shipped; `--normalize global` is the strength baseline |
 | weight-space SVD soup (baseline + warm start) | `scripts/soup/build.py` | shipped |
 | ΔW → rank-r plain LoRA (defused standard layout) | `scripts/toolkits/extract_delta_lora.py` | shipped; the writer for a warm-start `θ` from any closed-form ΔW |

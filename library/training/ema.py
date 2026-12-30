@@ -56,8 +56,8 @@ class AdapterEMA:
     ``window`` is the main span: checkpoint saves write it in place of the live
     weights once it has started (:meth:`swapped_in`); ``extra`` spans are kept
     beside it. Updates start at ``start``
-    (the end of lr warmup); the first update seeds the shadows. Shadows are not
-    part of the resumable state, so a resumed run re-seeds at its first update.
+    (the end of lr warmup); the first update seeds the shadows. A loop that
+    resumes keeps :meth:`state_dict`; without it a resumed run re-seeds at its first update.
     """
 
     def __init__(
@@ -136,6 +136,26 @@ class AdapterEMA:
             "ss_ema_decay": f"{self.decays[k]:.6f}",
             "ss_ema_updates": str(max(0, self.n_updates - self.start + 1)),
         }
+
+    def state_dict(self) -> dict:
+        return {"shadows": self.shadows, "n_updates": self.n_updates}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Take saved shadows. The spans may differ from the run that saved them (the
+        decays are this instance's), their number may not."""
+        if len(state["shadows"]) != len(self.shadows):
+            raise ValueError(
+                f"EMA state holds {len(state['shadows'])} shadows, this run "
+                f"{len(self.shadows)}"
+            )
+        self.shadows = [
+            [
+                t.to(p.device if self.on_card else "cpu", torch.float32)
+                for t, p in zip(shadow, self.params, strict=True)
+            ]
+            for shadow in state["shadows"]
+        ]
+        self.n_updates = int(state["n_updates"])
 
     @contextlib.contextmanager
     def swapped_in(self, k: int = 0):

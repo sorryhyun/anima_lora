@@ -15,6 +15,8 @@ output/
 !networks/calibration/channel_stats.safetensors
 !networks/calibration/cond_channel_stats.safetensors
 !networks/calibration/channel_mean.safetensors
+# Input-activation RMS of the DiT over the 4-step grid, for extract_delta_lora.py --act_scales.
+!networks/calibration/act_scales_base_4step.safetensors
 # The first four principal directions of the latents' 2 x 2 patches (--palette_loss_weight).
 !networks/calibration/latent_dirs.safetensors
 # MOSS-Image's (calibration/moss_channel_stats.py, private), same role.

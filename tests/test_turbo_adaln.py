@@ -99,3 +99,13 @@ def test_adaln_alpha_override() -> None:
         assert all(m.scale == pytest.approx(2.0) for m in adaln)
         others = [m for m in net.unet_loras if "adaln_up_" not in m.lora_name]
         assert others and all(float(m.alpha) == 8.0 for m in others)
+
+
+def test_without_the_fake() -> None:
+    turbo = _make(with_fake=False)
+    assert turbo.fake is None and turbo.fake_params() == []
+    turbo.freeze_dit()
+    assert turbo.student_params()
+    turbo.set_view("student")
+    with pytest.raises(RuntimeError, match="without the fake"):
+        turbo.set_view("fake")

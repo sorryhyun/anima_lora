@@ -149,7 +149,7 @@ The hooks are removed after each generation (the model is shared across seeds �
 
 ## Spin-off — DAVE as a training diversity signal
 
-The diagnostic (cross-seed AC sim = same-prompt mode-collapse detector) ports to training: it's wired as a `validate_every_n_steps` pass in the turbo / DP-DMD loop to catch the canonical DMD collapse the in-loop `div` loss misses. See `bench/dave/README.md` § "DAVE as a training diversity signal" and `scripts/distill_turbo/diversity.py`.
+The diagnostic (cross-seed AC sim = same-prompt mode-collapse detector) ports to training: it's wired as a `validate_every_n_steps` pass in the turbo / DP-DMD loop to catch the canonical DMD collapse the in-loop `div` loss misses. See `bench/dave/README.md` § "DAVE as a training diversity signal" and `library/anima/turbo/diversity.py`.
 
 ## MOSS-Image
 

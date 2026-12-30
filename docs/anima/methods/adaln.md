@@ -90,7 +90,7 @@ in `ss_delta_extract` metadata).
 ```bash
 python scripts/toolkits/extract_delta_lora.py \
     --tuned models/diffusion_models/anima_turboV10.net.safetensors \
-    --rank 96 --act_scales models/extracted/act_scales_base_4step.safetensors \
+    --rank 96 --act_scales networks/calibration/act_scales_base_4step.safetensors \
     --include_adaln --adaln_layout comfy \
     --out models/extracted/anima_turboV10_delta_r96_asvd_adaln.safetensors
 ```
@@ -247,8 +247,7 @@ untouched. The in-repo loader renames back on load
 (`create_network_from_weights` → `relayout_adaln_comfy_to_runtime`), so one file
 round-trips both ecosystems. Every method on the standard path is covered,
 turbo included; the Hydra MoE `_moe` siblings are not ComfyUI-loadable
-regardless, and the turbo per-step-expert layout (`step_expert_K > 1`) writes
-verbatim and stays runtime-layout.
+regardless.
 
 Checkpoints trained with `train_adaln = false` (including every LoRA trained
 here before it became the default) carry no adaln keys.

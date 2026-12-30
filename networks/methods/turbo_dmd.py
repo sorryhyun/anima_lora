@@ -23,68 +23,6 @@ logger = logging.getLogger(__name__)
 View = Literal["teacher", "student", "fake"]
 
 
-def load_step_expert_student(
-    unet,
-    weights_sd: dict[str, torch.Tensor],
-    metadata: dict[str, str],
-    *,
-    multiplier: float = 1.0,
-) -> LoRANetwork:
-    """Rebuild a per-step-expert turbo student as a router-free, kept-live net.
-
-    Per-step-expert checkpoints can't go through ``merge_to_dit`` (K up-heads
-    don't fold into one DiT weight) nor the shared key-sniff (the
-    ``.lora_ups.{k}.weight`` layout collides with Hydra's). Builds a fresh
-    ``StepExpertLoRAModule`` network on the fused DiT and loads the state dict
-    directly (no split→re-fuse). Returns it applied and loaded, ready for
-    ``set_step_index`` per denoise step.
-    """
-    K = int(metadata.get("ss_turbo_step_expert_K", "0") or "0")
-    if K <= 1:
-        raise RuntimeError(
-            "load_step_expert_student called on a checkpoint without "
-            "ss_turbo_step_expert_K > 1 — not a per-step-expert turbo file."
-        )
-    rank = int(metadata.get("ss_turbo_student_rank", "0") or "0")
-    if rank <= 0:
-        raise RuntimeError(
-            "per-step-expert turbo checkpoint missing ss_turbo_student_rank "
-            "metadata — cannot rebuild the student at the right rank."
-        )
-    # GOTCHA: scale = alpha/rank is fixed at module construction (load_state_dict
-    # only overwrites the alpha buffer, not the cached scale), so build with the
-    # trained alpha; fall back to rank (scale 1.0) when the stamp is absent.
-    alpha = float(metadata.get("ss_turbo_student_alpha", str(rank)) or rank)
-
-    network = create_network(
-        multiplier=multiplier,
-        network_dim=rank,
-        network_alpha=alpha,
-        vae=None,
-        text_encoders=[],
-        unet=unet,
-        step_expert_K=K,
-    )
-    network.apply_to([], unet, apply_text_encoder=False, apply_unet=True)
-    info = network.load_state_dict(weights_sd, strict=False)
-    if info.unexpected_keys:
-        logger.warning(
-            f"step-expert turbo: unexpected keys in state dict: "
-            f"{info.unexpected_keys[:5]}..."
-        )
-    if info.missing_keys:
-        logger.warning(
-            f"step-expert turbo: {len(info.missing_keys)} missing keys "
-            f"(first: {info.missing_keys[:5]})"
-        )
-    network.set_step_index(0)
-    logger.info(
-        f"step-expert turbo: router-free kept-live attached "
-        f"({len(network.unet_loras)} modules, K={K} heads, rank={rank})"
-    )
-    return network
-
-
 def _plain_lora_module_delta(
     weights_sd: dict[str, torch.Tensor], lora_name: str
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
@@ -174,7 +112,7 @@ def warm_start_plain_lora(network: LoRANetwork, weights_path: str, label: str) -
     weights_sd = _refuse_adaln_down_lora_keys(weights_sd)
     if any(".lora_ups." in k or ".lora_up_weight" in k for k in weights_sd):
         raise RuntimeError(
-            f"{weights_path}: MoE/step-expert layout — warm start needs a "
+            f"{weights_path}: MoE layout — warm start needs a "
             "plain single-head LoRA checkpoint."
         )
     logger.info(
@@ -214,7 +152,8 @@ def warm_start_plain_lora(network: LoRANetwork, weights_path: str, label: str) -
 class TurboDMDNetwork:
     """Two LoRA stacks on one frozen DiT, view-toggled per forward.
 
-    A coordinator, not an ``nn.Module``; the caller owns the DiT.
+    A coordinator, not an ``nn.Module``; the caller owns the DiT. ``with_fake=False``
+    builds the student alone (``fake`` is None): a loop that never asks the score model.
     """
 
     def __init__(
@@ -235,6 +174,7 @@ class TurboDMDNetwork:
         train_adaln_down: bool = False,
         train_final: bool = False,
         before_apply: Callable[[], None] | None = None,
+        with_fake: bool = True,
     ) -> None:
         self.unet = unet
         self.student_rank = int(student_rank)
@@ -274,8 +214,12 @@ class TurboDMDNetwork:
         self.student: LoRANetwork = self._create_stack(
             self.student_rank, student_alpha, self.student_down_init, self.train_adaln
         )
-        self.fake: LoRANetwork = self._create_stack(
-            self.fake_rank, fake_alpha, self.fake_down_init, self.fake_adaln
+        self.fake: LoRANetwork | None = (
+            self._create_stack(
+                self.fake_rank, fake_alpha, self.fake_down_init, self.fake_adaln
+            )
+            if with_fake
+            else None
         )
 
         # The stacks are built and still hold the DiT's own forward: an int8 base
@@ -285,7 +229,7 @@ class TurboDMDNetwork:
 
         # Apply student-first so the runtime chain is linear -> fake -> student ->
         # original.
-        for net in (self.student, self.fake):
+        for net in self.stacks():
             net.apply_to(
                 text_encoders=[],
                 unet=unet,
@@ -294,16 +238,24 @@ class TurboDMDNetwork:
             )
         logger.info(
             f"TurboDMDNetwork: student rank={self.student_rank} "
-            f"({len(self.student.unet_loras)} modules), fake rank={self.fake_rank} "
-            f"({len(self.fake.unet_loras)} modules)"
+            f"({len(self.student.unet_loras)} modules), "
+            + (
+                f"fake rank={self.fake_rank} ({len(self.fake.unet_loras)} modules)"
+                if self.fake is not None
+                else "no fake"
+            )
         )
 
         # LoRAModule defaults to enabled=True and set_view diffs against
         # _VIEW_FLAGS[self._view], so both stacks must start disabled to match
         # the initial "teacher" view.
-        self.student.set_enabled(False)
-        self.fake.set_enabled(False)
+        for net in self.stacks():
+            net.set_enabled(False)
         self._view: View = "teacher"
+
+    def stacks(self) -> list[LoRANetwork]:
+        """The built stacks, in the order they are applied."""
+        return [net for net in (self.student, self.fake) if net is not None]
 
     def _create_stack(
         self, rank: int, alpha: float | None, down_init: str, adaln: bool
@@ -373,6 +325,8 @@ class TurboDMDNetwork:
             raise ValueError(
                 f"Unknown view {view!r}; expected teacher/student/fake"
             ) from e
+        if want_fake and self.fake is None:
+            raise RuntimeError("view 'fake' on a run built without the fake stack")
         cur_student, cur_fake = self._VIEW_FLAGS[self._view]
         if want_student != cur_student:
             self.student.set_enabled(want_student)
@@ -390,6 +344,8 @@ class TurboDMDNetwork:
 
     def fake_params(self):
         """Trainable params for the fake optimizer."""
+        if self.fake is None:
+            return []
         return [p for p in self.fake.parameters() if p.requires_grad]
 
     def freeze_dit(self) -> None:
@@ -400,7 +356,7 @@ class TurboDMDNetwork:
         ``unet.requires_grad_(False)`` would freeze the LoRAs too).
         """
         lora_prefixes = tuple(
-            {m.lora_name for net in (self.student, self.fake) for m in net.unet_loras}
+            {m.lora_name for net in self.stacks() for m in net.unet_loras}
         )
         n_frozen = 0
         for name, param in self.unet.named_parameters():

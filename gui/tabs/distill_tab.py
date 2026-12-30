@@ -1,7 +1,7 @@
 """Turbo distillation config tab.
 
 Turbo trains through a bespoke distill loop (``make turbo`` →
-``scripts/distill_turbo/``), not ``train.py``, and reads a *sectioned* TOML
+``library/anima/turbo/``), not ``train.py``, and reads a *sectioned* TOML
 (``configs/methods/turbo.toml``) instead of the flat method+preset chain. It
 reuses the LoRA cache under ``post_image_dataset/lora``.
 

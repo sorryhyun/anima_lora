@@ -21,8 +21,19 @@ import torch
 import torch.nn as nn
 
 from library.training.palette_loss import palette_dirs
-from scripts.distill_turbo.config import build_argparser, resolve_config
-from scripts.distill_turbo.steps import (
+from library.anima.turbo.config import (
+    _FIELDS,
+    DEFAULT_CONFIG,
+    DERIVED_DEFAULTS,
+    build_argparser,
+    flat_keys,
+    resolve_config,
+    unread_keys,
+)
+from library.config.io import toml_get
+from library.config.resolved import load_toml
+from library.env import resolve_under_home
+from library.anima.turbo.steps import (
     dmd_surrogate,
     draw_grad_step,
     grad_step_band,
@@ -191,3 +202,26 @@ def test_dm_palette_weight_scales_that_part_of_the_signal(band):
         torch.testing.assert_close(on_w, w * on, atol=1e-5, rtol=1e-4)
         torch.testing.assert_close(rest_w, rest, atol=1e-5, rtol=1e-4)
     torch.testing.assert_close(signal(0.3, at=1.0)[0], 0.3 * on, atol=1e-5, rtol=1e-4)
+
+
+def test_code_defaults_are_the_shipped_config():
+    """A key left out of a config, or put in the wrong section, runs turbo.toml's value."""
+    shipped = load_toml(str(resolve_under_home(DEFAULT_CONFIG)))
+    assert unread_keys(shipped) == {}
+    code = {f.metadata["toml"]: f.default for f in _FIELDS.values()}
+    keys = set(flat_keys(shipped))
+    assert DERIVED_DEFAULTS <= keys | {"network.fake_adaln"}
+    differ = {
+        k: (code[k], toml_get(shipped, k, None))
+        for k in keys - DERIVED_DEFAULTS
+        if code[k] != toml_get(shipped, k, None)
+    }
+    assert differ == {}
+
+
+def test_misplaced_key_is_named():
+    cfg = {"student_steps": 8, "network": {"nothing": 1}, "gan": {"weight_gen": 0.0}}
+    assert unread_keys(cfg) == {
+        "student_steps": "dmd.student_steps",
+        "network.nothing": "",
+    }

@@ -244,7 +244,7 @@ into the same interval $(\sigma_{g+1}, \sigma_g)$ as the DM query, so the fake i
 trained at the levels it is read at. The fake's target moves as the student
 sharpens, and a lagging critic gives noisy DM gradients, so it gets more updates than the
 student (the reference uses 5). A `fake_warmup_steps` head-start trains the fake alone
-before the main loop (`scripts/distill_turbo/warmup.py`).
+before the main loop (`library/anima/turbo/warmup.py`).
 
 ---
 

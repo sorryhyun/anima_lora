@@ -74,6 +74,10 @@ def _fingerprint(cfg) -> dict[str, Any]:
     return {k: getattr(cfg, k) for k in fields if hasattr(cfg, k)}
 
 
+def _state(obj) -> dict[str, Any] | None:
+    return None if obj is None else obj.state_dict()
+
+
 def save_resume_state(
     path: str | Path,
     *,
@@ -84,8 +88,10 @@ def save_resume_state(
     fake_opt,
     student_sched,
     fake_sched,
+    ema=None,
 ) -> None:
-    """Atomically write the full mutable loop state after ``step`` completed steps."""
+    """Atomically write the full mutable loop state after ``step`` completed steps. On a
+    run without the fake its three entries are None."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -95,11 +101,12 @@ def save_resume_state(
         "output_name": cfg.output_name,
         "fingerprint": _fingerprint(cfg),
         "student": turbo.student.state_dict(),
-        "fake": turbo.fake.state_dict(),
+        "fake": _state(turbo.fake),
         "student_opt": student_opt.state_dict(),
-        "fake_opt": fake_opt.state_dict(),
+        "fake_opt": _state(fake_opt),
         "student_sched": student_sched.state_dict(),
-        "fake_sched": fake_sched.state_dict(),
+        "fake_sched": _state(fake_sched),
+        "ema": ema.state_dict() if ema is not None and ema.started else None,
         "rng": {
             "torch": torch.get_rng_state(),
             "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
@@ -233,13 +240,19 @@ def apply_resume_state(
             raise ResumeMismatchError(
                 f"resume bundle was written by a {what} run (removed); start fresh."
             )
+    if turbo.fake is not None and state["fake"] is None:
+        raise ResumeMismatchError(
+            "resume bundle was written by a run without the fake (dpdmd.anchor_only), and "
+            "this run trains one. Start fresh, with the student's checkpoint as "
+            "network.student_init_weights."
+        )
     turbo.student.load_state_dict(state["student"])
-    turbo.fake.load_state_dict(state["fake"])
-
     student_opt.load_state_dict(state["student_opt"])
-    fake_opt.load_state_dict(state["fake_opt"])
     _restore_scheduler(student_sched, state["student_sched"])
-    _restore_scheduler(fake_sched, state["fake_sched"])
+    if turbo.fake is not None:
+        turbo.fake.load_state_dict(state["fake"])
+        fake_opt.load_state_dict(state["fake_opt"])
+        _restore_scheduler(fake_sched, state["fake_sched"])
 
     rng = state.get("rng") or {}
     try:

@@ -297,7 +297,7 @@ url = "https://stable.repo.amd.com/rocm/whl-next/"
 # `import anima_lora` (the programmatic front door) + `import library` /
 # `networks` resolve without the repo root on sys.path. The tooling trees
 # (`bench` / `scripts` / `preprocess`) are also installed so cross-tree imports
-# (`from bench._common import …`, `from scripts.distill_turbo.setup import …`) resolve via
+# (`from bench._common import …`, `from scripts.soup.build import …`) resolve via
 # the editable finder instead of per-file `sys.path.insert` shims — and any tool
 # runs as `python -m bench.dave.foo`. `gui` stays CLI-only (not importable).
 [tool.pytest.ini_options]

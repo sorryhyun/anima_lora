@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 # Non-bakeable marker (substring of a safetensors key) → human-readable kind.
 _NON_BAKEABLE_MARKERS: dict[str, str] = {
     ".lora_up_weight": "HydraLoRA stacked (per-layer router)",
-    ".lora_ups.": "HydraLoRA split (per-layer router) / step-expert turbo (per-step heads)",
+    ".lora_ups.": "HydraLoRA split (per-layer router)",
     "postfix_": "postfix (cross-attn KV splice)",
     "prefix_": "prefix (cross-attn KV splice)",
     "register_tokens": "register tokens (ride the self-attn sequence, not a weight delta)",

@@ -34,7 +34,7 @@ def test_make_scheduler_cosine_anneals_to_a_tenth_of_peak():
     """
     import torch
 
-    from scripts.distill_turbo.primitives import make_scheduler
+    from library.anima.turbo.primitives import make_scheduler
 
     total, lr = 1000, 3e-5
     opt = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=lr)

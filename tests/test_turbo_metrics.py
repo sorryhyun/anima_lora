@@ -10,7 +10,7 @@ from dataclasses import fields
 import pytest
 import torch
 
-from scripts.distill_turbo.metrics import (
+from library.anima.turbo.metrics import (
     FlushedMetrics,
     TauBinCriticLoss,
     TurboMetrics,
