@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -241,8 +242,8 @@ def test_run_status_finds_daemon_job_streams(tmp_path):
 
 
 def test_run_status_falls_back_to_the_job_record(tmp_path, capsys):
-    """A bench job writes no progress stream; its run name still answers, with
-    the daemon-jobs line (state, rc, job dir) instead of a bare miss."""
+    """A bench job writes no progress stream; its run name still answers, with its
+    state, rc, command and log tail instead of a bare miss."""
     logs, jobs = tmp_path / "logs", tmp_path / "jobs"
     logs.mkdir()
 
@@ -257,10 +258,11 @@ def test_run_status_falls_back_to_the_job_record(tmp_path, capsys):
     argv = ["--logs-dir", str(logs), "--jobs-dir", str(jobs)]
     assert rs.main(["x2b4k_1121_0950", *argv]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("no progress stream for 'x2b4k_1121_0950'")
-    assert len(out) == 2  # the job that only passes --init <name> is not that run
-    assert "20261121-094910-3d8f94" in out[1] and "rc=0" in out[1]
-    assert out[1].endswith(str(jobs / "20261121-094910-3d8f94"))
+    # the job that only passes --init <name> is not that run
+    assert out[0].startswith("x2b4k_1121_0950 (job 20261121-094910-3d8f94) DONE")
+    assert "rc=0" in out[0] and "no progress stream" in out[0]
+    assert out[1].split(None, 1) == ["cmd:", "x2_head.py --label x2b4k_1121_0950"]
+    assert out[2].split() == ["log:", "none", "yet"]
 
     # a job id resolves the same way
     assert rs.main(["20261121-095445-c6dba4", *argv]) == 0
@@ -287,6 +289,97 @@ def test_run_status_names_a_running_job_before_its_stream(tmp_path, monkeypatch)
     (new / "progress.jsonl").unlink()
     monkeypatch.setattr(rs, "_pid_alive", lambda pid: False)
     assert rs._streamless_running_job(jobs) is None  # a stale "running" record
+
+
+def _write_job(jobs, job_id: str, log: str | None = None, **fields) -> Path:
+    d = jobs / job_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "job.json").write_text(
+        json.dumps({"id": job_id, "kind": "command", "method": "tune"} | fields)
+    )
+    if log is not None:
+        (d / "stdout.log").write_text(log)
+    return d
+
+
+def test_run_status_reports_a_running_job_that_writes_no_stream(tmp_path, capsys):
+    """Run name, elapsed, command and the last log lines with their age, in one
+    answer, under the name daemon-jobs gives the job (not its `method` label)."""
+    jobs = tmp_path / "jobs"
+    _daemon_stream(jobs, "20261230-100000-aaaaaa", "older")
+    now = time.time()
+    d = _write_job(
+        jobs,
+        "20261230-144223-b54123",
+        log="".join(f"step={i}\n" for i in range(9)) + "\r 10%\r 90%\n",
+        argv=["enc_tune.py", "--config", "/x/encfull_1230_1445.toml"],
+        state="running",
+        pid=os.getpid(),
+        started_at=now - 125,
+    )
+    os.utime(d / "stdout.log", (now - 30, now - 30))
+    argv = ["--logs-dir", str(tmp_path / "logs"), "--jobs-dir", str(jobs)]
+
+    assert rs.main(argv) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("encfull_1230_1445 (job 20261230-144223-b54123) RUNNING")
+    assert "elapsed 2:0" in out[0]
+    assert out[1].endswith("enc_tune.py --config /x/encfull_1230_1445.toml")
+    assert "last written 3" in out[2] and "s ago" in out[2]
+    assert out[3:] == [
+        "    step=5",
+        "    step=6",
+        "    step=7",
+        "    step=8",
+        "     90%",
+    ]
+
+    assert rs.main(["--json", *argv]) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert (st["status"], st["run"], st["label"]) == (
+        "running",
+        "encfull_1230_1445",
+        "tune",
+    )
+    assert st["global_step"] is None and len(st["log_tail"]) == 5
+
+
+def test_run_status_follows_the_latest_job_of_a_name(tmp_path, capsys):
+    jobs = tmp_path / "jobs"
+    argv = ["--logs-dir", str(tmp_path / "logs"), "--jobs-dir", str(jobs)]
+    old, new = "20261230-100000-aaaaaa", "20261230-110000-bbbbbb"
+    cmd = ["train.py", "--config", "/x/cfg_a.toml"]
+    now = time.time()
+    _daemon_stream(jobs, old, "stream_name")
+    _write_job(jobs, old, argv=cmd, state="done", submitted_at=now - 900)
+    os.utime(jobs / old / "progress.jsonl", (now - 600, now - 600))
+
+    # a streamed job goes by its daemon-jobs name, and answers to both
+    for name in ("cfg_a", "stream_name"):
+        assert rs.main([name, *argv]) == 0
+        out = capsys.readouterr().out
+        assert out.startswith(f"cfg_a (job {old}, run stream_name)")
+        assert "cmd:   train.py --config /x/cfg_a.toml" in out
+
+    # resubmitted and still loading: the finished run's stream is not the answer
+    _write_job(
+        jobs, new, argv=cmd, state="running", pid=os.getpid(),
+        submitted_at=now - 60, started_at=now - 60,
+    )  # fmt: skip
+    assert rs.main(["cfg_a", *argv]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"cfg_a (job {new}) RUNNING")
+    assert "2 jobs have this name" in out
+
+    # nothing running: the newest stream, and the later job it is not
+    _write_job(
+        jobs, new, argv=cmd, state="error", returncode=1,
+        submitted_at=now - 60, started_at=now - 60, ended_at=now - 5,
+    )  # fmt: skip
+    assert rs.main(argv) == 0
+    out = capsys.readouterr().out
+    assert f"(job {old}" in out.splitlines()[0]
+    assert "a job without a stream ended later" in out and new in out
 
 
 # --- the console side and the trailing rate (one log system for every trainer) ---

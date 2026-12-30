@@ -308,6 +308,137 @@ def test_daemon_jobs_full_is_the_only_uncapped_listing(monkeypatch, capsys):
     assert len(shown) == 40 and "--full" not in tail
 
 
+def test_daemon_jobs_warns_about_unknown_flags(monkeypatch, capsys):
+    from scripts.tasks.daemon import _parse_status_flags
+
+    monkeypatch.delenv("RUN", raising=False)
+    monkeypatch.delenv("JOB", raising=False)
+    opts = _parse_status_flags(["--faild", "--limit=3", "--state=done,error"])
+    assert opts["unknown"] == ["--faild"] and opts["limit"] == 3
+    assert opts["states"] == {"done", "error"}
+
+    from scripts.tasks import daemon as tasks_daemon
+
+    monkeypatch.setattr(tasks_daemon._client, "DaemonClient", _fake_client([], None))
+    tasks_daemon.cmd_daemon_jobs(["--faild"])
+    assert "--faild" in capsys.readouterr().err
+
+
+def _fake_client(records, active):
+    class _Cl:
+        base = "http://test"
+
+        def health(self):
+            return {"pid": 1, "active_job": active}
+
+        def list_jobs(self):
+            return list(records)
+
+        def job_record(self, job_id):
+            return next((r for r in records if r["id"] == job_id), None)
+
+    return _Cl
+
+
+def test_observe_verbs_resolve_a_run_name(tmp_path, monkeypatch, capsys):
+    """JOB= / RUN= / a positional take an id or a run name (the newest match); with
+    nothing asked, daemon-log shows the active job, not a queued one."""
+    from anima_daemon import cli as daemon_cli
+    from scripts.tasks import daemon as tasks_daemon
+
+    records = [
+        _cmd_job("j-1", "run.py", "--label", "a") | {"started_at": 1.0},
+        _cmd_job("j-2", "run.py", "--label", "b") | {"started_at": 2.0},
+        _cmd_job("j-3", "run.py", "--label", "a") | {"started_at": 3.0},
+        _cmd_job("j-4", "run.py", "--label", "c", state="running")
+        | {"started_at": 2.5},
+        _cmd_job("j-5", "run.py", "--label", "d", state="queued"),
+    ]
+    for rec in records:
+        log = tmp_path / f"{rec['id']}.log"
+        rec["stdout_path"] = str(log)
+        if rec["state"] != "queued":
+            log.write_text(f"out of {rec['id']}\n")
+
+    def use(active="j-4", **env):
+        for key in ("JOB", "RUN"):
+            monkeypatch.delenv(key, raising=False)
+        for key, val in env.items():
+            monkeypatch.setenv(key, val)
+        monkeypatch.setattr(
+            tasks_daemon._client, "DaemonClient", _fake_client(records, active)
+        )
+
+    def log(*args):
+        tasks_daemon.cmd_daemon_log(list(args))
+        got = capsys.readouterr()
+        return got.out.splitlines()[-1], got.err
+
+    use()
+    assert log() == ("out of j-4", "")  # j-5 was submitted last, and is queued
+    use(active=None)
+    assert log()[0] == "out of j-3"
+    use(RUN="a")
+    out, err = log()
+    assert out == "out of j-3" and "2 jobs are named 'a'" in err
+    use(JOB="j-1")
+    assert log()[0] == "out of j-1"
+    use()
+    assert log("-n", "5", "b")[0] == "out of j-2"
+    for target in ("d", "nope"):
+        use(RUN=target)
+        with pytest.raises(SystemExit) as ei:
+            log()
+        assert ei.value.code == 1
+
+    waited = []
+    monkeypatch.setattr(
+        daemon_cli,
+        "_wait_and_report",
+        lambda cl, job, *, timeout: waited.append((job, timeout)) or 0,
+    )
+    use(RUN="b")
+    with pytest.raises(SystemExit) as ei:
+        tasks_daemon.cmd_daemon_wait(["--timeout=7"])
+    assert ei.value.code == 0 and waited == [("j-2", 7.0)]
+
+
+def test_control_verbs_never_fall_through_to_the_active_job(monkeypatch, capsys):
+    """kill / pause / resume take an id or nothing: a run name or a typo must not
+    end as a kill of whatever is running."""
+    from scripts.tasks import daemon as tasks_daemon
+
+    records = [
+        _cmd_job("j-1", "run.py", "--label", "a"),
+        _cmd_job("j-2", "run.py", "--label", "b", state="running"),
+    ]
+    stopped = []
+
+    class _Cl(_fake_client(records, "j-2")):
+        def stop(self, job_id=None):
+            stopped.append(job_id)
+            return {"job_id": job_id or "j-2", "state": "running"}
+
+    monkeypatch.setattr(tasks_daemon._client, "DaemonClient", _Cl)
+    monkeypatch.setattr(tasks_daemon._client, "is_running", lambda: True)
+    monkeypatch.delenv("JOB", raising=False)
+
+    monkeypatch.setenv("RUN", "a")
+    with pytest.raises(SystemExit) as ei:
+        tasks_daemon.cmd_daemon_kill([])
+    assert ei.value.code == 2
+    assert " j-1 " in capsys.readouterr().err  # the id to pass instead
+    monkeypatch.delenv("RUN")
+    for extra in (["b"], ["--job", "j-2"]):
+        with pytest.raises(SystemExit):
+            tasks_daemon.cmd_daemon_kill(extra)
+    assert stopped == []
+
+    tasks_daemon.cmd_daemon_kill(["j-1"])
+    tasks_daemon.cmd_daemon_kill([])
+    assert stopped == ["j-1", None]
+
+
 def _seed_job(state: str, age_days: float, job_id: str) -> jobs.Job:
     """A persisted job in ``state``, finished ``age_days`` ago, with a stdout.log."""
     ts = time.time() - age_days * 86400.0
@@ -1953,3 +2084,6 @@ def test_shutdown_queue_on_disk(tmp_path, monkeypatch, kill_jobs):
     assert all(on_disk[j.id].state == want for j in queued)
     if not kill_jobs:
         mgr.stop(running.id)
+    # the worker writes the last record; past this test JOBS_DIR is the real one again
+    mgr._worker.join(timeout=20)
+    assert not mgr._worker.is_alive()

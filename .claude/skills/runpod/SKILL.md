@@ -8,7 +8,7 @@ description: Operating a RunPod pod for a GPU run — settling the run and its i
 `make runpod ARGS="gpus|ls|create|wait|ssh|stop|terminate …"` (`anima_daemon/runpod/`)
 rents a pod by hand; it is not a daemon job backend. What the CLI and the image do
 (API split, key lookup, `create` defaults and flags, the entrypoint):
-`anima_daemon/README.md` § RunPod pods.
+`anima_daemon/runpod/README.md`.
 
 Billing starts at `create`, so ask the user before running it, and do everything that
 needs no GPU locally first.

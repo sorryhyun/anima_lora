@@ -136,14 +136,15 @@ def cmd_export_logs(extra):
 
 
 def cmd_run_status(extra):
-    """One-line status for a training run, read from its progress.jsonl.
+    """How a run is doing (``scripts/run_status.py``).
 
-    ``RUN=<output_name|path>`` picks the run (default: the most recently updated
-    stream under ``output/logs``). Reports step/total, it/s, ETA, last losses and
-    last checkpoint for train.py runs and the bespoke ``make turbo`` loop alike.
+    ``RUN=<run name|job id|path>`` (or ``JOB=<id>``) picks it; the default is the
+    daemon's running job, else the most recently updated stream. Step/total, it/s,
+    ETA, last losses and last checkpoint for a run that writes ``progress.jsonl``;
+    state, command and the last log lines for a job that writes none.
     ``ARGS="--list"`` reports every run; ``ARGS="--json"`` for the raw dict.
     """
-    target = os.environ.get("RUN")
+    target = os.environ.get("RUN") or os.environ.get("JOB")
     run([PY, "scripts/run_status.py", *([target] if target else []), *extra])
 
 

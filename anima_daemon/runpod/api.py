@@ -1,7 +1,7 @@
 """RunPod REST client — pods, network volumes, the GPU catalog.
 
 ``urllib``-only like ``anima_daemon.client``. API split and key lookup:
-``anima_daemon/README.md`` "RunPod pods". ``~/.runpod/config.toml`` is the file
+``anima_daemon/runpod/README.md``. ``~/.runpod/config.toml`` is the file
 ``runpodctl config --apiKey`` writes.
 """
 

@@ -16,6 +16,11 @@ plus the submit/observe front door:
                       (newest 15; --full = all of it; RUN=<name> = one run's jobs)
     daemon-log        a job's captured stdout, read off disk
 
+The verbs that only read (log / wait / attach / status) take ``JOB=<id>`` or
+``RUN=<run name>`` (the newest job of that name); kill / pause / resume take a job
+id, or act on the active job. "How is it doing" is ``make run-status``
+(``scripts/run_status.py``).
+
 ``daemon`` starts the daemon **console-detached** (see ``proc.spawn_detached``),
 so the terminal's SIGINT reaches only the foreground group, never the daemon.
 Both teardown verbs verify the pidfile's ``(pid, create_time)`` before acting so
@@ -39,6 +44,7 @@ from anima_daemon.record import (
     ALL_STATES,
     STATE_DONE,
     STATE_ERROR,
+    STATE_QUEUED,
     STATE_RUNNING,
     STATE_STOPPED,
     UNFINISHED_STATES,
@@ -57,6 +63,86 @@ def _job_arg(extra) -> str | None:
     if not job and extra and not extra[0].startswith("-"):
         job = extra[0]
     return job or None
+
+
+def _warn_ignored(tokens) -> None:
+    """Name the arguments a verb does not know, so a typo is not read as an answer."""
+    if tokens:
+        print(f"ignored, not known here: {' '.join(tokens)}", file=sys.stderr)
+
+
+def _pop_value(extra: list[str], flag: str) -> str | None:
+    """Take ``flag v`` / ``flag=v`` out of ``extra``; ``None`` when absent (a flag
+    with no value stays in ``extra`` and is warned about as unknown)."""
+    for i, tok in enumerate(extra):
+        if tok == flag and i + 1 < len(extra):
+            value = extra[i + 1]
+            del extra[i : i + 2]
+            return value
+        if tok.startswith(f"{flag}="):
+            del extra[i]
+            return tok.split("=", 1)[1]
+    return None
+
+
+def _all_jobs(cl) -> list[dict]:
+    """Every job record, oldest submit first: from the daemon, else off disk."""
+    jobs = None
+    if cl.health() is not None:
+        try:
+            jobs = cl.list_jobs()
+        except (OSError, ValueError):  # a restart between the two calls
+            pass
+    if jobs is None:
+        jobs = list(iter_records())
+    return sorted(jobs, key=lambda j: j.get("submitted_at") or 0)
+
+
+def _observed_job(extra, cl) -> str | None:
+    """The job a read-only verb was asked for, as an id: ``JOB=`` / ``RUN=`` / the
+    first positional, each a job id or a run name (the newest job of that name).
+    ``None`` when nothing was asked for. A target that matches no job comes back
+    as it is, and the verb reports the miss."""
+    extra = list(extra or [])
+    target = os.environ.get("JOB") or os.environ.get("RUN")
+    if not target:
+        i = next((i for i, a in enumerate(extra) if not a.startswith("-")), None)
+        target = extra.pop(i) if i is not None else None
+    _warn_ignored(extra)
+    if not target:
+        return None
+    hits = find_jobs(target, _all_jobs(cl))
+    if not hits:
+        return target
+    job_id = hits[-1]["id"]
+    if len(hits) > 1:
+        print(
+            f"{len(hits)} jobs are named {target!r}; taking the newest, {job_id}",
+            file=sys.stderr,
+        )
+    return job_id
+
+
+def _controlled_job(extra, cl) -> str | None:
+    """The job kill / pause / resume acts on: an existing id, or ``None`` = the
+    active job. A run name is refused with the ids it stands for, since many jobs
+    can share one, and so is anything else that would leave the active job as the
+    silent target."""
+    job = _job_arg(extra)
+    name = job or os.environ.get("RUN")
+    if not name and not extra:
+        return None
+    jobs = _all_jobs(cl)
+    if job and any(j.get("id") == job for j in jobs):
+        return job
+    if name:
+        print(f"no job id {name!r}: this verb takes JOB=<id>.", file=sys.stderr)
+        for hit in jobs_by_run_name(name, jobs)[-_RUN_DEFAULT_LIMIT:]:
+            print(f"  {_job_line(hit)}", file=sys.stderr)
+    else:
+        _warn_ignored(extra)
+        print("nothing done: pass JOB=<id>, or no argument.", file=sys.stderr)
+    sys.exit(1 if job else 2)
 
 
 def cmd_daemon(extra):
@@ -95,14 +181,11 @@ _STATUS_FAILED_STATES = frozenset({STATE_ERROR, STATE_STOPPED})
 
 
 def _parse_status_flags(extra):
-    """Parse the ``daemon-jobs`` filter flags out of ``extra``.
-
-    ``--full`` (no cap) · ``--limit N`` · ``--run NAME`` (``RUN=<name>``) ·
-    ``--state s[,s]`` · ``--running``/``--active`` · ``--failed`` · ``--done``.
-    Unknown tokens are ignored (forward-compatible with the make ARGS shim); a
-    bad ``--state`` value is not — it lands in ``opts["bad_states"]`` for the
-    caller to error out on. ``opts["limit"]`` is ``None`` until ``--limit``
-    sets it to a positive number.
+    """Parse the ``daemon-jobs`` filter flags (README § Reading the queue) out of
+    ``extra``; ``--flag=value`` works too. Unknown tokens land in
+    ``opts["unknown"]`` for the caller to warn about, a bad ``--state`` value in
+    ``opts["bad_states"]`` to error out on. ``opts["limit"]`` is ``None`` until
+    ``--limit`` sets it to a positive number.
     """
     extra = list(extra or [])
     opts = {
@@ -110,11 +193,22 @@ def _parse_status_flags(extra):
         "states": None,
         "bad_states": None,
         "limit": None,
-        "run": os.environ.get("RUN") or None,
+        "run": os.environ.get("RUN") or os.environ.get("JOB") or None,
+        "unknown": [],
     }
-    i = 0
-    while i < len(extra):
-        a = extra[i]
+    state = _pop_value(extra, "--state")
+    limit = _pop_value(extra, "--limit")
+    opts["run"] = _pop_value(extra, "--run") or opts["run"]
+    if state is not None:
+        asked = {s.strip() for s in state.split(",") if s.strip()}
+        opts["bad_states"] = sorted(asked - ALL_STATES) or None
+        opts["states"] = asked & ALL_STATES
+    if limit is not None:
+        try:
+            opts["limit"] = max(int(limit), 0) or None
+        except ValueError:
+            opts["unknown"].append(f"--limit {limit}")
+    for a in extra:
         if a == "--full":
             opts["full"] = True
         elif a in ("--running", "--active"):
@@ -123,25 +217,8 @@ def _parse_status_flags(extra):
             opts["states"] = set(_STATUS_FAILED_STATES)
         elif a == "--done":
             opts["states"] = {STATE_DONE}
-        elif a == "--state" and i + 1 < len(extra):
-            i += 1
-            asked = {s.strip() for s in extra[i].split(",") if s.strip()}
-            bad = asked - ALL_STATES
-            if bad:
-                opts["bad_states"] = sorted(bad)
-            opts["states"] = asked & ALL_STATES
-        elif a == "--limit" and i + 1 < len(extra):
-            i += 1
-            try:
-                opts["limit"] = max(int(extra[i]), 0) or None
-            except ValueError:
-                pass
-        elif a == "--run" and i + 1 < len(extra):
-            i += 1
-            opts["run"] = extra[i]
-        elif a.startswith("--run="):
-            opts["run"] = a.split("=", 1)[1]
-        i += 1
+        else:
+            opts["unknown"].append(a)
     return opts
 
 
@@ -177,18 +254,8 @@ def _argv_value(argv, flag: str) -> str | None:
 
 
 def _job_run_name(job: dict) -> tuple[str | None, str | None]:
-    """``(run name, what ran)`` for a job; ``daemon-jobs --run`` matches on the first.
-
-    Command jobs, first hit wins: a naming flag in ``argv`` (``--name`` /
-    ``--path_pattern`` / ``--output_name`` / the bench script's own ``--label`` /
-    ``--run``, unless its value is a path), else the stem of the ``--config`` file
-    (a run's config file carries its ``output_name``), else the ``-m`` module or
-    the script path. A config under ``configs/`` is a shipped recipe that many
-    jobs share, so there the name is what the job writes (the stem of
-    ``--output``, the last folder of ``--out_dir`` / ``--out``), else the config's
-    last two path parts (``swap_text/train``). Train jobs:
-    the ``output_name`` override, else ``--output_name`` in ``extra``, else the
-    method (``--method`` in ``extra`` wins over the record's).
+    """``(run name, what ran)`` for a job, by the rule in ``anima_daemon/README.md``
+    § Run names.
 
     The second item is the script (command jobs) or method (train jobs), set
     only when the name came from a config stem or an ``--output_name``, where
@@ -235,6 +302,13 @@ def jobs_by_run_name(name: str, jobs) -> list[dict]:
     return hits
 
 
+def find_jobs(target: str, jobs) -> list[dict]:
+    """The records ``target`` names, oldest first: the job with that id, else
+    every job with that run name."""
+    jobs = list(jobs)
+    return [j for j in jobs if j.get("id") == target] or jobs_by_run_name(target, jobs)
+
+
 def _job_line(job: dict) -> str:
     """One job as one line: when · id · state · rc · run name [what ran] · error."""
     ts = job.get("started_at") or job.get("submitted_at") or 0
@@ -271,15 +345,15 @@ def job_line_with_dir(job: dict, jobs_dir: Path | None = None) -> str:
 
 def cmd_daemon_status(extra):
     """Daemon health in one line, then every unfinished job (running, paused,
-    queued) as ``daemon-jobs`` lines. ``JOB=<id>``: that job's full record +
-    result envelope (``python -m anima_daemon status <id>``). Exit 1 when the
-    daemon is down."""
+    queued) as ``daemon-jobs`` lines. ``JOB=<id>`` / ``RUN=<name>``: that job's full
+    record + result envelope (``python -m anima_daemon status <id>``). Exit 1 when
+    the daemon is down."""
     from anima_daemon import cli as _cli
 
-    job = _job_arg(extra)
+    cl = _client.DaemonClient()
+    job = _observed_job(extra, cl)
     if job:
         sys.exit(_cli.main(["status", job]))
-    cl = _client.DaemonClient()
     health = cl.health()
     if health is None:
         print("daemon down")
@@ -303,19 +377,15 @@ def cmd_daemon_status(extra):
 
 
 def cmd_daemon_jobs(extra):
-    """The job history as greppable lines, oldest first (``| tail -5`` = the five
-    most recent): the newest 15, or the whole history with ``--full``.
-
-    Filters: ``--limit N`` · ``--full`` · ``--running``/``--active`` ·
-    ``--failed`` · ``--done`` · ``--state s[,s]``. Falls back to the on-disk
+    """The job history as greppable lines, oldest first; the flags are in
+    ``anima_daemon/README.md`` § Reading the queue. Falls back to the on-disk
     records when the daemon is down (exit 1).
 
-    ``--run NAME`` / ``RUN=<name>``: every job in the history whose run name is
-    exactly ``NAME`` (``_job_run_name``), each line ending in its job directory.
-    The newest 5 matches unless ``--limit`` / ``--full`` is given (a name that
-    matches more is shared by many jobs); exit 1 when nothing matches.
+    ``--run`` / ``RUN=`` / ``JOB=`` keeps the jobs of one run name (or one id),
+    each line ending in its job directory; exit 1 when nothing matches.
     """
     opts = _parse_status_flags(extra)
+    _warn_ignored(opts["unknown"])
     if opts["bad_states"]:
         print(
             f"unknown job state(s): {', '.join(opts['bad_states'])}\n"
@@ -325,12 +395,11 @@ def cmd_daemon_jobs(extra):
         sys.exit(2)
     cl = _client.DaemonClient()
     up = cl.health() is not None
-    jobs = cl.list_jobs() if up else list(iter_records())
-    jobs.sort(key=lambda j: j.get("submitted_at") or 0)  # oldest first: tail = newest
+    jobs = _all_jobs(cl)
     total = len(jobs)
     run = opts["run"]
     if run:
-        jobs = jobs_by_run_name(run, jobs)
+        jobs = find_jobs(run, jobs)
     if opts["states"] is not None:
         jobs = [j for j in jobs if j.get("state") in opts["states"]]
     matched = len(jobs)
@@ -361,40 +430,53 @@ def cmd_daemon_jobs(extra):
         sys.exit(1)
 
 
+def job_log_path(record: dict, jobs_dir: Path | None = None) -> Path:
+    """Where a job's stdout is captured (a queued job has no file there yet)."""
+    default = Path(jobs_dir or _cfg.JOBS_DIR) / str(record.get("id")) / "stdout.log"
+    return Path(record.get("stdout_path") or default)
+
+
+def _default_log_job(cl) -> dict | None:
+    """The active job, else the most recently started one, that has a log."""
+    active = (cl.health() or {}).get("active_job")
+    jobs = _all_jobs(cl)  # by submit time, which breaks a tie (the sort is stable)
+    jobs.sort(key=lambda j: (j.get("id") == active, j.get("started_at") or 0))
+    return next((j for j in reversed(jobs) if job_log_path(j).is_file()), None)
+
+
 def cmd_daemon_log(extra):
-    """Dump a job's captured stdout — ``JOB=<id>``, else the most recent job.
+    """Dump a job's captured stdout — ``JOB=<id>`` / ``RUN=<name>``, else the active
+    job, else the newest one that has a log.
 
     Reads the log file off disk, so it works on a finished job and with the
     daemon down. ``ARGS="-n 200"`` bounds the tail (default 100; ``-n 0`` = the whole file).
     """
     extra = list(extra or [])
     n = 100
-    if "-n" in extra:
-        i = extra.index("-n")
-        if i + 1 < len(extra):
-            try:
-                n = int(extra[i + 1])
-            except ValueError:
-                pass
-            del extra[i : i + 2]
-    job_id = _job_arg(extra)
+    asked = _pop_value(extra, "-n")
+    if asked is not None:
+        try:
+            n = int(asked)
+        except ValueError:
+            _warn_ignored([f"-n {asked}"])
     cl = _client.DaemonClient()
-    if not job_id:
-        jobs = cl.list_jobs() if cl.health() is not None else list(iter_records())
-        jobs.sort(key=lambda j: j.get("submitted_at") or 0)
-        if not jobs:
-            print("no jobs on record.", file=sys.stderr)
-            sys.exit(1)
-        job_id = jobs[-1].get("id")
-    record = cl.job_record(job_id) or {}
-    path = Path(record.get("stdout_path") or (_cfg.job_dir(job_id) / "stdout.log"))
+    job_id = _observed_job(extra, cl)
+    record = cl.job_record(job_id) if job_id else _default_log_job(cl)
+    if record is None:
+        what = (
+            f"no job with id or run name {job_id!r}" if job_id else "no job has a log"
+        )
+        print(f"{what} (make daemon-jobs lists them).", file=sys.stderr)
+        sys.exit(1)
+    path = job_log_path(record)
     if not path.is_file():
-        print(f"no stdout log for job {job_id} ({path})", file=sys.stderr)
+        why = " yet, it is queued" if record.get("state") == STATE_QUEUED else ""
+        print(f"no stdout log for job {record['id']}{why} ({path})", file=sys.stderr)
         sys.exit(1)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    head = _job_line(record) if record else job_id
     shown = lines if n <= 0 else lines[-n:]
-    print(f"# {head}\n# {path}  ({len(lines)} lines, showing {len(shown)})\n")
+    print(f"# {_job_line(record)}")
+    print(f"# {path}  ({len(lines)} lines, showing {len(shown)})\n")
     for ln in shown:
         print(ln)
 
@@ -420,17 +502,22 @@ def _start_attach_ticker(stop: threading.Event, last_line: list[float]) -> None:
 
 
 def cmd_daemon_attach(extra):
-    """Read-only viewer. ``JOB=<id>`` follows that job's stdout; without it, the
-    active job's stdout, or the daemon event stream when nothing is running
-    (``ARGS=--events`` forces the event stream). Ctrl-C detaches this terminal
+    """Read-only viewer. ``JOB=<id>`` / ``RUN=<name>`` follows that job's stdout;
+    without it, the active job's stdout, or the daemon event stream when nothing is
+    running (``ARGS=--events`` forces the event stream). Ctrl-C detaches this terminal
     only, since this process is the parent of nothing. On a job that is already
     terminal it returns as soon as the log is drained."""
     if not _client.is_running():
         print("no daemon; `make daemon` to start.", file=sys.stderr)
         sys.exit(1)
     cl = _client.DaemonClient()
-    job = _job_arg(extra)
-    if not job and "--events" not in extra:
+    extra = list(extra or [])
+    events = "--events" in extra
+    job = _observed_job([a for a in extra if a != "--events"], cl)
+    if job and cl.job_record(job) is None:
+        print(f"no job with id or run name {job!r}.", file=sys.stderr)
+        sys.exit(1)
+    if not job and not events:
         job = (cl.health() or {}).get("active_job")
     stream = cl.stream_logs(job) if job else cl.stream_events()
     what = f"job {job}" if job else "daemon events"
@@ -461,28 +548,24 @@ def cmd_daemon_attach(extra):
 
 
 def cmd_daemon_wait(extra):
-    """Block until ``JOB=<id>`` (or the active job) is terminal, then print its
-    record + any bench result envelope as JSON. Exits with the job's own exit code
+    """Block until ``JOB=<id>`` / ``RUN=<name>`` (or the active job) is terminal, then
+    print its record + any bench result envelope as JSON. Exits with the job's own exit code
     (``done`` → 0), so ``make daemon-wait JOB=… && next-step`` composes.
 
     Reads the persisted ``job.json`` if the daemon restarts mid-wait. Ctrl-C
-    detaches (exit 130); the job keeps running. ``ARGS="--timeout 600"`` bounds
-    the wait (exit 124, like ``timeout(1)``) and prints a JSON snapshot: state,
-    the last progress event and its staleness.
+    detaches (exit 130); the job keeps running. ``--timeout``:
+    ``anima_daemon/README.md`` § Reading the queue.
     """
     extra = list(extra or [])
-    timeout = None
-    if "--timeout" in extra:
-        i = extra.index("--timeout")
-        if i + 1 < len(extra):
-            try:
-                timeout = float(extra[i + 1])
-            except ValueError:
-                print(f"bad --timeout value: {extra[i + 1]!r}", file=sys.stderr)
-                sys.exit(2)
-            del extra[i : i + 2]
+    timeout = _pop_value(extra, "--timeout")
+    if timeout is not None:
+        try:
+            timeout = float(timeout)
+        except ValueError:
+            print(f"bad --timeout value: {timeout!r}", file=sys.stderr)
+            sys.exit(2)
     cl = _client.DaemonClient()
-    job = _job_arg(extra)
+    job = _observed_job(extra, cl)
     if not job:
         health = cl.health() or {}
         job = health.get("active_job")
@@ -501,15 +584,11 @@ def cmd_daemon_wait(extra):
 def split_daemon_run_args(
     extra: list[str],
 ) -> tuple[str | None, str | None, list[str], list[str]]:
-    """Separate daemon-run's own flags from the child's argv.
+    """Separate daemon-run's own flags (space or ``=`` form) from the child's argv,
+    by the rule in ``anima_daemon/README.md`` § Command line.
 
-    Returns ``(label, stall_timeout_raw, head, passthrough)``. Own flags
-    (``--label`` / ``--stall-timeout``, space or ``=`` form) are recognized
-    only BEFORE the first positional token (the script/module): bench scripts
-    take ``--label`` themselves, so the same flag *after* the script path
-    belongs to the child. A literal ``--`` is a hard separator — everything
-    after it is child argv verbatim, exempt from both this scan and run-mode
-    flag resolution.
+    Returns ``(label, stall_timeout_raw, head, passthrough)``; ``passthrough`` is
+    what followed a literal ``--``, exempt from run-mode flag resolution too.
 
     ``stall_timeout_raw`` is returned unparsed so the caller owns the
     error/exit policy.
@@ -555,18 +634,9 @@ def split_daemon_run_args(
 def cmd_daemon_run(extra):
     """Submit an arbitrary GPU command job (``ARGS="<script.py> [flags…]"``).
 
-    For a bench script or one-off probe. Same run modes as the train/gen targets: attach by default (stream stdout, exit with
-    the job's code, ctrl-C detaches), ``--queue`` to detach, ``--inline`` to
-    bypass the daemon.
-
-    Own flags: ``--label NAME`` (display label, default: script basename) and
-    ``--stall-timeout S`` (stall-watchdog budget, 0 = off), both before the
-    script path — see ``split_daemon_run_args``. ``AT=<HH:MM | YYYY-MM-DD HH:MM>``
-    schedules the submit (any daemon target takes it) and detaches.
-
-    Relative paths are written against the directory the submit was typed in
-    (``$ANIMA_DAEMON_SUBMIT_CWD`` when a Makefile forwarded from elsewhere) and
-    rewritten for the checkout — ``anima_daemon.client.rebase_argv``.
+    For a bench script or one-off probe. Run modes, own flags (``--label``,
+    ``--stall-timeout``, before the script path), path rewriting and ``AT=``:
+    ``anima_daemon/README.md`` § Command line.
     """
     from scripts.tasks import _common
 
@@ -609,13 +679,13 @@ def cmd_daemon_run(extra):
 
 def cmd_daemon_kill(extra):
     """Abort a job; the daemon stays up and advances to the next queued job.
-    ``JOB=<id>`` targets a specific job; otherwise the running one."""
+    ``JOB=<id>`` targets a specific job; otherwise the running one. A run name is
+    refused (``_controlled_job``)."""
     if not _client.is_running():
         print("no daemon running.", file=sys.stderr)
         sys.exit(1)
     cl = _client.DaemonClient()
-    job = _job_arg(extra)
-    result = cl.stop(job)
+    result = cl.stop(_controlled_job(extra, cl))
     if result.get("error"):
         print(result["error"], file=sys.stderr)
         sys.exit(1)
@@ -644,7 +714,7 @@ def cmd_daemon_pause(extra):
     release = _truthy(os.environ.get("RELEASE")) or "--release" in extra
     extra = [a for a in extra if a != "--release"]
     cl = _client.DaemonClient()
-    result = cl.pause_job(_job_arg(extra), release_model=release)
+    result = cl.pause_job(_controlled_job(extra, cl), release_model=release)
     if result.get("error"):
         print(result["error"], file=sys.stderr)
         sys.exit(1)
@@ -668,7 +738,7 @@ def cmd_daemon_resume(extra):
         print("no daemon running.", file=sys.stderr)
         sys.exit(1)
     cl = _client.DaemonClient()
-    result = cl.resume_job(_job_arg(extra))
+    result = cl.resume_job(_controlled_job(extra, cl))
     if result.get("error"):
         print(result["error"], file=sys.stderr)
         sys.exit(1)
@@ -696,7 +766,7 @@ def cmd_daemon_prune(extra):
 
 def cmd_runpod(extra):
     """RunPod pods: ``ARGS="gpus|ls|create|wait|ssh|stop|terminate …"``, forwarded
-    to ``python -m anima_daemon.runpod`` (``anima_daemon/README.md`` § RunPod pods).
+    to ``python -m anima_daemon.runpod`` (``anima_daemon/runpod/README.md``).
 
       gpus                                     price and stock
       create --gpu ID [--gpu ID …] [--wait]    bills from here; --dry-run shows it

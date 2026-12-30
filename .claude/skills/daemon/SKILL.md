@@ -5,148 +5,72 @@ description: Submit, monitor, and manage GPU jobs through the anima daemon (make
 
 # Daemon job queue & GPU work
 
-Local FIFO job queue (`anima_daemon/`), auto-starts on first submit. Reference (HTTP API,
-CLI, env vars, on-disk layout, pause semantics, MCP bridge): `anima_daemon/README.md`.
+A local FIFO job queue (`anima_daemon/`), auto-started by the first submit. Every flag, the
+run-name rule, scheduling, pausing, the HTTP / Python / MCP clients: `anima_daemon/README.md`.
 
-**Agent-launched GPU work must go through the daemon.** A GPU process started from a
-Claude Code background Bash gets killed by the harness sandbox layer after ~1 min (silent
-SIGKILL — no OS/OOM trace, no traceback; observed 2026-07-25). Daemon jobs also queue
-behind a live train run instead of OOM-colliding, and survive the terminal.
+**Agent-launched GPU work must go through the daemon.** A GPU process started from a Claude
+Code background Bash is SIGKILLed by the harness sandbox after ~1 min, with no trace or
+traceback. A daemon job survives the terminal and queues behind a live run instead of
+OOM-colliding with it.
 
-**Agent loop: submit detached, wait in the background.**
+## Submit, wait, read
 
-1. Submit with `--queue` (`make daemon-run ARGS="--queue [--stall-timeout S] <script.py> …"`,
-   `make lora ARGS="--queue …"`). It prints the job id and returns. Without it the submit
-   attaches and blocks a foreground Bash until the job ends.
-2. Wait with one Bash `run_in_background: true` running `make daemon-wait JOB=<id>`. It
-   notifies once when the job exits; read the result then (`make daemon-log JOB=<id>`,
-   `make run-status`). Jobs queued back to back need only a wait on the last one whose
-   result you act on.
+1. **Submit with `--queue`**: `make daemon-run ARGS="--queue [--stall-timeout S] <script.py> …"`,
+   `make lora ARGS="--queue …"`, the same on `make turbo` and `make gen` (`make test`'s flags
+   as a batch job; its `result_path` is the `gen_manifest.json`). It prints the job id and
+   returns; without `--queue` it blocks the Bash until the job ends.
+   `AT=01:00` starts the job at that time.
+2. **Wait** with one Bash `run_in_background: true` running `make daemon-wait JOB=<id>`; it
+   notifies once, when the job ends, and prints its state and `returncode` (`make` turns every
+   nonzero exit into 2). For jobs queued back to back, wait
+   on the last one whose result you act on.
+3. **Read** `make run-status RUN=<id>`, then `make daemon-log JOB=<id>`. Send step / ETA
+   updates only when the user asks for them.
 
-Details and limits: § Waiting on a job.
+| question | command |
+|---|---|
+| How is the running job doing? What is it running? | `make run-status` |
+| …and job `<id>` / run `<name>`: state, exit code, command, end of its log? | `make run-status RUN=<id or name>` |
+| Is anything running or queued? | `make daemon-status` |
+| Its output | `make daemon-log [JOB=<id>] ARGS="-n 200"` (`-n 0` = all) |
+| Every job of run `<name>`, with its job directory | `make daemon-jobs RUN=<name>` |
+| What ran lately / what failed | `make daemon-jobs` / `ARGS="--failed"` (newest last) |
+| One full record + its bench `result.json` | `make daemon-status JOB=<id>` |
+| The scalars of a train run | `make export-logs RUN=output/logs/<run> SUMMARY=1` |
 
-## Targets
+The read commands take `JOB=<id>` or `RUN=<run name>` (the newest job of that name);
+`daemon-kill`, `daemon-pause` and `daemon-resume` take `JOB=<id>` only, and without it act on
+the active job.
 
-`make daemon | daemon-run ARGS="<script.py> …" | daemon-wait [JOB=<id>] | daemon-attach [JOB=<id>] | daemon-status [JOB=<id>] | daemon-jobs | daemon-log [JOB=<id>] | daemon-pause [JOB=<id>] | daemon-resume [JOB=<id>] | daemon-kill [JOB=<id>] | daemon-terminate | daemon-prune`
+## Traps that cost a run
 
-- **`make daemon-run ARGS="<script.py> [flags]"`** attaches by default and exits with the
-  job's code (for a user at a terminal; agents pass `--queue`); `--queue` detaches, `--inline` bypasses the daemon; `--stall-timeout S`,
-  `0` = off. daemon-run's own `--label`/`--stall-timeout` go **before** the script path:
-  after it every token reaches the child (bench scripts take `--label` themselves), and
-  `--` passes everything after it verbatim. Relative paths are read from the directory
-  the submit was typed in and rewritten for the checkout (from the research checkout,
-  `cjk_rl/run.py` → `project/cjk_rl/run.py`); the submit prints each rewrite.
-- **`make daemon-wait [JOB=<id>]`** blocks to terminal, prints the record + result
-  envelope and exits with the job's code. Do not hand-roll an HTTP poll loop.
-- `daemon-pause` freezes the running job (SIGSTOP: VRAM held, the queue does not advance,
-  resume instant; refuses `accelerate launch` runs). `daemon-pause RELEASE=1` (train.py
-  jobs) has the trainer save and exit, freeing the GPU and advancing the queue;
-  `daemon-resume` relaunches it (reload + recompile).
-- Train and distill targets take the same `--queue` / `--inline` (`make lora --queue`,
-  `make turbo --queue`).
-- **`AT=01:00`** (or `AT="2026-12-29 01:00"`) on any submitting target schedules the job: it
-  detaches, and joins the queue's tail at that time (at once on an idle queue, else after what
-  is ahead). It lists as `queued` with `at 12-29 01:00`; `make daemon-terminate` would discard
-  it (README § Scheduled start).
-- Long-quiet phases: command jobs are killed after 120 s of silence by default. Prefer
-  `--stall-timeout` over a heartbeat, else `bench/_common.py::start_heartbeat()` (the
-  watchdog also spares a quiet-but-CPU-burning tree, up to 8× the budget).
+- **Stall watchdog**: a command job silent for 120 s is killed. Give a long quiet phase
+  `--stall-timeout S` (`0` = off).
+- **`daemon-run`'s own flags go before the script path**; after it every token reaches the child.
+- **`make daemon-terminate` kills the active job and discards the queue**, scheduled jobs
+  included. To stop one job: `make daemon-kill JOB=<id>`.
+- **`daemon-pause` keeps the VRAM and holds the queue**; `RELEASE=1` (train.py jobs) saves,
+  exits and frees the GPU.
+- **A job's env is daemon-env ← `captured_env` ← `extra_env`.** `captured_env` is the submit
+  shell's whitelisted vars (`ANIMA_*`, `CUDA_*`, `HF_*`, `PYTORCH_*`, …; README § `POST /jobs`).
+  Everything else, and every whitelisted var the submit shell does **not** set, comes from the
+  shell that booted the daemon, possibly days ago: a daemon booted with
+  `ANIMA_VOCAB_PACK=<preview pack>` trains a later submit without the var on that pack. Set
+  every env lever the job depends on in the submit shell, and confirm it from the job:
+  `captured_env` in its record, `/proc/<pid>/environ`, or the line the job logs.
+- **When the daemon's env is in doubt** (an old session booted it, a lever changed, a run is
+  about to take hours) and `make daemon-status` lists no unfinished job, `make
+  daemon-terminate` resets it: state is on disk, and the next submit boots a daemon from the
+  current shell.
+- **Never hardcode port 8765**: it falls back to an ephemeral one. Resolve it from
+  `output/daemon/daemon.json` (`DaemonClient()` does).
 
-## Waiting on a job (agent sessions)
+## Waiting on a job
 
-The background `daemon-wait` of the agent loop above. Send step / ETA updates only when
-the user asks for them.
-
-- A background command has no time limit in an interactive local session, and
-  `daemon-wait` is CPU-only, so the GPU-process kill does not apply to it.
-- Linux reaps background shells under critical memory pressure once the session has
-  idled 30 min (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` turns it off): a waiter
-  can vanish during a RAM-heavy run. `daemon-jobs` still has the answer.
+- `daemon-wait` is CPU-only, so the GPU-process kill does not apply to it, and a background
+  command has no time limit in an interactive local session. Do not hand-roll a poll loop.
 - Not **Monitor**: its deadline is capped at 30 min and it kills the command at expiry.
-  `ARGS="--timeout S"` makes `daemon-wait` stop at S seconds with a JSON snapshot (state,
-  last progress event, its staleness) and exit 124. Through `make` every nonzero exit
-  becomes 2 (make's `Error 124` line keeps the code); `JOB=<id> .venv/bin/python tasks.py
-  daemon-wait --timeout S` returns 124 itself.
-
-## Job environment
-
-A job's env is **daemon-env ← `captured_env` ← `extra_env`**. `captured_env` holds the
-whitelisted prefixes (README § `POST /jobs`) at submit time, recorded in `job.json`;
-everything else, and every whitelisted var the submit shell does **not** set, comes from
-the shell that booted the daemon, possibly days ago (a stale-code respawn re-boots it from
-whichever shell submitted next).
-
-- An unset var cannot override: if the daemon booted with
-  `ANIMA_VOCAB_PACK=<preview pack>`, a later submit without the var trains on the
-  preview pack. Set every env lever the job depends on in the submit shell, and confirm
-  it from the job itself: `captured_env` in `job.json`, the value in
-  `/proc/<pid>/environ`, or the line the job logs (the vocab pack logs its sha).
-- **`make daemon-terminate` is the reset, and it is cheap when nothing is running** —
-  all state is on disk and the next submit boots a fresh daemon from the current shell.
-  Use it whenever `make daemon-jobs ARGS="--state queued,running,paused"` reads `0 of M`
-  and the daemon's env is in doubt (an old session booted it, an env lever changed, a
-  run is about to take hours). It kills the active job and discards the queue, so check
-  that line first.
-
-## Reading the queue
-
-| question | command | what comes back |
-|---|---|---|
-| Is a job running / is the queue busy? | `make daemon-status` (health line + unfinished jobs), or `make daemon-jobs ARGS="--state queued,running,paused"` | one line per unfinished job; `0 of M` = nothing running (exit 1 = daemon down) |
-| How far along is the current run? | `make run-status` | `step N/total`, it/s, ETA, last losses, last ckpt (§ Run status below) |
-| Did job `<id>` finish, and with what exit code? | `make daemon-jobs ARGS="--full" \| grep <id>` | one line with state, `rc=` and the first error line |
-| Which job ran run `<name>`, and where is its log? | `make daemon-jobs RUN=<name>` | the jobs whose run name is exactly `<name>` (whole history), each line ending in its job dir; exit 1 = none |
-| …and block until it does? | `make daemon-wait JOB=<id>` | exits with the job's own code |
-| What argv did job `<id>` run? | `python -c "import json;print(' '.join(json.load(open('output/daemon/jobs/<id>/job.json'))['argv']))"` | the child argv on one line. **Command jobs only**: a train job's `argv` is empty |
-| One job's full record + its bench `result.json`? | `python -m anima_daemon status <id>` | the whole record, envelope inlined under `result` |
-| Is the daemon up, on which port, running stale code? | `python -m anima_daemon status` | `up`, resolved `base_url`, `stale_code`, `paused`, `active_job` (exit 1 when down) |
-
-`daemon-jobs`, `daemon-log`, `run-status` and the `job.json` read all work with the
-daemon down.
-
-`daemon-jobs` prints **oldest first** (`| tail -5` = the five most recent), capped at 15
-(`--full` = the whole history); filter with
-`ARGS="--running|--failed|--done|--state s[,s]|--limit N|--run <name>"`. A job's run name
-is its naming flag (`--name` / `--output_name` / a bench `--label` / `--run`), else the stem of its
-`--config` file, else the script; on a shipped config under `configs/` it is what the job writes
-(`--output` stem, `--out_dir` / `--out` folder), else `<parent>/<stem>` (`swap_text/train`).
-A `--run` lookup prints the newest 5 matches and the count; a name that matches more is one
-many jobs share, and `--full` lists them all. A chained
-job waits on its parent, so ask for pending work by state rather than trusting the
-newest-15 slice to contain it. `make daemon-log [JOB=<id>]` dumps a job's stdout from disk
-(`ARGS="-n 200"`; `-n 0` = all); `daemon-attach` follows a live stream only.
-
-## Discovery
-
-- `output/daemon/daemon.json` / `~/.anima/daemon.json` → `{port, root}`. **Never hardcode
-  8765**: the port falls back to ephemeral on collision.
-- Callers that can't import `tasks.py` use `python -m anima_daemon submit|wait|status`.
-  MCP clients use `anima_daemon/mcp.py` (README § MCP bridge).
-- `make daemon-prune` sweeps old job dirs, dry-run unless `ARGS="--apply"` (README
-  § Retention).
-
-## Batch generation: `make gen`
-
-`make test`'s argv and env levers as a GPU command job, with the same `--queue` /
-`--inline`. The job's `result_path` points at its `gen_manifest.json`.
-
-## Run status: `make run-status`
-
-`step N/total`, it/s, ETA, last losses, last ckpt, and `RUNNING`/`OK`/`ERROR`/`DEAD` (no
-`run_end` + dead pid), digested from the run's `progress.jsonl`
-(`library/runtime/progress.py::read_status` — importable; `scripts/run_status.py` is the
-CLI). Covers train.py methods, `make turbo` **and** moss train (`scripts/moss/train.py`); a bespoke loop that writes no
-`progress.jsonl` (e.g. the private checkout's `cjk_anima_reseed/run.py`) has no step to show: `make
-run-status RUN=<name>` prints that job's `daemon-jobs` line (state, `rc=`, job dir) — read
-the step off `make daemon-log JOB=<id>`.
-
-It scans an inline run's `output/logs/progress/<name>.progress.jsonl` and a daemon job's
-`output/daemon/jobs/<id>/progress.jsonl` (a daemon run's dir under `output/logs/` holds the
-snapshot + TB events but no stream). It defaults to the newest stream from either, or
-names the daemon's running job while that has no stream yet (a train loop still loading).
-`RUN=<output_name|job id|path>` selects. `ARGS="--list"` for all, `ARGS="--json"` for the
-dict, `ARGS="--jobs-dir ''"` to skip the daemon dirs.
-
-For every scalar instead: `make export-logs RUN=output/logs/<run> SUMMARY=1` prints
-max-step + last value per tag (raw payload `{"run", "tags": {tag: [[step, wall_time,
-value], …]}}` — value is `row[2]`).
+- Linux reaps background shells under critical memory pressure once the session has idled
+  30 min (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` turns it off), so a waiter can vanish
+  during a RAM-heavy run. `make run-status RUN=<id>` still has the answer.
+- `ARGS="--timeout S"` bounds the wait (README § Reading the queue).

@@ -125,7 +125,7 @@ COMMANDS = {
     # Runs and logs
     "run-status": (
         utilities.cmd_run_status,
-        "Step, ETA and last checkpoint of a run (RUN=<name>)",
+        "How a run or job is doing: step, ETA, last log lines (RUN=<name|id>)",
     ),
     "export-logs": (
         utilities.cmd_export_logs,
@@ -147,7 +147,7 @@ COMMANDS = {
     ),
     "daemon-log": (
         daemon.cmd_daemon_log,
-        "A job's output (JOB=<id>, default the newest)",
+        "A job's output (JOB=<id>, RUN=<name>; default the active job)",
     ),
     "daemon-attach": (daemon.cmd_daemon_attach, "Follow a job's output live"),
     "daemon-wait": (daemon.cmd_daemon_wait, "Wait for a job and exit with its code"),

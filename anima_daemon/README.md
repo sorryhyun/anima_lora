@@ -12,53 +12,42 @@ the pidfile; `DaemonClient()` and `ensure_daemon()` do. All state is on disk und
 `output/daemon/`, so anything that can read files can observe a run with the HTTP
 port down.
 
-## Start / discover the daemon
+## Command line
 
-The daemon auto-starts on first submit.
-
-```bash
-python tasks.py daemon            # start it, detached, wait for /health
-python -m anima_daemon            # equivalent (what the spawner runs)
-python -m anima_daemon status     # health + resolved base_url + stale_code
-curl -s 127.0.0.1:8765/health     # {"ok":true,"pid":…,"active_job":…,"paused":…}
-```
-
-Submit, wait and read the result from the command line:
+The daemon auto-starts on the first submit. `make <target> ARGS="…"` and
+`python tasks.py <target> …` are the same command.
 
 ```bash
-python tasks.py daemon-run bench/memorization/probe.py --n 5   # attach + stream
-python tasks.py daemon-run --stall-timeout 0 my_quiet_loop.py  # quiet loop, no watchdog
-python tasks.py daemon-run --queue long_sweep.py               # detach instead
-JOB=<id> python tasks.py daemon-wait          # block; print record + result envelope
-python -m anima_daemon status <id>            # one record, envelope inlined
+make daemon-run ARGS="bench/x/run_probe.py --n 5"      # attach + stream; exit = the job's code
+make daemon-run ARGS="--queue long_sweep.py"           # detach, print the job id
+make daemon-run ARGS="--stall-timeout 0 quiet_loop.py" # no stall watchdog
+make daemon                                            # start the daemon without a job
 ```
 
-`daemon-run` exits with the job's own exit code, and ctrl-C detaches. Its own
-flags (`--label`, `--stall-timeout`) are recognized **only before the script
-path** — after it every token belongs to the child (bench scripts define their
-own `--label`), and a literal `--` passes everything after it verbatim. Absent a
-daemon-side label, the child's `--label` is folded into the display one
-(`run_bench --label ko3_a` → job `run_bench:ko3_a`).
+- **Run modes.** GPU targets attach by default (ctrl-C detaches, the job lives on);
+  `--queue` detaches at once, `--inline` runs the child with no daemon (pdb / py-spy /
+  nsys). `ANIMA_RUN_MODE={attach,detach,inline}` sets the default; `PROFILE_STEPS` /
+  `ANIMA_ACCELERATE_LAUNCH` force inline unless a mode flag is given.
+- **`daemon-run`'s own flags** (`--label`, `--stall-timeout`) are read **only before the
+  script path**: after it every token belongs to the child (bench scripts define their own
+  `--label`), and a literal `--` passes everything after it verbatim. Without a daemon-side
+  label, the child's `--label` joins the display one (`run_bench:ko3_a`).
+- **Paths.** A command job runs with the checkout as its cwd. In a submit typed in another
+  directory, each relative path that exists there (or whose parent does) is rewritten, and
+  each rewrite is printed: relative to the checkout when it lies inside it, through the link
+  when a top-level symlink of the checkout leads to it, else absolute (`cjk_rl/run.py` typed
+  in a sibling checkout → `/…/anima_research/cjk_rl/run.py`). A Makefile that forwards with
+  `make -C <checkout>` passes the typed directory as `ANIMA_DAEMON_SUBMIT_CWD=$(CURDIR)`.
+  A path written as `project/…` is refused while the checkout has no `project` link.
 
-A command job always runs with the checkout as its cwd. A submit typed in another
-directory (the private research checkout linked in as `project/`) writes its paths
-from there: `daemon-run` and `submit` rewrite each relative path that exists, or
-whose parent directory exists, to its form from the checkout (`cjk_rl/run.py` →
-`project/cjk_rl/run.py`; outside the checkout, absolute) and print each rewrite.
-A Makefile that forwards with `make -C <checkout>` passes the typed directory as
-`ANIMA_DAEMON_SUBMIT_CWD=$(CURDIR)`. A submit from the checkout is unchanged
-(`client.rebase_argv`).
-
-The same verbs exist inside the package for callers that can't import `tasks.py`:
+For callers that can't import `tasks.py`:
 
 ```bash
 python -m anima_daemon submit [--label L] [--stall-timeout S] [--at TIME] [--wait] [--hold] -- <argv…>
 python -m anima_daemon wait <job_id> [--timeout S]   # exit = job's exit code
-python -m anima_daemon status [job_id]
+python -m anima_daemon status [job_id]               # health + base_url + stale_code, or one record
+curl -s 127.0.0.1:8765/health                        # {"ok":true,"pid":…,"active_job":…,"paused":…}
 ```
-
-`wait --timeout S` exits `124` on timeout and prints a JSON snapshot: `state`, the
-last `progress.jsonl` event, its staleness.
 
 ### Scheduled start
 
@@ -70,58 +59,72 @@ make daemon-run AT="2026-12-29 01:00" ARGS="probe.py"
 `HH:MM` is its next occurrence, local time. The submit detaches (`AT` wins over `--inline`).
 The job stays `queued`, out of the queue, and joins the queue's tail when its time comes: an
 idle queue starts it at once, otherwise it runs after the running job and those queued before
-that moment. Jobs submitted meanwhile pass it. `daemon-status` / `daemon-jobs` show
-`at 12-29 01:00` on its line; `daemon-kill JOB=<id>` cancels it. The time is kept in
-`job.json` (`not_before`): a daemon restart keeps it, and a time that passed while the daemon
-was down (after a reboot nothing starts it until the next submit or `make daemon`) joins the
-queue at the next boot. A paused queue gate holds it like any other job, and
-`daemon-terminate` discards it with the queue.
+that moment. Jobs submitted meanwhile pass it. Its line shows `at 12-29 01:00`;
+`daemon-kill JOB=<id>` cancels it. A daemon restart keeps the time (`not_before` in
+`job.json`), and one that passed while the daemon was down joins the queue at the next boot
+(after a reboot nothing starts the daemon until the next submit or `make daemon`). A paused
+queue gate holds it like any other job, and `daemon-terminate` discards it with the queue.
+
+### Stall watchdog
+
+A command job is killed when its `stdout.log` and `progress.jsonl` have both been frozen for
+120 s; train jobs are not watched. `--stall-timeout S` (`stall_timeout` in the API) sets a
+job's budget, `0` turns it off. A quiet tree that still burns CPU is spared up to 8× the
+budget. `bench/_common.py::start_heartbeat()` is a one-line stdout keep-alive.
 
 ## Reading the queue
 
-Use `daemon-jobs` to see what has run or is queued, `run-status` for how far the
-current run has got, `daemon-wait` to block on one job, `daemon-log` for a job's
-stdout, and `python -m anima_daemon status [id]` for daemon health or one full
-record with its result envelope.
+| command | answers |
+|---|---|
+| `make run-status` | how the running job is doing (without one: the newest run). Name, state, elapsed, command, and step / ETA / losses / last checkpoint from its `progress.jsonl`, or its last log lines and their age when it writes none |
+| `make daemon-status` | is the daemon up, and what is running, paused or queued (exit 1 = daemon down); with `JOB=`, one full record as JSON, its result envelope under `result` |
+| `make daemon-jobs` | the history, one greppable line per job |
+| `make daemon-log` | a job's stdout off disk: 100 lines, `ARGS="-n 200"`, `-n 0` = all. Without a job: the active one, else the newest that has a log |
+| `make daemon-attach` | a job's stdout live (ctrl-C detaches); the event stream when nothing runs |
+| `make daemon-wait` | blocks until a job (default: the active one) ends, prints its record + result envelope, exits with its code |
 
-`daemon-jobs` prints one greppable line per job — when · id · state · `rc=` ·
-duration · run name · first error line — **oldest first**, capped at the newest
-15, with a trailing `N of M jobs`; `--full` is the whole history. `--state
-queued,running,paused` shows live jobs (`0 of M` = nothing running). `daemon-log`
-reads the log off disk, so unlike `daemon-attach` (a live stream) it works for a
-finished job.
+Each takes `JOB=<id>` or `RUN=<run name>`; a name that several jobs share means its newest job
+(`daemon-jobs` lists them). `daemon-kill`, `daemon-pause` and `daemon-resume` take `JOB=<id>`
+or act on the active job, and refuse a run name. `run-status`, `daemon-jobs`, `daemon-log`,
+`daemon-wait` and `daemon-status JOB=` fall back to the on-disk records with the daemon down.
 
-The run name is the first of: a naming flag in the job's argv (`--name`,
-`--path_pattern`, `--output_name`, a bench script's `--label`, `--run` unless it
-holds a path), the stem of its `--config` file (`…/x2llgf1024_1122_1919.toml` →
-`x2llgf1024_1122_1919`, followed by the script), the `-m` module or script path.
-A config under `configs/` is a shipped recipe many jobs share, so there the name
-is what the job writes (the stem of `--output`, the last folder of `--out_dir` /
-`--out`), else the config's last two path parts (`swap_text/train`). A train job uses its
-`output_name` (followed by the method), else the method.
+`run-status` also takes a `.progress.jsonl` path, `ARGS="--list"` (every run with a stream),
+`ARGS="--json"` and `ARGS="--jobs-dir ''"` (skip the daemon's jobs).
 
-A name that many jobs share (a script path, `smoke`, `moss/lora`) returns its
-newest 5 matches and the count; `--full` returns them all.
+`daemon-wait ARGS="--timeout S"` gives up after S seconds with exit `124` and a JSON snapshot:
+`state`, the last `progress.jsonl` event, its staleness. `make` turns every nonzero exit into 2
+(its `Error 124` line keeps the code); `JOB=<id> python tasks.py daemon-wait --timeout S`
+returns 124 itself.
 
-`--run <name>` (`make daemon-jobs RUN=<name>`) searches the whole history for
-the jobs whose run name is exactly `<name>` — a later job that passes
-`--init <name>` does not match — and ends each line with the job directory.
-It exits 1 when no job matches.
+### `daemon-jobs`
 
-```bash
-python tasks.py daemon-jobs                    # newest 15, newest LAST
-python tasks.py daemon-jobs --running          # only running/paused jobs
-python tasks.py daemon-jobs --failed --full    # every error/stopped job
-python tasks.py daemon-jobs --state done       # exact state(s), comma-separated
-python tasks.py daemon-jobs --limit 40         # raise/lower the cap
-python tasks.py daemon-jobs --full             # no cap (full history)
-python tasks.py daemon-jobs --run x2llgf1024_1122_1919   # one run's jobs + job dirs
-python tasks.py daemon-log -n 0                # newest job, whole log
-```
+A line is when · id · state · `rc=` · duration · run name · first error line, **oldest first**
+(`| tail -5` = the five newest), closed by `N of M jobs`.
 
-`--state` validates against the six states and exits 2 on anything else.
-`daemon-jobs`, `daemon-log` and `python -m anima_daemon status <id>` all fall
-back to the on-disk records, so they answer with the daemon down.
+| flag | effect |
+|---|---|
+| — | the newest 15 |
+| `--limit N` / `--full` | another cap / the whole history |
+| `--running` / `--failed` / `--done` | running + paused / error + stopped / done |
+| `--state s[,s]` | exact states; `queued,running,paused` = everything unfinished. An unknown state exits 2 |
+| `--run NAME` (`RUN=<name>`) | the jobs with exactly that run name (or id), whole history, each line ending in the job directory: the newest 5 and the count, `--full` for all; exit 1 = none |
+
+It warns about a flag it does not know and prints the list without it.
+
+### Run names
+
+The run name of a job is the first of:
+
+1. a naming flag in its argv: `--name`, `--path_pattern`, `--output_name`, `--label`, `--run`
+   (unless `--run` holds a path);
+2. the stem of its `--config` file (`…/x2llgf1024_1122_1919.toml` → `x2llgf1024_1122_1919`,
+   followed by the script). A config under `configs/` is a shipped recipe many jobs share, so
+   there it is what the job writes (the stem of `--output`, the last folder of `--out_dir` /
+   `--out`), else the config's last two path parts (`swap_text/train`);
+3. the `-m` module or script path.
+
+A train job uses its `output_name` (followed by the method), else the method. A later job that
+only passes `--init <name>` is another run.
 
 ## Two job kinds
 
@@ -188,12 +191,7 @@ Command job:
 ```
 `argv` is required (non-empty list); `chain_train` is optional.
 
-`stall_timeout` (seconds) overrides the **stall watchdog** for this job — the
-daemon kills a command job whose `stdout.log` and `progress.jsonl` have both
-frozen for 120 s by default. Raise it for a legitimately quiet loop, or pass `0`
-to opt out. The watchdog also samples the job's process-tree CPU time and spares
-a quiet-but-computing tree (up to 8× the budget);
-`bench/_common.py::start_heartbeat()` is a one-line stdout keep-alive.
+`stall_timeout` (seconds, `0` = off): § Stall watchdog.
 
 `not_before` (either kind: `"HH:MM"`, `"YYYY-MM-DD HH:MM"` or epoch seconds) schedules the
 job (§ Scheduled start); a string it cannot read is a 400.
@@ -260,29 +258,23 @@ CUDA context and VRAM survive, so resume is instant. Returns
   the remainder.
 
 **`{"release_model": true}`** in the body (`make daemon-pause RELEASE=1`,
-`client.pause_job(id, release_model=True)`) is the cooperative variant for
-**train.py jobs only**: the daemon drops `pause.request` in the job dir, the
-trainer picks it up at its next optimizer step (`library/runtime/pause.py`),
-writes the resumable `<output_name>-checkpoint` weights + `-checkpoint-state`
-dir (the same files auto-resume uses, regardless of `checkpointing_epochs`),
-writes `pause.ack.json`, and exits with `run_end status="paused"` carrying
-`state_dir`. The daemon then parks the job as `paused` with `released: true`,
-`pid: null` and `resume_state_dir` set. Returns
-`{job_id, state: "running", release_requested: true}` immediately — the job
-stays `running` until the trainer has actually exited (`status_detail` says
-so). A frozen (SIGSTOP) job is thawed first so it can act on the request.
+`client.pause_job(id, release_model=True)`) frees the GPU instead, for **train.py jobs
+only** (a command job has no cooperative checkpoint and is refused). The daemon drops
+`pause.request` in the job dir; at its next optimizer step the trainer
+(`library/runtime/pause.py`) writes the resumable `<output_name>-checkpoint` weights +
+`-checkpoint-state` dir (the files auto-resume uses, regardless of `checkpointing_epochs`)
+and `pause.ack.json`, and exits with `run_end status="paused"` carrying `state_dir`. The
+call returns `{job_id, state: "running", release_requested: true}` at once: the job stays
+`running` until the trainer has exited (`status_detail` says so), then is `paused` with
+`released: true`, `pid: null` and `resume_state_dir` set. A frozen job is thawed first.
 
 - **The GPU is fully released and the queue DOES advance** past a released job.
-- `resume` on a released job re-enqueues it at the **front** of the queue with
-  `--resume <state_dir> --skip_until_initial_step` appended to `extra`
-  (`resume_count` increments); it relaunches when the slot frees — model reload
-  + recompile, **not** instant. The resumed run removes the state dir on
-  completion.
-- `stop` on a released job finalizes it `stopped` (nothing to kill). A released
-  job survives a daemon restart as-is. Refused for command jobs (no
-  cooperative checkpoint) — use the plain freeze there.
-- Not refused for `accelerate launch` runs: every rank reaches the save
-  collective together (the main process's verdict is broadcast).
+- `resume` re-enqueues it at the **front** of the queue with `--resume <state_dir>
+  --skip_until_initial_step` appended to `extra` (`resume_count` increments). It relaunches
+  when the slot frees: model reload + recompile, **not** instant. The resumed run removes
+  the state dir on completion.
+- `stop` finalizes it `stopped`. A released job survives a daemon restart as it is.
+- `accelerate launch` runs can be released: every rank reaches the save collective together.
 
 ### `POST /queue/pause` · `POST /queue/start`
 
@@ -304,9 +296,8 @@ Job start/finish and friends, plus `: keepalive` comments while idle.
 `{"ok", "pid", "port", "root", "fingerprint", "active_job", "paused",
 "worker_alive", "worker_idle_for"}`. `root` is the checkout the daemon belongs to
 (`daemon_matches_root` in `client.py`). `fingerprint` is the content hash of
-`anima_daemon/*.py` the daemon booted with (see Restarts and run modes).
-`worker_idle_for` is seconds since
-the job worker last advanced — large while a job sits `queued` means the worker
+`anima_daemon/*.py` the daemon booted with (§ Restarts). `worker_idle_for` is seconds
+since the job worker last advanced — large while a job sits `queued` means the worker
 is behind a long run, or, with `worker_alive` false, has died.
 
 ### `POST /shutdown`
@@ -427,23 +418,17 @@ one up, pruned jobs linger in its in-memory table until its next restart.
 | `ANIMA_LORA_ROOT` | — | explicit repo root for pidfile discovery |
 | `ANIMA_DAEMON_GPU_BUSY_FRAC` | `0.85` | pre-launch GPU guard: card busy above this used/total fraction |
 | `ANIMA_DAEMON_GPU_RETRIES` / `_DELAY` | `1` / `2.0` | guard wait before launching anyway |
+| `ANIMA_DAEMON_CMD_STALL_TIMEOUT` / `ANIMA_DAEMON_JOB_STALL_TIMEOUT` | `120` / `0` | stall budget of command / train jobs in seconds; `0` = off |
 | `ANIMA_DAEMON_JOB_RETENTION_DAYS` | `30` | boot prune: age above which a *terminal* job dir is deleted; `0` disables |
 | `ANIMA_DAEMON_JOB_RETENTION_KEEP` | `200` | newest terminal job dirs always kept, whatever their age |
 
-## Restarts and run modes
+## Restarts
 
-- **Eager restart on stale code.** Each daemon fingerprints its own
-  `anima_daemon/*.py` at boot; every submit goes through `ensure_daemon()`, which
-  compares it to the on-disk source and on a mismatch does
-  `POST /shutdown {kill_jobs:false}` → respawn. Boot reconcile re-adopts the
-  running job and queued jobs persist, so the restart is lossless (~1–2s).
-  `python -m anima_daemon status` shows `stale_code`.
-- **Attach by default (CLI).** GPU targets submit and stream the job's stdout,
-  exiting with its `returncode`; ctrl-C detaches and the run survives. `--queue`
-  detaches immediately, `--inline` runs the child with no daemon (pdb / py-spy /
-  nsys). `ANIMA_RUN_MODE={attach,detach,inline}` sets the default;
-  `PROFILE_STEPS` / `ANIMA_ACCELERATE_LAUNCH` force inline unless a mode flag
-  is given.
+Each daemon fingerprints its own `anima_daemon/*.py` at boot; every submit goes through
+`ensure_daemon()`, which compares it to the on-disk source and on a mismatch does
+`POST /shutdown {kill_jobs:false}` → respawn. Boot reconcile re-adopts the running job and
+queued jobs persist, so the restart is lossless (~1–2s). `python -m anima_daemon status`
+shows `stale_code`.
 
 The daemon package never imports `library` / `networks` / `torch` and never
 holds a model (`tests/test_daemon.py` enforces the imports).
@@ -478,48 +463,5 @@ deviations:
 - Only `submit_training` / `submit_command` auto-start the daemon; every other
   tool is passive (`health` returns `{"up": false}` instead of erroring).
 
-## RunPod pods (`anima_daemon.runpod`)
-
-Not wired into the queue yet: a stdlib REST client (`api.RunPodClient`) and a
-CLI for renting a pod by hand, on the v2 REST API (`api.runpod.io/v2`;
-reference `docs.runpod.io/api-reference-v2/`): create, get, list, start / stop
-(`POST /pods/{id}/action`), terminate (`DELETE /pods/{id}`) and the GPU catalog
-(`/catalog/gpus`). The v1 API (`rest.runpod.io/v1`) is retired (its host no
-longer resolves, 2026-11-24); `--spot` and `volumes` still call it and fail. Key: `RUNPOD_API_KEY` from the environment,
-then the repo `.env`, then `apikey` in `~/.runpod/config.toml`. Requests send
-their own User-Agent — Cloudflare in front of `api.runpod.io` 403s urllib's
-default `Python-urllib/x`.
-
-```bash
-make runpod ARGS="gpus --min-vram 24"                  # price + stock, cheapest first
-make runpod ARGS="create --gpu 'NVIDIA A40' --gpu 'NVIDIA L4' --dry-run"
-make runpod ARGS="create --gpu … --wait"               # billing starts; blocks until ssh answers
-make runpod ARGS="ls"                                  # anima-* pods (--all for every pod)
-make runpod ARGS="ssh <pod_id> -- nvidia-smi"
-make runpod ARGS="terminate <pod_id> --yes"            # pod and its disks deleted
-```
-
-`create` defaults to `sorryhyun96/anima_lora:latest` (`docker/Dockerfile`) on a
-200 GB container disk with no pod volume, on a host with CUDA ≥ 13.2 (the
-image's torch is cu132; `--min-cuda V`, `any` = no filter — `gpus` takes the same
-flag, so its stock column matches). A driver-580 (CUDA 13.0) host has run the
-image's `torch.compile` and FA2. The container disk is wiped on stop, so a pod
-is terminated after its job rather than stopped. v2 takes one GPU type per
-request; `--gpu` repeats and `create` tries each in order until one is placed.
-`create` prefixes the name with
-`anima-` and sets `PUBLIC_KEY` from `~/.ssh/id_*.pub`, replacing the account's
-keys for that pod. `create --wait` and `wait` print the pod's ssh `ip` and `port`
-(v2's `ssh.direct`, filled on a single-pod read only, so `ls` shows none);
-`ssh` pins no host key (pod IP:port pairs are recycled).
-
-The image carries the CUDA toolchain, `openssh-server` / `rsync`, `libraqm0` and the
-Noto CJK fonts; its entrypoint sets `OMP_NUM_THREADS` from the container's CPU quota.
-With `PUBLIC_KEY` set it authorizes the key, starts sshd and writes the image env (PATH / `ANIMA_*` / `HF_*` / `OMP_*` …) to
-`/etc/environment` (pam_env overrides `~/.ssh/environment`). It then fetches the
-first-run models into `/app/models` unless `ANIMA_SKIP_DOWNLOAD=1`, and idles on
-`sleep infinity` (no TTY on a pod — a bare `bash` would exit and restart the
-container). An ssh session lands with `/app/.venv/bin/python` on PATH; `cd /app`
-for `tasks.py`.
-
-Operating a pod — staging a run, moving data, launching, waiting, terminating:
-the `runpod` skill (`.claude/skills/runpod/SKILL.md`).
+RunPod pods (`python -m anima_daemon.runpod`, `make runpod`) are rented by hand and are not
+part of the queue: `anima_daemon/runpod/README.md`.
