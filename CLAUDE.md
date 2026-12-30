@@ -57,8 +57,8 @@ can fail on the torch index split. Weights are rows in the model catalog
   interactive render is the only exception.
 - **Search the tree with `rg`**, which honors the per-directory `.ignore` files (tokenizer tables,
   run outputs). A hook refuses a recursive `grep`; `rg --no-ignore <pattern> <subtree>`
-  searches a hidden tree on purpose, and a second hook refuses it over a whole checkout
-  (it walks `models/`, the dataset caches and run outputs).
+  searches a hidden tree on purpose. Where `RIPGREP_CONFIG_PATH` is set (local settings), images,
+  weights and archives stay out of every `rg`; `-g '*.png'` brings a kind back.
 - **Lint only the files you touched**: `ruff check --fix <files>` (a repo-wide F401
   autofix strips the re-exports `library/train_util.py` and `anima_lora/__init__.py`
   exist for). Run `ruff format <files>` only right before a commit — mid-task it reflows
