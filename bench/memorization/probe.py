@@ -85,6 +85,7 @@ from bench._common import make_run_dir, write_result  # noqa: E402
 from library.anima import strategy as strategy_anima  # noqa: E402
 from library.anima import training as anima_train_utils  # noqa: E402
 from library.runtime.accelerator import prepare_accelerator  # noqa: E402
+from library.models.qwen_vae import VAE_DTYPE  # noqa: E402
 from library.runtime.device import clean_memory_on_device, str_to_dtype  # noqa: E402
 from library.training.cmmd import (  # noqa: E402
     load_reference_features,
@@ -711,7 +712,7 @@ def main():
     pe_bundle = load_pe_encoder(acc.device, name=args_cli.pe_encoder)
     pe_bundle.encoder.inner.to("cpu")
     flow_shift = float(getattr(targs, "discrete_flow_shift", 3.0))
-    vae = load_vae(targs.vae, dtype=dtype, eval=True, vae_2d=True, device="cpu")
+    vae = load_vae(targs.vae, dtype=VAE_DTYPE, eval=True, vae_2d=True, device="cpu")
 
     gen_items = [items[i] for i in gen_idx]
     compile_budget = _token_budget(gen_items) if args_cli.compile else None

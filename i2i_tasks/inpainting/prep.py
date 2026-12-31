@@ -195,7 +195,7 @@ def stage_encode(
         disable_cache=True,
         vae_2d=vae_2d,
     )
-    vae.to(device, dtype=torch.bfloat16)
+    vae.to(device, dtype=qwen_vae.VAE_DTYPE)
     vae.requires_grad_(False)
     vae.eval()
 

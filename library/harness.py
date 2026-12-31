@@ -228,7 +228,7 @@ def build_inference_bundle(
     vae = None
     vae_path = getattr(args, "vae", None)
     if with_vae and vae_path:
-        from library.models.qwen_vae import load_vae
+        from library.models.qwen_vae import VAE_DTYPE, load_vae
 
         vae = load_vae(
             vae_path,
@@ -236,7 +236,7 @@ def build_inference_bundle(
             disable_mmap=True,
             spatial_chunk_size=getattr(args, "vae_chunk_size", None),
             disable_cache=getattr(args, "vae_disable_cache", False),
-            dtype=torch.bfloat16,
+            dtype=VAE_DTYPE,
             eval=True,
         )
     elif with_vae:

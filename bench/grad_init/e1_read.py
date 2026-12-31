@@ -53,6 +53,7 @@ from bench.memorization.generalize import (
 )
 from library.env import resolve_under_home
 from library.inference.output import decode_latent
+from library.models.qwen_vae import VAE_DTYPE
 from library.runtime.device import clean_memory_on_device
 from library.training.cmmd import cmmd_from_pools
 from library.vision.encoder import load_pe_encoder
@@ -164,7 +165,7 @@ def main() -> None:
     run_dir = make_run_dir("grad_init", args.label)
     ckpt = default_checkpoints()
     vae = load_vae(
-        ckpt.vae, device="cpu", disable_mmap=True, dtype=torch.bfloat16, eval=True
+        ckpt.vae, device="cpu", disable_mmap=True, dtype=VAE_DTYPE, eval=True
     )
     pixels: dict[str, list[torch.Tensor]] = {}
     png_paths: dict[str, list[Path]] = {}

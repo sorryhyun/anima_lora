@@ -65,7 +65,7 @@ def main() -> None:
 
     # --- VAE ----------------------------------------------------------------
     vae = qwen_vae.load_vae(
-        VAE, device=device, disable_mmap=True, dtype=torch.bfloat16, eval=True
+        VAE, device=device, disable_mmap=True, dtype=torch.float16, eval=True
     )
     print(f"VAE   : {type(vae).__name__}  z_dim={vae.z_dim}")
 

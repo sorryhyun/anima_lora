@@ -1063,9 +1063,7 @@ def _setup_easycontrol(args, anima, device, shared_models):
     tfm = transforms.Compose(
         [transforms.ToTensor(), transforms.Normalize([0.5], [0.5])]
     )
-    img_t = (
-        tfm(img).unsqueeze(0).to(device, dtype=torch.bfloat16)
-    )  # [1,3,H,W] in [-1,1]
+    img_t = tfm(img).unsqueeze(0).to(device)  # [1,3,H,W] in [-1,1]
 
     vae = (shared_models or {}).get("vae")
     vae_was_shared = vae is not None
@@ -1078,7 +1076,7 @@ def _setup_easycontrol(args, anima, device, shared_models):
             disable_cache=getattr(args, "vae_disable_cache", False),
             vae_2d=getattr(args, "vae_2d", True),
         )
-        vae.to(torch.bfloat16)
+        vae.to(qwen_image_autoencoder_kl.VAE_DTYPE)
         vae.eval()
         vae.to(device)
 

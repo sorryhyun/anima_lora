@@ -192,7 +192,7 @@ def run(req: CacheAlphaRequest) -> Path:
         print(f"captions {len(texts)} in {time.perf_counter() - t1:.0f}s", flush=True)
 
     vae = qwen_vae.load_vae(
-        req.vae, device="cpu", dtype=torch.bfloat16, eval=True, vae_2d=True
+        req.vae, device="cpu", dtype=qwen_vae.VAE_DTYPE, eval=True, vae_2d=True
     ).to(device)
 
     def prepare(row):  # a worker thread: composite → the VAE's input
@@ -213,7 +213,7 @@ def run(req: CacheAlphaRequest) -> Path:
         while ahead:
             row, fut = ahead.popleft()
             refill()
-            px = fut.result().to(device, torch.bfloat16)
+            px = fut.result().to(device)
             C.write_latent(root, row, vae.encode_pixels_to_latents(px)[0].cpu())
             done += 1
             if done % 100 == 0 or done == len(todo):

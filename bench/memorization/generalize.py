@@ -67,6 +67,7 @@ from bench.memorization.loss_gap import (
 from bench.memorization.probe import build_training_args
 from library.inference import load_shared_models
 from library.inference.output import decode_latent
+from library.models.qwen_vae import VAE_DTYPE
 from library.runtime.device import clean_memory_on_device
 from library.training.cmmd import cmmd_from_pools, pool_and_normalize
 from library.vision.encoder import (
@@ -276,7 +277,7 @@ def main() -> None:
     # Phase 2 — one VAE pass for every latent.
     ckpt = default_checkpoints()
     vae = load_vae(
-        ckpt.vae, device="cpu", disable_mmap=True, dtype=torch.bfloat16, eval=True
+        ckpt.vae, device="cpu", disable_mmap=True, dtype=VAE_DTYPE, eval=True
     )
     pixels_by_model = {
         label: [decode_latent(vae, lat, device).to("cpu") for lat in lats]

@@ -71,14 +71,13 @@ def main() -> None:
         action="store_false",
         help="Use the stock 3D causal-Conv3d VAE instead of the 2D fold.",
     )
-    # Latents are saved in fp32 either way; this also encodes in fp32, removing
-    # the bf16 accumulation error. Quality-neutral.
+    # Latents are saved in fp32 either way.
     parser.add_argument(
         "--no_half_vae",
         "--fp32_vae",
         dest="no_half_vae",
         action="store_true",
-        help="Encode latents in fp32 (default: bf16). The 2D fold matches the 3D conv; slower.",
+        help="Encode latents in fp32 (default: fp16). The 2D fold matches the 3D conv; slower.",
     )
     parser.add_argument(
         "--path_pattern",
@@ -169,7 +168,7 @@ def main() -> None:
 
     warn_if_cuda_unavailable(torch)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    dtype = torch.float32 if args.no_half_vae else torch.bfloat16
+    dtype = torch.float32 if args.no_half_vae else qwen_image_autoencoder_kl.VAE_DTYPE
 
     # Chunking buys no memory at the resized resolutions anyway.
     chunk_size = args.chunk_size

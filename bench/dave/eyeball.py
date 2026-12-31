@@ -28,6 +28,7 @@ from anima_lora import (
 )
 from bench._anima import DEFAULT_NEG as DEFAULT_NEGATIVE
 from bench._anima import DEFAULT_PROMPT
+from library.models.qwen_vae import VAE_DTYPE
 
 # (label, dave-on, strength, block_lo, block_hi, tau). block_hi=-1 → last block.
 # tau>0 = DAVE paper's early-step cutoff (overrides the σ window); 0 = full schedule.
@@ -86,7 +87,7 @@ def main() -> None:
         disable_mmap=True,
         spatial_chunk_size=args.vae_chunk_size,
         disable_cache=args.vae_disable_cache,
-        dtype=torch.bfloat16,
+        dtype=VAE_DTYPE,
         eval=True,
     )
     context, context_null = prepare_text_inputs(args, device, anima)

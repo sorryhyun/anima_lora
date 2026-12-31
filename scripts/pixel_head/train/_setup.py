@@ -15,12 +15,11 @@ DINO_REPO = "facebook/dinov3-vits16-pretrain-lvd1689m"
 
 def load_models(req, device, seq_bands: list, adapter: str = ""):
     """→ (VAE, frozen DiT, adapter network or None)."""
-    import torch
 
     from library.models import qwen_vae
 
     vae = qwen_vae.load_vae(
-        req.vae, device="cpu", dtype=torch.bfloat16, eval=True, vae_2d=True
+        req.vae, device="cpu", dtype=qwen_vae.VAE_DTYPE, eval=True, vae_2d=True
     ).to(device)
     return vae, *load_dit(req, device, seq_bands, adapter)
 

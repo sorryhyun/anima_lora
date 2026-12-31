@@ -38,7 +38,7 @@ VAE = default_checkpoints().vae
 
 def _load_vae(device):
     return qwen_vae.load_vae(
-        VAE, device=device, disable_mmap=True, dtype=torch.bfloat16, eval=True
+        VAE, device=device, disable_mmap=True, dtype=qwen_vae.VAE_DTYPE, eval=True
     )
 
 
@@ -81,7 +81,7 @@ def vae_roundtrip(image_path: str, out_path: str, device, *, target_res: int) ->
     to_tensor = transforms.Compose(
         [transforms.ToTensor(), transforms.Normalize([0.5], [0.5])]  # → [-1, 1]
     )
-    pixels = to_tensor(img).unsqueeze(0).to(device, dtype=torch.bfloat16)  # [1,3,H,W]
+    pixels = to_tensor(img).unsqueeze(0).to(device)  # [1,3,H,W]
 
     with torch.no_grad():
         latent = vae.encode_pixels_to_latents(pixels)  # [1, 16, H/8, W/8]

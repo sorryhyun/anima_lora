@@ -41,7 +41,7 @@ def load_text_encoder_and_vae(args, weight_dtype, *, load_qwen3=True, load_vae=T
             spatial_chunk_size=args.vae_chunk_size,
             disable_cache=args.vae_disable_cache,
         )
-        vae.to(weight_dtype)
+        vae.to(qwen_image_autoencoder_kl.VAE_DTYPE)
         vae.eval()
     else:
         logger.info("Skipping VAE load: all latents cached and no sampling.")

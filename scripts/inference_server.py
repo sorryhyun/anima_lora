@@ -160,6 +160,7 @@ class InferenceEngine:
         import torch
 
         from anima_lora import load_vae
+        from library.models.qwen_vae import VAE_DTYPE
         from library.inference.models import load_text_encoder
 
         device = self._ensure_device()
@@ -174,7 +175,7 @@ class InferenceEngine:
                 args.vae,
                 device=device,
                 disable_mmap=True,
-                dtype=torch.bfloat16,
+                dtype=VAE_DTYPE,
                 eval=True,
                 vae_2d=getattr(args, "vae_2d", True),
             )

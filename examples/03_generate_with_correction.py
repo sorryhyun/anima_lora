@@ -133,7 +133,7 @@ def main() -> None:
         disable_mmap=True,
         spatial_chunk_size=args.vae_chunk_size,
         disable_cache=args.vae_disable_cache,
-        dtype=torch.bfloat16,
+        dtype=torch.float16,
         eval=True,
     )
     save_output(args, vae, latent, device)

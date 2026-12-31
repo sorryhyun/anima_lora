@@ -798,7 +798,6 @@ def _run_vae(extra, *, demote: bool = True):
             "--chunk_size",
             "0",
             "--recursive",
-            "--no_half_vae",
             *pp_args,
             *extra,
         ]
@@ -828,7 +827,6 @@ def _run_demote_pass(route: str, extra) -> None:
             "--chunk_size",
             "0",
             "--recursive",
-            "--no_half_vae",
             "--sigma_demote",
             route,
             *pp_args,

@@ -48,7 +48,7 @@ other attention the blocks stay bf16. GEMMs accumulate in fp32, torch's default.
 A LoRA merge runs in fp32 and is rounded once, into fp16 for the block linears. A merged weight the
 stream casts to fp32 a call (the modulation, the embedder, the head) stays in fp32, and one read from
 an fp16 file stays in fp16 (`fp16_block_dtype`). `merge_to_dit.py` writes fp16 by default; `--dtype
-bf16` gives the older file. The VAE decode of `inference.py` runs in fp16 too (`DECODE_DTYPE` in
+bf16` gives the older file. The VAE runs in fp16 too, encode and decode (`VAE_DTYPE` in
 `library/models/qwen_vae.py`).
 
 Prediction error over the bf16 blocks', 18 states, cond (private experiment):

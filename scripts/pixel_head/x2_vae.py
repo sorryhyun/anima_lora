@@ -58,7 +58,7 @@ def main() -> None:
 
     device = torch.device("cuda")
     vae = qwen_vae.load_vae(
-        args.vae, device="cpu", dtype=torch.bfloat16, eval=True, vae_2d=True
+        args.vae, device="cpu", dtype=qwen_vae.VAE_DTYPE, eval=True, vae_2d=True
     ).to(device)
     vae.requires_grad_(False)
 
@@ -84,7 +84,7 @@ def main() -> None:
         assert h % 8 == 0 and w % 8 == 0, (src, h, w)
         x = torch.from_numpy(px).to(device).permute(2, 0, 1)[None].float() / 127.5 - 1
         with torch.no_grad():
-            lat = vae.encode_pixels_to_latents(x.to(torch.bfloat16))
+            lat = vae.encode_pixels_to_latents(x)
             y = vae.decode_to_pixels(lat).float()
         assert tuple(y.shape[-2:]) == (h, w), (src, tuple(y.shape), (h, w))
         gaps.append((y - x).abs().mean().item() * 127.5)

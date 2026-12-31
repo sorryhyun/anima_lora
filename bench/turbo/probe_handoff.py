@@ -451,7 +451,7 @@ def main() -> None:
         disable_cache=True,
         vae_2d=True,
     )
-    vae.to(torch.bfloat16)
+    vae.to(qwen_vae.VAE_DTYPE)
     vae.eval()
     vae.to(device)
 

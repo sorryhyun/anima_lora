@@ -100,7 +100,7 @@ def main():
 
     device = torch.device(args.device)
     vae = qwen_vae.load_vae(
-        args.vae, device="cpu", dtype=torch.bfloat16, eval=True, vae_2d=True
+        args.vae, device="cpu", dtype=qwen_vae.VAE_DTYPE, eval=True, vae_2d=True
     ).to(device)
     manifest = {}
     t0 = time.perf_counter()
@@ -121,7 +121,7 @@ def main():
                 continue
             im = Image.open(path).convert("RGB")
             im = im.resize(fit_size(*im.size), Image.LANCZOS)
-            px = IMAGE_TRANSFORMS(np.array(im))[None].to(device, torch.bfloat16)
+            px = IMAGE_TRANSFORMS(np.array(im))[None].to(device)
             with torch.no_grad():
                 lat = vae.encode_pixels_to_latents(px).squeeze(2)[0]
             tensors = {"latent": lat.to(torch.bfloat16).contiguous().cpu()}

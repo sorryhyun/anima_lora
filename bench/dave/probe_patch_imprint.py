@@ -64,6 +64,7 @@ from anima_lora import (
 from bench._anima import DEFAULT_NEG as DEFAULT_NEGATIVE
 from bench._anima import DEFAULT_PROMPT
 from bench._common import make_run_dir, write_result
+from library.models.qwen_vae import VAE_DTYPE
 
 # One-hot mask scratch file (in-repo so setup_dave's resolve_under_home finds it).
 ONEHOT_REL = "output/tests/dave/_imprint_onehot.npz"
@@ -353,7 +354,7 @@ def main() -> None:
             disable_mmap=True,
             spatial_chunk_size=args.vae_chunk_size,
             disable_cache=args.vae_disable_cache,
-            dtype=torch.bfloat16,
+            dtype=VAE_DTYPE,
             eval=True,
         )
         dec_dir = run_dir / "decoded"

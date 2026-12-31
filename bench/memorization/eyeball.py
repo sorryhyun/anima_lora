@@ -58,6 +58,7 @@ from bench.memorization.loss_gap import (
 )
 from bench.memorization.probe import build_training_args
 from library.inference import load_shared_models
+from library.models.qwen_vae import VAE_DTYPE
 from library.runtime.device import clean_memory_on_device
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -252,7 +253,7 @@ def render_all(args, rows: list[Row], samples_dir: Path) -> list[tuple[str, Path
         disable_mmap=True,
         spatial_chunk_size=base_args.vae_chunk_size,
         disable_cache=base_args.vae_disable_cache,
-        dtype=torch.bfloat16,
+        dtype=VAE_DTYPE,
         eval=True,
     )
     # decode_to_pil, not save_output — save_output treats save_path as a

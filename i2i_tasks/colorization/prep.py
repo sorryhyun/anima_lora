@@ -341,7 +341,7 @@ def _load_encode_vae(vae_path: str, chunk_size: int):
         spatial_chunk_size=chunk_size,
         disable_cache=True,
     )
-    vae.to(device, dtype=torch.bfloat16)
+    vae.to(device, dtype=qwen_vae.VAE_DTYPE)
     vae.requires_grad_(False)
     vae.eval()
     return vae

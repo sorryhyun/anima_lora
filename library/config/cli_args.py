@@ -982,7 +982,7 @@ def add_train_misc_arguments(parser: argparse.ArgumentParser):
     parser.add_argument(
         "--no_half_vae",
         action="store_true",
-        help="do not use fp16",
+        help="run the VAE in fp32 instead of fp16",
     )
     parser.add_argument(
         "--skip_until_initial_step",
