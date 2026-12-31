@@ -487,6 +487,8 @@ STRINGS: dict[str, str] = {
     "models_pack_anima_dit_int8_desc": "Anima base's DiT with its block linears in int8 GPTQ (~2.4 GB), for --int8: fetched on first use.",
     "models_pack_anima_pixel_head": "Anima pixel head",
     "models_pack_anima_pixel_head_desc": "Decoders (~95 MB each, ×1 and ×2) that turn the DiT's last-step features into the image in place of the VAE, for --decoder pixel_head: fetched on first use.",
+    "models_pack_anima_vae_sorry": "Anima VAE, tuned for texture",
+    "models_pack_anima_vae_sorry_desc": "The Qwen-Image VAE with its encoder and decoder tuned to keep fine texture (~510 MB). Optional: picked with --vae, never a default.",
     "models_pack_pe": "PE-Core",
     "models_pack_pe_desc": "PE-Core-L14-336: the CMMD validation metric only (use_cmmd, off by default). The REPA feature cache uses PE-Spatial — the Grouping pack on the Curation tab.",
     "models_pack_cjk": "CJK vocab pack",

@@ -53,6 +53,7 @@ def test_every_visible_row_belongs_to_a_listed_pack():
         "anima",
         "anima-dit-int8",
         "anima-pixel-head",
+        "anima-vae-sorry",
         "pe",
         "cjk",
         "moss-base",

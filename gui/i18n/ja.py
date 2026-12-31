@@ -429,6 +429,8 @@ STRINGS: dict[str, str] = {
     "models_pack_anima_dit_int8_desc": "Anima ベースの DiT のブロック linear を int8 GPTQ にしたファイル（約 2.4 GB）。--int8 で使い、初回使用時に取得します。",
     "models_pack_anima_pixel_head": "Anima ピクセルヘッド",
     "models_pack_anima_pixel_head_desc": "DiT の最終ステップの特徴を VAE の代わりに直接画像にするデコーダ（×1・×2 各約 95 MB）。--decoder pixel_head で使い、初回使用時に取得します。",
+    "models_pack_anima_vae_sorry": "Anima VAE（質感チューニング）",
+    "models_pack_anima_vae_sorry_desc": "Qwen-Image VAE のエンコーダとデコーダを、細かな質感が残るようにチューニングしたファイル（約 510 MB）。任意で、--vae で指定したときだけ使います。",
     "models_pack_pe": "PE-Core",
     "models_pack_pe_desc": "PE-Core-L14-336: CMMD 検証メトリック専用 (use_cmmd、既定で無効)。REPA の特徴キャッシュは PE-Spatial を使います — 「キュレーション」タブの「グルーピング」パック。",
     "models_pack_cjk": "CJK 語彙パック",

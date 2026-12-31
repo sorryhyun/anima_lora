@@ -80,6 +80,11 @@ ANIMA_PIXEL_HEAD_RGBA_FILE = "anima_pixel_decoder_rgba_preview.safetensors"
 ANIMA_PIXEL_HEAD_X2_SUBFOLDER = "x2"
 ANIMA_PIXEL_HEAD_X2_FILE = "anima_pixel_head_x2.safetensors"
 
+# The VAE tuned to keep fine texture, encoder and decoder; never a default, picked with
+# ``--vae`` / ``ANIMA_VAE``. Latents cached with it stay apart from the released VAE's.
+ANIMA_VAE_SORRY_REPO = "sorryhyun/anima-vae-sorry"
+ANIMA_VAE_SORRY_FILE = "anima_vae_sorry.safetensors"
+
 # PE-Core-L14-336 — global/CLIP-aligned vision features (CMMD validation
 # only). PE-Spatial, the REPA/grouping tower, is the package's row.
 PE_CORE_REPO = "facebook/PE-Core-L14-336"
@@ -191,6 +196,12 @@ TRAINER_PACKS: tuple[Pack, ...] = (
         "Decoders (~95 MB each, ×1 and ×2) that turn the DiT's last-step features "
         "into the image in place of the VAE, for --decoder pixel_head: fetched on "
         "first use.",
+    ),
+    Pack(
+        "anima-vae-sorry",
+        "Anima VAE, tuned for texture",
+        "The Qwen-Image VAE with its encoder and decoder tuned to keep fine texture "
+        "(~510 MB). Optional: picked with --vae, never a default.",
     ),
     Pack(
         "pe",
@@ -528,6 +539,17 @@ def anima_catalog() -> tuple[Asset, ...]:
             notes="~100 MB. The ×1 head plus a second 2× stage: one readout writes the "
             "image at twice the latent's pixel size; no ×1 output. Trained on the base "
             "DiT at shift-3 Euler 20-50 steps only. Fetched on first use.",
+        ),
+        Asset(
+            id="anima_vae_sorry",
+            pack="anima-vae-sorry",
+            title="Anima VAE, tuned for texture",
+            repo=ANIMA_VAE_SORRY_REPO,
+            files=(ANIMA_VAE_SORRY_FILE,),
+            dest=models_dir() / kind_dir("vae"),
+            used_by="--vae models/vae/anima_vae_sorry.safetensors (or ANIMA_VAE)",
+            notes="~510 MB, fp32. Decodes any Anima latent. Training on its encoder needs a "
+            "latent cache of its own, in another folder than the released VAE's.",
         ),
         Asset(
             id="pe_core",
