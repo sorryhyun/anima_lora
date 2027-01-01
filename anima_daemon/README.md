@@ -18,7 +18,7 @@ The daemon auto-starts on the first submit. `make <target> ARGS="…"` and
 `python tasks.py <target> …` are the same command.
 
 ```bash
-make daemon-run ARGS="bench/x/run_probe.py --n 5"      # attach + stream; exit = the job's code
+make daemon-run ARGS="my_probe.py --n 5"               # attach + stream; exit = the job's code
 make daemon-run ARGS="--queue long_sweep.py"           # detach, print the job id
 make daemon-run ARGS="--stall-timeout 0 quiet_loop.py" # no stall watchdog
 make daemon                                            # start the daemon without a job
