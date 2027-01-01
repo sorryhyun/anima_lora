@@ -267,7 +267,7 @@ def make_prompt(
 
 
 def _base_argv() -> list[str]:
-    """inference.py + model paths from the shared ``make test`` base, minus the
+    """inference.py and its flags from the shared ``make test`` base, minus the
     per-render knobs this script sets itself."""
     argv = list(INFERENCE_BASE[1:])  # drop the interpreter; run_command adds it
     drop = {

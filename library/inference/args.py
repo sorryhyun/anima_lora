@@ -22,13 +22,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--dit",
         type=str,
         default=None,
-        help="DiT path (default: the catalog's anima_dit, models/diffusion_models/).",
+        help="DiT path (default: $ANIMA_DIT, else the catalog's anima_dit, models/diffusion_models/).",
     )
     parser.add_argument(
         "--vae",
         type=str,
         default=None,
-        help="VAE path (default: the catalog's anima_vae, models/vae/).",
+        help="VAE path (default: $ANIMA_VAE, else the catalog's anima_vae, models/vae/).",
     )
     parser.add_argument(
         "--decoder",
@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--text_encoder",
         type=str,
         default=None,
-        help="Qwen3-0.6B text encoder path (default: the catalog's anima_te, "
+        help="Qwen3-0.6B text encoder path (default: $ANIMA_TEXT_ENCODER, else the catalog's anima_te, "
         "models/text_encoders/).",
     )
 
@@ -853,9 +853,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def fill_model_paths(args: argparse.Namespace) -> None:
-    """Fill an unset ``--dit`` / ``--text_encoder`` / ``--vae`` with the
-    catalog's Anima base path (``library.downloads``), the same files
-    ``configs/base.toml`` trains on."""
+    """Fill an unset ``--dit`` / ``--text_encoder`` / ``--vae`` with
+    ``library.downloads.default_anima_path``: the ``ANIMA_*`` env var, else the
+    catalog's Anima base path, the file ``configs/base.toml`` trains on."""
     from library.downloads import default_anima_path
 
     for attr, kind in (("dit", "dit"), ("text_encoder", "te"), ("vae", "vae")):

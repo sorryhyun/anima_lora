@@ -769,15 +769,11 @@ def train(
         sys.exit(rc)
 
 
+# No model paths: inference.py fills them (ANIMA_DIT / ANIMA_TEXT_ENCODER / ANIMA_VAE,
+# else the catalog's base files).
 INFERENCE_BASE = [
     PY,
     "inference.py",
-    "--dit",
-    "models/diffusion_models/anima-base-v1.0.safetensors",
-    "--text_encoder",
-    "models/text_encoders/qwen_3_06b_base.safetensors",
-    "--vae",
-    "models/vae/qwen_image_vae.safetensors",
     "--vae_chunk_size",
     "64",
     "--vae_disable_cache",

@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from library.env import anima_home
+from library.env import anima_home, load_dotenv, resolve_under_home
 
 # Pin the package's home to the trainer's *before* anything reads a catalog:
 # ``curation_home()`` falls back to ``ANIMA_HOME`` and then to the CWD, so an
@@ -130,8 +130,13 @@ MOSS_DIT_INT8_FILE = "moss_image_base_int8_gptq.safetensors"
 
 
 def default_anima_path(kind: str) -> Path:
-    """``<models_dir>/<kind dir>/<file>`` for an Anima base weight (``dit`` /
-    ``te`` / ``vae``) — the ``inference.py`` default when its flag is unset."""
+    """The ``inference.py`` default for an unset ``--dit`` / ``--text_encoder`` /
+    ``--vae`` (``dit`` / ``te`` / ``vae``): ``ANIMA_DIT`` / ``ANIMA_TEXT_ENCODER`` /
+    ``ANIMA_VAE`` (``.env`` included), else ``<models_dir>/<kind dir>/<file>``."""
+    load_dotenv()
+    env = {"dit": "ANIMA_DIT", "te": "ANIMA_TEXT_ENCODER", "vae": "ANIMA_VAE"}[kind]
+    if override := os.environ.get(env):
+        return resolve_under_home(override)
     name = {"dit": ANIMA_DIT_FILE, "te": ANIMA_TE_FILE, "vae": ANIMA_VAE_FILE}[kind]
     return models_dir() / kind_dir(kind) / name
 
@@ -292,9 +297,7 @@ def _anima_row(kind: str, filename: str, title: str, used_by: str) -> Asset:
     )
 
 
-def _moss_row(
-    variant, part, title, files, used_by, *, pack="", optional=(), notes=""
-):
+def _moss_row(variant, part, title, files, used_by, *, pack="", optional=(), notes=""):
     """One subfolder of a MOSS diffusers repo. ``Asset`` flattens into ``dest``,
     so each subfolder (``transformer/``, ``text_encoder/``…) is its own row with
     ``subfolder`` set; ``part=""`` is the repo root."""

@@ -252,3 +252,26 @@ def test_every_title_key_exists_in_every_language():
     # Every pack the trainer shows has a translated title (the fallback is the
     # catalog's English title, which the KR/JA/ZH users should not see).
     assert set(_PACK_KEYS) == {p.id for p in DL.PACKS}
+
+
+def test_inference_model_paths_read_env(monkeypatch, tmp_path):
+    """``inference.py`` and the ``make test`` argv take ``ANIMA_*``; a flag still wins."""
+    from library import env
+    from library.inference.args import build_default_args
+    from scripts.tasks._common import INFERENCE_BASE
+
+    monkeypatch.setattr("library.downloads.load_dotenv", lambda: {})
+    for name in ("ANIMA_DIT", "ANIMA_TEXT_ENCODER", "ANIMA_VAE"):
+        monkeypatch.delenv(name, raising=False)
+    argv = INFERENCE_BASE[2:]
+    args = build_default_args(argv)
+    assert args.vae.endswith("models/vae/qwen_image_vae.safetensors")
+    assert args.dit.endswith("anima-base-v1.0.safetensors")
+    assert args.text_encoder.endswith("qwen_3_06b_base.safetensors")
+
+    monkeypatch.setenv("ANIMA_VAE", "models/vae/other.safetensors")
+    monkeypatch.setenv("ANIMA_DIT", str(tmp_path / "dit.safetensors"))
+    args = build_default_args(argv)
+    assert args.vae == str(env.anima_home() / "models/vae/other.safetensors")
+    assert args.dit == str(tmp_path / "dit.safetensors")
+    assert build_default_args([*argv, "--vae", "x.safetensors"]).vae == "x.safetensors"

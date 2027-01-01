@@ -259,8 +259,7 @@ def _test_merged(extra):
     MODEL_DIR accepts either a directory (picks the latest
     ``*_merged.safetensors`` inside) or a direct ``.safetensors`` path. The
     merged file is a standalone DiT (LoRA folded in), so no ``--lora_weight``
-    is passed. The trailing ``--dit`` overrides the base one in
-    ``INFERENCE_BASE`` (argparse keeps the last value).
+    is passed. ``--dit`` names it, so ``ANIMA_DIT`` does not apply.
     """
     target = Path(os.environ.get("MODEL_DIR", "output_temp"))
     if not target.is_absolute():
