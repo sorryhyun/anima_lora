@@ -564,7 +564,9 @@ def anima_catalog() -> tuple[Asset, ...]:
             dest=models_dir() / kind_dir("vae"),
             used_by="--vae models/vae/anima_vae_sorry.safetensors (or ANIMA_VAE)",
             notes="~510 MB, fp32. Decodes any Anima latent. Training on its encoder needs a "
-            "latent cache of its own, in another folder than the released VAE's.",
+            "latent cache of its own, in another folder than the released VAE's. The encoder "
+            "changed on 2027-01-01 (the decoder did not): --force updates an earlier file, whose "
+            "caches do not mix with the new one's.",
         ),
         Asset(
             id="pe_core",
