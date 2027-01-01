@@ -43,7 +43,8 @@ GUI で MOSS-Image 用の LoRA を学習・テストするためのガイドで�
 
 | パック | 内容 | サイズ |
 |---|---|---|
-| `moss-base` | DiT、テキストエンコーダー、VAE、トークナイザー | 約 27 GB |
+| `moss-base` | DiT、VAE、トークナイザー | 約 10 GB |
+| `moss-te-int8`、`moss-dit-int8` | 既定のテキストエンコーダーと int8 DiT。初回使用時に自動で取得 | 約 9 GB、約 5 GB |
 | `moss-sft`（任意） | SFT の DiT のみ。テキストエンコーダーと VAE は Base のものを使用 | 約 10 GB |
 
 GUI の「モデルのダウンロード」画面から取得するか、次のコマンドを実行します。
@@ -54,6 +55,8 @@ make download-model ARGS=moss-sft
 ```
 
 重みは `models/moss_image/MOSS-Image-Base/` と `models/moss_image/MOSS-Image-SFT/` に保存されます。別の場所に置く場合は `.env` に `ANIMA_MOSS_MODEL_DIR` を設定するか、パネルの **Advanced** で `model_dir`（2 つの `MOSS-Image-*` フォルダを含むフォルダ）を指定します。フォルダが揃うまで、パネルには `Model not found: …` と表示されます。
+
+ComfyUI 用の重みがすでにあれば、そのまま使えます。**Advanced** の `dit`、`te_file`、`vae` にファイルを指定するか、`.env` に `ANIMA_MOSS_DIT`、`ANIMA_MOSS_TE`、`ANIMA_MOSS_VAE` を設定すると、`moss-base` と `moss-te-int8` は不要です。`te_file` は前処理とテストで同じファイルを指定します。対応ファイルは [MOSS README](../moss/README.md#weights-from-comfyui) を参照してください。
 
 デフォルトのキャプション形式（`layout_json`、§3.1）には danbooru タグ CSV も必要です。`make download-models` で取得済みで、単独では `make download-model ARGS=danbooru_tags` で取得できます。
 

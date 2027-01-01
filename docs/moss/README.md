@@ -13,7 +13,7 @@ Step-by-step GUI walkthrough, field tables and troubleshooting:
 ## Quickstart
 
 ```bash
-make download-model ARGS=moss-base   # DiT + text encoder + VAE + tokenizer, ~27 GB
+make download-model ARGS=moss-base   # DiT + VAE + tokenizer, ~10 GB; the int8 TE and DiT (~15 GB) come on first use
 make download-model ARGS=moss-sft    # optional: the SFT DiT alone, ~10 GB (reuses Base's TE/VAE)
 make gui                             # Model → MOSS-Image: Preprocess → Train → Test, each a daemon job
 ```
@@ -40,17 +40,43 @@ for a recipe). Order: field default → `--config` → CLI flags. `--config` may
 layer in order, the later one winning on a shared key. Unknown keys, wrong types and
 values outside a flag's choices are an error.
 
+## Weights from ComfyUI
+
+The single-file weights ComfyUI loads
+([`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image)) replace the parts of
+the model folder one by one. Each has a flag (GUI: Advanced) and an env key for `.env`:
+
+| Flag | Env | Files |
+|---|---|---|
+| `--dit` | `ANIMA_MOSS_DIT` | `moss_image_{base,sft}_bf16`, `…_int8_convrot`, and fine-tunes in either form |
+| `--te_file` | `ANIMA_MOSS_TE` | `qwen3.5_9b_int8_convrot`, `qwen3.5_9b_bf16`; the file decides the precision, over `--text_encoder` |
+| `--vae` | `ANIMA_MOSS_VAE` | `flux2-vae_small` (the model folder's own), `flux2-vae` (the same encoder, a larger decoder) |
+
+With all three set, the tokenizer (20 MB) is fetched on first use, and with a bf16 Base DiT
+also the catalog's int8 forward copies (5 GB; `--int8_file rtn` goes without them). GGUF and
+the `w4a8` text encoder are not read.
+
+- **DiT**: `--model` still says which variant the file derives from, and `ANIMA_MOSS_DIT`
+  applies to `base` only. An int8 file trains and renders on its own int8 weights; the
+  backward copy and `--int8 off` come from those weights turned back into bf16. A bf16 file
+  that is Base takes the catalog's GPTQ forward copies, and a fine-tune rounds to nearest. A
+  LoRA records the file in `base_file` / `base_file_id`.
+- **Text encoder**: ComfyUI's int8 file is rounded differently from the default one, so its
+  embeddings differ. The TE cache stamps the file, another file re-encodes it, and training's
+  sample renders use the file the cache recorded. Generate with the same file.
+- **VAE**: cached latents and saved images are not redone when it changes.
+
 ## Text encoder precision
 
 `--text_encoder` (cache and generate; GUI: Advanced) picks the Qwen3.5-9B weights. The
-tokenizer always comes from Base. A quantized file downloads on first use, or via
-`make download-model ARGS=moss-te-int8` (`moss-te-fp8`).
+tokenizer always comes from Base. Each one downloads on first use, or via
+`make download-model ARGS=moss-te-int8` (`moss-te-fp8`, `moss-te-bf16`).
 
 | Value | File | Size | Notes |
 |---|---|---|---|
 | `int8` (default) | [`sorryhyun/MOSS-Image-Qwen3.5-9B-int8`](https://huggingface.co/sorryhyun/MOSS-Image-Qwen3.5-9B-int8) | 9.2 GB | W8A8; all 32 layers on a 16 GB card, peak 6.5 GiB |
 | `fp8` | [`sorryhyun/MOSS-Image-Qwen3.5-9B-fp8`](https://huggingface.co/sorryhyun/MOSS-Image-Qwen3.5-9B-fp8) | 9.2 GB | float8 weights, bf16 matmul; ~1.7× slower to encode |
-| `bf16` | Base's shards | 16.8 GB | the reference; peak 13.0 GiB |
+| `bf16` | Base's shards (`moss-te-bf16`) | 16.8 GB | the reference; peak 13.0 GiB |
 
 Both quantized files are GPTQ-calibrated on MOSS prompts and pages. Their embeddings differ
 from bf16 by ~4–5 % (relative L2) on captions and ~10 % on long JSON prompts and on pages

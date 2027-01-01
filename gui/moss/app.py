@@ -22,6 +22,7 @@ from library.moss.requests import (
     DistillCacheRequest,
     GenerateRequest,
     TrainRequest,
+    missing_weights,
     resolve_model_dir,
     variant_dir,
 )
@@ -52,13 +53,15 @@ def _before_train(req: TrainRequest, cache_req: CacheRequest | None) -> list[Lin
         return []
     if cache_req is None and not stale_teachers(resolve_under_home(req.cache)):
         return []
+    text_encoder, te_file = (
+        (cache_req.text_encoder, cache_req.te_file)
+        if cache_req
+        else cache_text_encoder(resolve_under_home(req.cache))
+    )
     teacher = DistillCacheRequest(
         cache=req.cache,
-        text_encoder=(
-            cache_req.text_encoder
-            if cache_req
-            else cache_text_encoder(resolve_under_home(req.cache))
-        ),
+        text_encoder=text_encoder,
+        te_file=te_file,
         model_dir=req.model_dir,
     )
     return [LineJob(teacher, "moss-cache", note=tr("distill_teacher"))]
@@ -103,6 +106,7 @@ SPEC = LineSpec(
         variant_dir(model_dir, variant) / "model_index.json"
     ),
     resolve_model_dir=resolve_model_dir,
+    missing_weights=missing_weights,
     scan=scan,
     cache_counts=cache_counts,
     test_runs=_test_runs,

@@ -26,6 +26,7 @@ from library.moss.model import MOSSImageTransformer
 from library.moss.requests import variant_dir
 from library.moss.prompt_tail import with_prompt_tail
 from library.moss.token_split import with_token_split
+from library.moss.weights import require
 from library.runtime.device import clean_memory as empty_cache
 from library.runtime.device import free_vram_gb
 
@@ -89,10 +90,23 @@ def offload_by_layer(te, device, reserve_gb):
     return paged
 
 
+def _base_part(model_dir, part: str) -> Path:
+    """``MOSS-Image-Base/<part>``, fetched on first use when it is the catalog's place."""
+    from library import downloads
+
+    folder = variant_dir(model_dir, "base") / part
+    if not folder.is_dir():
+        asset = downloads.by_id()[f"moss_base_{part}"]
+        if folder == asset.dest:
+            print(f"fetching {asset.repo}/{part} -> {asset.dest}", flush=True)
+            downloads.fetch(asset)
+    return folder
+
+
 def load_tokenizer(model_dir: str | Path | None):
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(variant_dir(model_dir, "base") / "tokenizer")
+    return AutoTokenizer.from_pretrained(_base_part(model_dir, "tokenizer"))
 
 
 def load_text_encoder(
@@ -102,13 +116,15 @@ def load_text_encoder(
     log=print,
     tok=None,
     precision="bf16",
+    te_file: Path | None = None,
 ):
     """``(tokenizer, text_encoder)`` on ``device``, layers that do not fit paged in
     per forward. ``max_tokens`` is the longest prompt the caller will encode (it
     sizes the activation reserve). TE and tokenizer are identical between
     Base and SFT; Base's are used. ``precision="int8"`` / ``"fp8"`` loads the
     catalog's quantized file (``library/moss/fp8.py``, fetched on first use)
-    instead of the bf16 shards; the tokenizer still comes from Base."""
+    instead of the bf16 shards, and ``te_file`` a given one (``weights.te_source``);
+    the tokenizer still comes from Base."""
     from transformers import AutoModel
 
     if precision not in TE_PRECISIONS:
@@ -116,20 +132,19 @@ def load_text_encoder(
             f"text encoder precision {precision!r}, not one of {TE_PRECISIONS}"
         )
     tok = tok or load_tokenizer(model_dir)
-    if precision != "bf16":
+    if te_file is not None or precision != "bf16":
         from library.moss.fp8 import load_fp8_text_encoder
 
-        te = load_fp8_text_encoder(log=log, precision=precision)
+        te = load_fp8_text_encoder(te_file, log=log, precision=precision)
     else:
-        root = variant_dir(model_dir, "base")
         te = AutoModel.from_pretrained(
-            root / "text_encoder", dtype=torch.bfloat16
+            _base_part(model_dir, "text_encoder"), dtype=torch.bfloat16
         ).eval()
     reserve = te_reserve_gb(max_tokens)
     paged = offload_by_layer(te, torch.device(device), reserve)
     if log:
         log(
-            f"[te] {precision}: {len(te.language_model.layers) - paged} decoder layers resident, "
+            f"[te] {te_file or precision}: {len(te.language_model.layers) - paged} decoder layers resident, "
             f"{paged} paged (reserve {reserve:.2f} GB for {max_tokens} tokens)"
         )
     return tok, te
@@ -182,6 +197,7 @@ def encode_prompts(
     precision="bf16",
     token_split="off",
     prompt_tail="off",
+    te_file: Path | None = None,
 ):
     """Load the TE, encode each distinct text once, free it → ``{text: (S,4096) cpu}``."""
     texts = list(dict.fromkeys(texts))
@@ -190,7 +206,13 @@ def encode_prompts(
     )
     longest = max(prompt_ids(tok, t, max_length).input_ids.shape[1] for t in texts)
     tok, te = load_text_encoder(
-        model_dir, device, longest, log=log, tok=tok, precision=precision
+        model_dir,
+        device,
+        longest,
+        log=log,
+        tok=tok,
+        precision=precision,
+        te_file=te_file,
     )
     out = {}
     for text in texts:
@@ -215,10 +237,22 @@ def pad_embeds(rows, device=None):
     return embeds, mask
 
 
-def load_transformer(model_dir, variant="base", dtype=torch.bfloat16, device=None):
-    tr = MOSSImageTransformer.from_pretrained(
-        variant_dir(model_dir, variant) / "transformer", torch_dtype=dtype
-    ).eval()
+def load_transformer(
+    model_dir,
+    variant="base",
+    dtype=torch.bfloat16,
+    device=None,
+    dit: Path | None = None,
+):
+    """The variant's folder, or the single file ``dit`` (``weights.dit_path``)."""
+    if dit is not None:
+        from library.moss.single_file import load_dit
+
+        tr = load_dit(require(dit), dtype)
+    else:
+        tr = MOSSImageTransformer.from_pretrained(
+            variant_dir(model_dir, variant) / "transformer", torch_dtype=dtype
+        ).eval()
     return tr.to(device) if device is not None else tr
 
 
@@ -352,10 +386,16 @@ DECODE_DTYPE = torch.float16
 ENCODE_DTYPE = torch.float16
 
 
-def load_vae(model_dir, dtype=torch.float32, device=None):
-    from diffusers import AutoencoderKLFlux2
+def load_vae(model_dir, dtype=torch.float32, device=None, vae_file: Path | None = None):
+    """Base's ``vae/``, or the single file ``vae_file`` (``weights.vae_path``)."""
+    if vae_file is not None:
+        from library.moss.single_file import load_vae_file
 
-    vae = AutoencoderKLFlux2.from_pretrained(
-        variant_dir(model_dir, "base") / "vae", torch_dtype=dtype
-    ).eval()
+        vae = load_vae_file(require(vae_file), dtype)
+    else:
+        from diffusers import AutoencoderKLFlux2
+
+        vae = AutoencoderKLFlux2.from_pretrained(
+            variant_dir(model_dir, "base") / "vae", torch_dtype=dtype
+        ).eval()
     return vae.to(device) if device is not None else vae

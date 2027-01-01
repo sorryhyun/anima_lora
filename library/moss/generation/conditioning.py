@@ -14,6 +14,7 @@ from library.moss.loader import (
     encode_prompts,
     load_vae,
 )
+from library.moss.weights import TESource
 
 
 def cached_embeds(
@@ -23,15 +24,18 @@ def cached_embeds(
     precision="bf16",
     token_split="off",
     prompt_tail="off",
+    te_file: Path | None = None,
 ) -> dict[str, torch.Tensor]:
-    """TE outputs keyed by text (and TE precision), read from / written to
+    """TE outputs keyed by text (and TE precision and file), read from / written to
     ``cache_dir`` so a rerun of the same prompts skips the text encoder."""
     from safetensors.torch import load_file, save_file
 
+    te_key = TESource(precision, te_file).cache_key
+
     def path(text):
         key = f"{MAX_SEQUENCE_LENGTH}\0{text}"
-        if precision != "bf16":
-            key = f"{precision}\0{key}"
+        if te_key != "bf16":
+            key = f"{te_key}\0{key}"
         if token_split != "off":
             key = f"{token_split}\0{key}"
         if prompt_tail != "off":
@@ -53,6 +57,7 @@ def cached_embeds(
             precision=precision,
             token_split=token_split,
             prompt_tail=prompt_tail,
+            te_file=te_file,
         ).items():
             save_file({"embeds": emb.contiguous()}, path(text))
             out[text] = emb
@@ -61,7 +66,11 @@ def cached_embeds(
 
 
 def vision_embeds(
-    model_dir, jobs: list[dict], cache_dir: Path, precision: str
+    model_dir,
+    jobs: list[dict],
+    cache_dir: Path,
+    precision: str,
+    te_file: Path | None = None,
 ) -> dict[str, torch.Tensor]:
     """Per ``ref_vision`` job key, the TE output of its reference page (fitted to
     the job's size) followed by its prompt, through the vision tower; read from /
@@ -70,13 +79,15 @@ def vision_embeds(
 
     from library.moss.caching.images import fit, load_rgb
 
+    te_key = TESource(precision, te_file).cache_key
+
     def path(j):
         key = "\0".join(
             map(
                 str,
                 (
                     "vision",
-                    precision,
+                    te_key,
                     j["ref"],
                     j["ref_mtime"],
                     j["width"],
@@ -101,7 +112,7 @@ def vision_embeds(
 
         device = torch.device("cuda")
         tok = load_tokenizer(model_dir)
-        te = load_te(tok, device, model_dir, precision=precision)
+        te = load_te(tok, device, model_dir, precision=precision, te_file=te_file)
         cache_dir.mkdir(parents=True, exist_ok=True)
         for j in missing:
             w, h = j["width"], j["height"]
@@ -123,14 +134,16 @@ def vision_embeds(
     return out
 
 
-def ref_latents(model_dir, jobs: list[dict], device) -> dict[str, torch.Tensor]:
+def ref_latents(
+    model_dir, jobs: list[dict], device, vae_file: Path | None = None
+) -> dict[str, torch.Tensor]:
     """Per job key, its reference fitted to the job's size and then to
     ``ref_size`` (as ``cache.cache_refs`` builds ``*.moss_ref``), ``(1,128,h,w)``
     fp32 on the CPU."""
     from library.moss.caching.images import fit_ref, load_rgb, to_pixels
     from library.moss.model import encode
 
-    vae = load_vae(model_dir, dtype=ENCODE_DTYPE, device=device)
+    vae = load_vae(model_dir, dtype=ENCODE_DTYPE, device=device, vae_file=vae_file)
     out = {}
     for j in jobs:
         if j["key"] in out:  # the same page under another seed

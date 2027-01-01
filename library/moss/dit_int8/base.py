@@ -47,6 +47,8 @@ from library.int8.qkv_save import (  # noqa: F401
 )
 from library.int8.stream import WqtStream
 from library.moss.requests import CHANNEL_MEAN, GenerateRequest, TrainRequest
+from library.moss.single_file import dit_int8_copies
+from library.moss.weights import dit_path, file_id, on_base, require
 
 ROUND_TO_NEAREST = "rtn"  # the requests' int8_file, and int8_base_id on a LoRA
 QKV = ("q", "k", "v")
@@ -65,8 +67,17 @@ def moss_keys(name: str) -> list[str]:
 
 
 def load_copies(int8_file: str) -> tuple[dict, dict]:
-    """``({module name: (wq, s)}, metadata)`` from a ``scripts/moss/dit_gptq.py`` file."""
-    return load_int8_file(str(resolve_under_home(int8_file)), moss_keys)
+    """``({module name: (wq, s)}, metadata)`` from a ``scripts/moss/dit_gptq.py`` file,
+    or from a whole int8 DiT as ComfyUI ships it, whose id is ``weights.file_id``."""
+    path = resolve_under_home(int8_file)
+    with safe_open(str(path), framework="pt") as f:
+        made_here = "int8_modules" in (f.metadata() or {})
+    if made_here:
+        return load_int8_file(str(path), moss_keys)
+    copies = dit_int8_copies(path)
+    if not copies:
+        raise SystemExit(f"int8 base: {path} holds no int8 ConvRot block linears")
+    return copies, {"source": path.name, "int8_id": file_id(path)}
 
 
 def check_base(meta: dict, by_name: dict) -> None:
@@ -193,13 +204,17 @@ def check_plan(req: TrainRequest) -> None:
 
 
 def forward_file(req: TrainRequest | GenerateRequest) -> str:
-    """The file of the forward copies: ``int8_file``, else on Base the catalog's,
-    fetched on first use; empty = round to nearest (SFT has no file)."""
+    """The file of the forward copies: ``int8_file``, else the single-file DiT itself
+    when it is int8, else on Base the catalog's, fetched on first use; empty = round to
+    nearest (SFT and fine-tunes have no file)."""
     if req.int8_file == ROUND_TO_NEAREST:
         return ""
     if req.int8_file:
         return req.int8_file
-    if req.model != "base":
+    dit = require(dit_path(req))
+    if dit is not None and dit_int8_copies(dit):
+        return str(dit)
+    if not on_base(req):
         return ""
     from library import downloads
 
@@ -209,6 +224,12 @@ def forward_file(req: TrainRequest | GenerateRequest) -> str:
         print(f"int8 base: fetching {asset.repo} -> {asset.dest}", flush=True)
         downloads.fetch(asset)
     return str(target)
+
+
+def _own_copies(req: TrainRequest | GenerateRequest, int8_file: str) -> bool:
+    """Whether the copies are the loaded DiT's own, so there is no other DiT to check."""
+    dit = dit_path(req)
+    return dit is not None and resolve_under_home(int8_file).resolve() == dit.resolve()
 
 
 @dataclass
@@ -242,11 +263,11 @@ def convert_for_training(transformer, req: TrainRequest) -> TrainBase:
         copies, meta = load_copies(int8_file)
         base_id = meta["int8_id"]
     targets = moss_targets(transformer)
-    if copies:
+    if copies and not _own_copies(req, int8_file):
         check_base(meta, dict(targets))
     fp16 = req.block_dtype == "fp16"
     # the means are Base's
-    means = load_input_means(targets) if fp16 and req.model == "base" else {}
+    means = load_input_means(targets) if fp16 and on_base(req) else {}
     convert_blocks_(transformer, "full" if req.int8 == "stream" else req.int8, copies)
     stream = stream_targets(transformer) if req.int8 == "stream" else None
     if fp16:
@@ -291,7 +312,7 @@ def generate_base(req: GenerateRequest) -> Callable[[torch.nn.Module], None]:
 
     def convert(transformer) -> None:
         targets = moss_targets(transformer)
-        if copies:
+        if copies and not _own_copies(req, int8_file):
             check_base(meta, dict(targets))
         centred = req.int8_centred
         means = load_input_means(targets) if centred else {}

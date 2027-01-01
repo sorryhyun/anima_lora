@@ -33,6 +33,7 @@ from library.moss.requests import (
     TrainRequest,
     resolve_model_dir,
 )
+from library.moss.weights import TESource, te_of_stamp, te_source, vae_path
 
 
 def parse_prompts(value: str) -> list[str]:
@@ -51,22 +52,16 @@ def parse_prompts(value: str) -> list[str]:
     return [ln.strip() for ln in value.splitlines() if ln.strip()]
 
 
-def _cache_te(samples) -> tuple[str, str]:
-    """``(text_encoder precision, caption_format)`` the cache's TE files stamp."""
+def _cache_te(samples) -> tuple[TESource, str]:
+    """``(text encoder, caption_format)`` the cache's TE files stamp."""
     from safetensors import safe_open
-
-    from library.moss.cache import ENCODER_ID
 
     for s in samples:
         if s.te_path is None:
             continue
         with safe_open(str(s.te_path), "pt") as f:
             meta = f.metadata() or {}
-        encoder = meta.get("encoder", ENCODER_ID)
-        precision = "bf16"
-        if encoder.startswith(f"{ENCODER_ID}, ") and encoder.endswith(" weights"):
-            precision = encoder[len(ENCODER_ID) + 2 : -len(" weights")]
-        return precision, meta.get("caption_format", "text")
+        return te_source(*te_of_stamp(meta)), meta.get("caption_format", "text")
     raise SystemExit("sample_prompts: the cache has no TE files")
 
 
@@ -96,7 +91,7 @@ class Sampler:
             raise SystemExit("sample_width / sample_height: multiples of 16")
         from library.moss.generation.conditioning import cached_embeds
 
-        precision, caption_format = _cache_te(samples)
+        te, caption_format = _cache_te(samples)
         fmt = req.sample_prompt_format
         if fmt == "auto":
             fmt = (
@@ -120,9 +115,10 @@ class Sampler:
             model_dir,
             texts,
             out_dir.parent.parent / "_sample_te_cache",
-            precision,
+            te.precision,
             token_split,
             prompt_tail,
+            te.path,
         )
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="moss-vae")
         self.model_dir = model_dir
@@ -201,7 +197,9 @@ class Sampler:
 
         try:
             if self._vae is None:
-                self._vae = load_vae(self.model_dir)  # fp32, CPU
+                self._vae = load_vae(  # fp32, CPU
+                    self.model_dir, vae_file=vae_path(self.req.vae)
+                )
             with torch.no_grad():
                 image = decode(latent, self._vae)
             processor = VaeImageProcessor(vae_scale_factor=16)

@@ -31,6 +31,7 @@ from library.moss.loader import (
 )
 from library.moss.lora import LoRANetwork
 from library.moss.requests import TrainRequest, TuneSwapRequest
+from library.moss.weights import dit_path
 from library.moss.train import (
     Sample,
     budget_for_free,
@@ -255,7 +256,7 @@ def run_tune(req: TuneSwapRequest) -> dict:
         flush=True,
     )
 
-    transformer = load_transformer(req.model_dir, req.model)
+    transformer = load_transformer(req.model_dir, req.model, dit=dit_path(req))
     transformer.requires_grad_(False)
     network = LoRANetwork(
         transformer, rank=req.rank, targets=TrainRequest.TARGETS, dtype=torch.float32

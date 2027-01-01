@@ -13,6 +13,7 @@ from library.env import resolve_under_home
 from library.moss.requests import GenerateRequest
 from library.moss.prompt_tail import resolve_prompt_tail
 from library.moss.token_split import resolve_token_split
+from library.moss.weights import dit_path, file_id, require, te_source, vae_path
 
 
 def parse_skip(value) -> tuple[int, ...]:
@@ -177,7 +178,14 @@ def fingerprint(req: GenerateRequest, job: dict) -> dict:
         k: v for k, v in dataclasses.asdict(req).items() if k.startswith("spectrum")
     }
     # Stamped only off bf16, so bf16 latents without the field still match.
-    te = {} if req.text_encoder == "bf16" else {"text_encoder": req.text_encoder}
+    source = te_source(req.text_encoder, req.te_file)
+    te = {} if source.precision == "bf16" else {"text_encoder": source.precision}
+    if source.path is not None:
+        te["te_file"] = source.id
+    if (dit := require(dit_path(req))) is not None:
+        te["dit_file"] = file_id(dit)
+    if job.get("ref") and (vae := require(vae_path(req.vae))) is not None:
+        te["vae_file"] = file_id(vae)  # the reference's latent
     if (token_split := resolve_token_split(req)) != "off":
         te["token_split"] = token_split
     if (prompt_tail := resolve_prompt_tail(req)) != "off":

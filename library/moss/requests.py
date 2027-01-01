@@ -7,7 +7,8 @@ Model directory: ``--model_dir`` if given, else ``ANIMA_MOSS_MODEL_DIR`` (env or
 ``.env``), else ``models/moss_image`` under the repo home. It holds one diffusers
 folder per variant, ``MOSS-Image-Base/`` and ``MOSS-Image-SFT/`` (``transformer/``,
 ``text_encoder/``, ``vae/``, ``tokenizer/``, ``scheduler/``); SFT differs from Base
-in ``transformer/`` only.
+in ``transformer/`` only. ``dit`` / ``te_file`` / ``vae`` replace one part each with a
+single safetensors file (``library/moss/weights.py``).
 """
 
 from __future__ import annotations
@@ -64,7 +65,44 @@ def variant_dir(model_dir: str | Path | None, variant: str) -> Path:
     return resolve_model_dir(model_dir) / VARIANT_DIRS[variant]
 
 
+_DIT_HELP = (
+    "single-file MOSS-Image DiT (.safetensors) in place of the model folder's, such as "
+    "ComfyUI's moss_image_base_bf16 / _int8_convrot or a fine-tune; an int8 file is also "
+    "the int8 base's forward copies. model still names the variant it derives from "
+    "(default: $ANIMA_MOSS_DIT with model base, else the folder)"
+)
+_TE_FILE_HELP = (
+    "single-file Qwen3.5-9B (.safetensors) in place of text_encoder's own, such as "
+    "ComfyUI's qwen3.5_9b_int8_convrot or _bf16; the file's weights decide the precision. "
+    "Another file re-encodes the TE cache: generate with the one the LoRA's cache used "
+    "(default: $ANIMA_MOSS_TE; catalog = text_encoder's own whatever the env says)"
+)
+_VAE_HELP = (
+    "single-file FLUX.2 VAE (.safetensors) in place of the model folder's, such as "
+    "ComfyUI's flux2-vae_small (the folder's own) or flux2-vae (the same encoder, a "
+    "larger decoder). Cached latents and saved images are not redone when it changes "
+    "(default: $ANIMA_MOSS_VAE, else the folder)"
+)
 _MODEL_DIR_HELP = f"folder holding MOSS-Image-Base/ and MOSS-Image-SFT/ (default: ${MODEL_DIR_ENV} or models/{MODEL_DIR_NAME})"
+
+
+def missing_weights(req: Request) -> Path | None:
+    """The first weight path ``req`` needs that is not there and that no loader fetches
+    (the text encoder and the tokenizer are), or None."""
+    from library.moss.weights import dit_path, te_path, vae_path
+
+    paths = []
+    if hasattr(req, "te_file"):
+        paths.append(te_path(req.te_file))
+    if hasattr(req, "dit"):
+        folder = variant_dir(req.model_dir, req.model) / "transformer"
+        paths.append(dit_path(req) or folder / "config.json")
+    # training decodes its sample renders only
+    samples = getattr(req, "sample_every_epochs", 1) or req.sample_at_first
+    if hasattr(req, "vae") and samples and not getattr(req, "skip_latents", False):
+        folder = variant_dir(req.model_dir, "base") / "vae"
+        paths.append(vae_path(req.vae) or folder / "config.json")
+    return next((p for p in paths if p is not None and not p.is_file()), None)
 
 
 @dataclass
@@ -161,7 +199,7 @@ class CacheRequest(Request):
     )
     vae_dtype: str = _f(
         "fp16",
-        "VAE encode dtype. fp16 is within 0.2% of fp32's latent in half the time",
+        "VAE encode dtype. fp16 is within 0.2%% of fp32's latent in half the time",
         choices=("fp16", "fp32", "bf16"),
         advanced=True,
     )
@@ -190,6 +228,8 @@ class CacheRequest(Request):
         choices=PROMPT_TAILS,
         advanced=True,
     )
+    te_file: str = _f("", _TE_FILE_HELP, advanced=True)
+    vae: str = _f("", _VAE_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
 
@@ -289,11 +329,8 @@ class ColorizeCacheRequest(Request):
         choices=TEXT_ENCODERS,
         advanced=True,
     )
-    te_file: str = _f(
-        "",
-        "quantized TE file instead of the catalog's (fp8 / int8 only)",
-        advanced=True,
-    )
+    te_file: str = _f("", _TE_FILE_HELP, advanced=True)
+    vae: str = _f("", _VAE_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
 
@@ -319,11 +356,7 @@ class DistillCacheRequest(Request):
         choices=TEXT_ENCODERS,
         advanced=True,
     )
-    te_file: str = _f(
-        "",
-        "quantized TE file instead of the catalog's (fp8 / int8 only)",
-        advanced=True,
-    )
+    te_file: str = _f("", _TE_FILE_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
 
@@ -594,17 +627,22 @@ class GenerateRequest(Request):
         choices=("auto", *PROMPT_TAILS),
         advanced=True,
     )
+    dit: str = _f("", _DIT_HELP, advanced=True)
+    te_file: str = _f("", _TE_FILE_HELP, advanced=True)
+    vae: str = _f("", _VAE_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
     @property
     def int8_centred(self) -> bool:
         """Whether the int8 kernels round their inputs less the calibrated means
-        (``CHANNEL_MEAN``): on Base, whose means they are, not on SFT."""
+        (``CHANNEL_MEAN``): on Base, whose means they are, not on SFT or a fine-tune."""
+        from library.moss.weights import on_base
+
         return (
             self.int8_mean == "on"
-            and self.model == "base"
             and self.int8 != "off"
             and self.stream == "fp32"
+            and on_base(self)
         )
 
 
@@ -1333,6 +1371,8 @@ class TrainRequest(Request):
         advanced=True,
     )
     seed: int = _f(0, "RNG seed", advanced=True)
+    dit: str = _f("", _DIT_HELP, advanced=True)
+    vae: str = _f("", _VAE_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
 
@@ -1439,6 +1479,7 @@ class TuneSwapRequest(Request):
         "output/ckpt_moss/tune/tune_swap.json", "JSON report path", advanced=True
     )
     seed: int = _f(0, "RNG seed", advanced=True)
+    dit: str = _f("", _DIT_HELP, advanced=True)
     model_dir: str = _f("", _MODEL_DIR_HELP, advanced=True)
 
 

@@ -69,6 +69,7 @@ _PACK_KEYS: dict[str, str] = {
     "moss-dit-int8": "models_pack_moss_dit_int8",
     "moss-te-int8": "models_pack_moss_te_int8",
     "moss-te-fp8": "models_pack_moss_te_fp8",
+    "moss-te-bf16": "models_pack_moss_te_bf16",
     "tagger": "models_pack_tagger",
     "tags": "models_pack_tags",
     "masking": "models_pack_masking",
@@ -352,7 +353,7 @@ def _missing_all(assets) -> tuple[str, list[str] | None]:
     return t("models_download_missing", n=len(missing)), ["download-model", *missing]
 
 
-# What the MOSS line's default plan loads; SFT and the fp8 TE stay opt-in.
+# What the MOSS line's default plan loads; SFT and the fp8 / bf16 TEs stay opt-in.
 _MOSS_FIRST_RUN = ("moss-base", "moss-te-int8", "moss-dit-int8")
 
 

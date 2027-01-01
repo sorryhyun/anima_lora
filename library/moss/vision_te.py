@@ -9,8 +9,7 @@ same prompt string as the pipeline.
 
 import torch
 
-from library.moss.loader import offload_by_layer, te_reserve_gb
-from library.moss.requests import variant_dir
+from library.moss.loader import _base_part, offload_by_layer, te_reserve_gb
 
 
 def processor(tok, max_pixels):
@@ -36,20 +35,20 @@ def processor(tok, max_pixels):
     )
 
 
-def load_te(tok, device, model_dir="", precision="bf16", fp8_path=None):
+def load_te(tok, device, model_dir="", precision="bf16", te_file=None):
     """``load_text_encoder`` with the vision tower on the card too (placed before the
     layer budget is taken, so the paging plan accounts for it). ``precision="fp8"``
-    / ``"int8"`` reads a quantized file (``fp8_path``, else the catalog's row):
+    / ``"int8"`` reads the catalog's quantized file, and ``te_file`` a given one:
     decoder linears quantized, the vision tower bf16."""
     from transformers import AutoModel
 
-    if precision != "bf16":
+    if te_file is not None or precision != "bf16":
         from library.moss.fp8 import load_fp8_text_encoder
 
-        te = load_fp8_text_encoder(fp8_path, precision=precision)
+        te = load_fp8_text_encoder(te_file, precision=precision)
     else:
         te = AutoModel.from_pretrained(
-            variant_dir(model_dir, "base") / "text_encoder", dtype=torch.bfloat16
+            _base_part(model_dir, "text_encoder"), dtype=torch.bfloat16
         ).eval()
     te.visual.to(device)
     paged = offload_by_layer(te, device, te_reserve_gb(4096))

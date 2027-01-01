@@ -19,6 +19,7 @@ from pathlib import Path
 
 from library.env import resolve_under_home
 from library.lines.scan import CacheCounts, CacheScan
+from library.moss.weights import te_of_stamp
 
 IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg")
 TE_SUFFIX = ".moss_te.safetensors"
@@ -197,14 +198,13 @@ def stale_teachers(cache: Path) -> int:
     return n
 
 
-def cache_text_encoder(cache: Path) -> str:
-    """The TE weights a cache was encoded with (its ``encoder`` stamp), int8 when
-    no TE file is there yet."""
+def cache_text_encoder(cache: Path) -> tuple[str, str]:
+    """``(text_encoder, te_file)`` a cache was encoded with (its ``encoder`` stamp), the
+    default when no TE file is there yet."""
     te = next(cache.glob(f"*{TE_SUFFIX}"), None) if cache.is_dir() else None
     if te is None:
-        return "int8"
-    stamp = header_metadata(te).get("encoder", "")
-    return next((p for p in ("int8", "fp8") if stamp.endswith(f"{p} weights")), "bf16")
+        return "int8", ""
+    return te_of_stamp(header_metadata(te))
 
 
 def cache_counts(cache: Path) -> CacheCounts:

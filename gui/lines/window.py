@@ -113,6 +113,9 @@ class LineSpec:
     # (train request, the chain's cache request or None) → the ``LineJob``s that run
     # before training (a cache it needs).
     before_train: Callable[[Any, Any], list] | None = None
+    # Request → the first weight path it needs that is not there, or None; without it
+    # ``model_index`` is checked.
+    missing_weights: Callable[[Any], Path | None] | None = None
 
     @property
     def labels(self) -> tuple[str, str, str]:
@@ -126,7 +129,7 @@ class LineSpec:
 
 _DIR_FIELDS = {"src", "out", "cache", "model_dir", "out_dir"}
 _FILE_FIELDS = {"output"}  # save dialog
-_OPEN_FIELDS = {"lora", "prompts_file"}  # open dialog
+_OPEN_FIELDS = {"lora", "prompts_file", "dit", "te_file", "vae"}  # open dialog
 _PROGRESS_RE = re.compile(r"^\s+(progress|step|text|latents|image) (\d+)/(\d+)(.*)")
 
 _lang = "en"
@@ -653,14 +656,22 @@ class LinePanel(DaemonJobMixin, QWidget):
 
     def _rescan(self) -> None:
         model = self.spec.resolve_model_dir(self._model_dir_text())
-        ok = self.spec.model_index(self._model_dir_text(), "base").exists()
+
         # Refresh the guide only; a field's help stays up while it is edited.
-        for explain, key in (
-            (self.cache_explain, "guide_preprocess"),
-            (self.train_explain, "guide_train"),
+        def ok(form) -> bool:
+            if self.spec.missing_weights is None:
+                return self.spec.model_index(self._model_dir_text(), "base").exists()
+            names = ("dit", "te_file", "vae")
+            files = {n: form.text_of(n) for n in names if n in form.widgets}
+            req = form.cls(model_dir=self._model_dir_text(), **files)
+            return self.spec.missing_weights(req) is None
+
+        for explain, form, key in (
+            (self.cache_explain, self.cache_form, "guide_preprocess"),
+            (self.train_explain, self.train_form, "guide_train"),
         ):
             if explain.mode is None:
-                explain.show_guide(self._guide_html(key, model, ok))
+                explain.show_guide(self._guide_html(key, model, ok(form)))
         scan, cache_counts = self.spec.scan, self.spec.cache_counts
         src = self.cache_form.text_of("src")
         out = self.cache_form.text_of("out")
@@ -743,12 +754,14 @@ class LinePanel(DaemonJobMixin, QWidget):
     # ── jobs ─────────────────────────────────────────────────────────────
 
     def _model_ok(self, req) -> bool:
-        index = self.spec.model_index(req.model_dir, getattr(req, "model", "base"))
-        if index.exists():
+        if self.spec.missing_weights is not None:
+            missing = self.spec.missing_weights(req)
+        else:
+            index = self.spec.model_index(req.model_dir, getattr(req, "model", "base"))
+            missing = None if index.exists() else index.parent
+        if missing is None:
             return True
-        QMessageBox.warning(
-            self, tr("window_title"), tr("model_missing", path=index.parent)
-        )
+        QMessageBox.warning(self, tr("window_title"), tr("model_missing", path=missing))
         return False
 
     def _src_ok(self, req) -> bool:

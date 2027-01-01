@@ -43,7 +43,8 @@ The numbers below come from A/Bs on one style set (30 images of one artist) and 
 
 | Pack | Contents | Size |
 |---|---|---|
-| `moss-base` | DiT, text encoder, VAE, tokenizer | ~27 GB |
+| `moss-base` | DiT, VAE, tokenizer | ~10 GB |
+| `moss-te-int8`, `moss-dit-int8` | the default text encoder and int8 DiT; downloaded on first use | ~9 GB, ~5 GB |
 | `moss-sft` (optional) | the SFT DiT alone; reuses Base's text encoder and VAE | ~10 GB |
 
 Download them in the GUI's Models dialog, or:
@@ -54,6 +55,8 @@ make download-model ARGS=moss-sft
 ```
 
 Weights land in `models/moss_image/MOSS-Image-Base/` and `models/moss_image/MOSS-Image-SFT/`. To keep them elsewhere, set `ANIMA_MOSS_MODEL_DIR` in `.env`, or `model_dir` under **Advanced** in the panel (the folder that holds both `MOSS-Image-*` folders). The panel shows `Model not found: …` until the folder is in place.
+
+Weights you already have for ComfyUI can be used as they are: under **Advanced**, set `dit`, `te_file` and `vae` to the files (or `ANIMA_MOSS_DIT`, `ANIMA_MOSS_TE` and `ANIMA_MOSS_VAE` in `.env`), and `moss-base` and `moss-te-int8` are not needed. Use the same `te_file` for Preprocess and Test. Supported files: [MOSS README](../moss/README.md#weights-from-comfyui).
 
 The default caption format (`layout_json`, §3.1) also needs the danbooru tag CSV, which `make download-models` already fetches (`make download-model ARGS=danbooru_tags` on its own).
 

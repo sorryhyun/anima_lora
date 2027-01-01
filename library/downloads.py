@@ -102,7 +102,9 @@ VOCAB_PACK_DIR = "vocab_packs"
 # MOSS-Image (OpenMOSS, Apache-2.0) — not Anima; the ``library/moss/`` line.
 # One diffusers folder per variant under ``models/moss_image/``. SFT is a fine-tune
 # of Base with identical TE / VAE / tokenizer, so the SFT pack is its DiT
-# alone and ``library/moss/loader.py`` always reads those three from Base.
+# alone and ``library/moss/loader.py`` always reads those three from Base. The bf16
+# TE is its own pack: the default ``text_encoder=int8`` never reads it. Requests can
+# name single files (ComfyUI's) in place of these: ``library/moss/weights.py``.
 MOSS_DIR = "moss_image"
 MOSS_VARIANT_DIRS = {"base": "MOSS-Image-Base", "sft": "MOSS-Image-SFT"}
 MOSS_REPOS = {
@@ -219,14 +221,14 @@ TRAINER_PACKS: tuple[Pack, ...] = (
     Pack(
         "moss-base",
         "MOSS-Image Base",
-        "MOSS-Image-Base (not Anima): the 5B DiT, the Qwen3.5-9B text encoder, "
-        "the FLUX.2 VAE and tokenizer — ~27 GB. The MOSS line's LoRA substrate.",
+        "MOSS-Image-Base (not Anima): the 5B DiT, the FLUX.2 VAE and the tokenizer — "
+        "~10 GB. The MOSS line's LoRA substrate; the text encoder is a pack of its own.",
     ),
     Pack(
         "moss-sft",
         "MOSS-Image SFT",
-        "MOSS-Image-SFT's DiT alone (~10 GB); it reuses the Base pack's text "
-        "encoder, VAE and tokenizer.",
+        "MOSS-Image-SFT's DiT alone (~10 GB); it reuses Base's text encoder, VAE "
+        "and tokenizer.",
     ),
     Pack(
         "moss-dit-int8",
@@ -247,6 +249,12 @@ TRAINER_PACKS: tuple[Pack, ...] = (
         "The Qwen3.5-9B text encoder in fp8 (~9.2 GB instead of 16.8 GB) for "
         "text_encoder=fp8: all 32 layers fit on a 16 GB card. The tokenizer "
         "still comes from the Base pack.",
+    ),
+    Pack(
+        "moss-te-bf16",
+        "MOSS-Image bf16 text encoder",
+        "The Qwen3.5-9B text encoder as MOSS-Image-Base ships it (16.8 GB), for "
+        "text_encoder=bf16: fetched on first use.",
     ),
 )
 
@@ -284,14 +292,16 @@ def _anima_row(kind: str, filename: str, title: str, used_by: str) -> Asset:
     )
 
 
-def _moss_row(variant, part, title, files, used_by, *, optional=(), notes=""):
+def _moss_row(
+    variant, part, title, files, used_by, *, pack="", optional=(), notes=""
+):
     """One subfolder of a MOSS diffusers repo. ``Asset`` flattens into ``dest``,
     so each subfolder (``transformer/``, ``text_encoder/``…) is its own row with
     ``subfolder`` set; ``part=""`` is the repo root."""
     root = default_moss_dir() / MOSS_VARIANT_DIRS[variant]
     return Asset(
         id=f"moss_{variant}_{part or 'root'}",
-        pack=f"moss-{variant}",
+        pack=pack or f"moss-{variant}",
         title=title,
         repo=MOSS_REPOS[variant],
         files=tuple(files),
@@ -345,8 +355,10 @@ def _moss_rows() -> tuple[Asset, ...]:
                     for i in range(1, _MOSS_TE_SHARDS + 1)
                 ),
             ),
-            f"{used} · TE caching and prompt encoding (Base and SFT)",
-            notes="~16.8 GB bf16, layer-offloaded onto the card.",
+            f"{used} · text_encoder=bf16 (TE caching and prompt encoding)",
+            pack="moss-te-bf16",
+            notes="~16.8 GB bf16, layer-offloaded onto the card. The default is the INT8 "
+            "file; this one is fetched on first use.",
         ),
         _moss_row(
             "base",

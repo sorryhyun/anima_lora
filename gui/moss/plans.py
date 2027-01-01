@@ -25,7 +25,7 @@ RECIPES = (
     ("selfdistill", "configs/moss/selfdistill.toml", ("distill",)),
 )
 # Kept when a recipe is picked: paths, the variant, and the plan's fields.
-_RECIPE_KEEP = {"cache", "output", "model", "model_dir", "trigger"}
+_RECIPE_KEEP = {"cache", "output", "model", "model_dir", "dit", "vae", "trigger"}
 
 
 # The reference tokens make the request defaults OOM; the i2i configs' plan.

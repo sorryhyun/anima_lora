@@ -15,7 +15,8 @@ from a private GPTQ script).
 quantized linears become :class:`FP8Linear` (fp8 resident, dequantised to bf16 per
 forward), so the 32 decoder layers take 6.5 GiB on the card.
 The same writer and loader take the INT8 ConvRot format (``library/moss/int8.py``),
-told apart by each linear's ``comfy_quant``.
+told apart by each linear's ``comfy_quant``. The loader also reads ComfyUI's own
+single-file Qwen3.5-9B (``library/moss/single_file.py`` has the differences).
 """
 
 from __future__ import annotations
@@ -160,28 +161,43 @@ def load_fp8_text_encoder(
     int8_act: bool = True,
     precision: str = "fp8",
 ):
-    """The fp8 file (with ``config.json`` beside it) → ``Qwen3_5Model`` on the CPU,
-    eval mode, quantized linears as :class:`FP8Linear`. An INT8 ConvRot file loads
-    as :class:`int8.Int8ConvRotLinear`: W8A8 with ``int8_act`` (the default),
-    weight-only without. Without ``path``, ``precision`` picks the catalog file."""
+    """The fp8 file → ``Qwen3_5Model`` on the CPU, eval mode, quantized linears as
+    :class:`FP8Linear`. An INT8 ConvRot file loads as :class:`int8.Int8ConvRotLinear`:
+    W8A8 with ``int8_act`` (the default), weight-only without. Without ``path``,
+    ``precision`` picks the catalog file. A decoder linear the file keeps in bf16 stays
+    a plain Linear, and a quantized embedding or vision tower is dequantized to bf16."""
     from accelerate import init_empty_weights
-    from safetensors.torch import load_file
     from transformers import AutoConfig, AutoModel
 
+    from library.moss.single_file import (
+        dequantize_rest_,
+        load_te_state,
+        reference_config,
+    )
+
+    given = bool(path)
     path = fp8_te_path(path, log, precision)
-    config = AutoConfig.from_pretrained(path.parent)
+    config = reference_config("text_encoder")
+    config = AutoConfig.for_model(**config)
     with init_empty_weights(include_buffers=False):
         te = AutoModel.from_config(config, dtype=torch.bfloat16)
-    state = load_file(str(path))
+    state = load_te_state(path)
     n = 0
     for name, module in list(te.named_modules()):
         for cname, child in list(module.named_children()):
             key = f"{name}.{cname}.weight" if name else f"{cname}.weight"
             if isinstance(child, torch.nn.Linear) and is_quantized_linear(key):
                 prefix = key[: -len("weight")]
+                if f"{prefix}weight_scale" not in state:
+                    continue
                 conf = state.pop(f"{prefix}comfy_quant", None)
                 conf = json.loads(conf.numpy().tobytes()) if conf is not None else {}
                 w, scale = state.pop(key), state.pop(f"{prefix}weight_scale")
+                if conf.get("format", "float8_e4m3fn") not in (
+                    "int8_tensorwise",
+                    "float8_e4m3fn",
+                ):
+                    raise SystemExit(f"{path}: {conf['format']} is not supported")
                 if conf.get("format") == "int8_tensorwise":
                     group = (
                         conf.get("convrot_groupsize", 0) if conf.get("convrot") else 0
@@ -191,8 +207,9 @@ def load_fp8_text_encoder(
                     q = FP8Linear(w, scale)
                 setattr(module, cname, q)
                 n += 1
-    if n != N_LINEARS:
+    if n != N_LINEARS and not given:
         raise ValueError(f"{path}: {n} fp8 linears, expected {N_LINEARS}")
+    dequantize_rest_(state)
     _, unexpected = te.load_state_dict(state, strict=False, assign=True)
     if unexpected:
         raise ValueError(f"{path}: unexpected keys {unexpected[:5]}")

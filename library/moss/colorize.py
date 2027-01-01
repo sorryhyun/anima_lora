@@ -64,6 +64,7 @@ from library.env import resolve_under_home
 from library.moss import cache as moss_cache
 from library.moss.loader import empty_cache, load_tokenizer
 from library.moss.scan import REF_SUFFIX, TE_SUFFIX
+from library.moss.weights import te_source, vae_path
 
 # The OCR floors and the colour tags live in anime_tools (ComfyUI-MOSS-Toolkit's
 # MOSSCaptionHelper reads the same ones); the caption index holds the series tags.
@@ -359,7 +360,12 @@ def run_colorize_cache(req) -> Path:
             rw, rh = moss_cache.ref_size(w, h, req.ref_scale)
             return moss_cache.to_pixels(moss_cache.fit(page, rw, rh))
 
-        vae = load_vae(req.model_dir, dtype=ENCODE_DTYPE, device=device)
+        vae = load_vae(
+            req.model_dir,
+            dtype=ENCODE_DTYPE,
+            device=device,
+            vae_file=vae_path(req.vae),
+        )
         for i, ((stem, cond, _, held, (w, h)), pixels) in enumerate(
             moss_cache.prefetch(todo, load), 1
         ):
@@ -488,15 +494,16 @@ def run_colorize_cache(req) -> Path:
     uncond_path = out / "uncond.safetensors"
     if todo or not uncond_path.exists():
         tok = load_tokenizer(req.model_dir)
+        source = te_source(req.text_encoder, req.te_file)
         te = load_te(
             tok,
             device,
             req.model_dir,
-            precision=req.text_encoder,
-            fp8_path=req.te_file or None,
+            precision=source.precision,
+            te_file=source.path,
         )
-        encoder = f"Qwen3.5-9B {req.text_encoder}" + (
-            f" ({req.te_file})" if req.te_file else ""
+        encoder = f"Qwen3.5-9B {source.precision}" + (
+            f" ({source.path})" if source.path else ""
         )
         t0 = time.time()
         for i, (stem, cond, target, held, (w, h)) in enumerate(todo, 1):

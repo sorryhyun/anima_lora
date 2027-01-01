@@ -61,6 +61,7 @@ from library.moss.requests import (
     GenerateRequest,
     resolve_model_dir,
 )
+from library.moss.weights import dit_path, require, te_source, vae_path
 
 
 def _features(
@@ -320,6 +321,8 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
         from library.moss.dit_int8.base import generate_base
 
         convert_int8 = generate_base(req)
+    te = te_source(req.text_encoder, req.te_file)
+    dit = require(dit_path(req))
     jobs = [j for j, _ in pending]
     texts = [j["prompt"] for j in jobs if not j.get("ref_vision")]
     texts += [j["negative"] for j in jobs if j["cfg"] != 1.0]
@@ -327,22 +330,23 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
         model_dir,
         texts,
         out_dir / "_te_cache",
-        req.text_encoder,
+        te.precision,
         resolve_token_split(req),
         resolve_prompt_tail(req),
+        te.path,
     )
     seen = [j for j in jobs if j.get("ref_vision")]
-    seen = vision_embeds(model_dir, seen, out_dir / "_te_cache", req.text_encoder)
+    seen = vision_embeds(model_dir, seen, out_dir / "_te_cache", te.precision, te.path)
     refs = [j for j in jobs if j.get("ref")]
-    refs = ref_latents(model_dir, refs, device) if refs else {}
+    refs = ref_latents(model_dir, refs, device, vae_path(req.vae)) if refs else {}
 
     t0 = time.time()
     swap = req.blocks_to_swap
     transformer = load_transformer(
-        model_dir, req.model, device=None if swap else device
+        model_dir, req.model, device=None if swap else device, dit=dit
     )
     print(
-        f"[dit] {req.model} loaded in {time.time() - t0:.1f}s, "
+        f"[dit] {dit or req.model} loaded in {time.time() - t0:.1f}s, "
         f"{torch.cuda.memory_allocated() / 2**30:.1f} GiB",
         flush=True,
     )
@@ -451,7 +455,7 @@ def _denoise_pending(req, model_dir, out_dir, pending, device) -> None:
     empty_cache()
 
 
-def _decode_all(model_dir, out_dir, records, device) -> None:
+def _decode_all(model_dir, out_dir, records, device, vae_file=None) -> None:
     """Decode each record's latent from disk; an existing PNG is kept."""
     todo = [r for r in records if not image_path(out_dir, r).is_file()]
     for r in records:
@@ -460,7 +464,7 @@ def _decode_all(model_dir, out_dir, records, device) -> None:
         return
     from diffusers.image_processor import VaeImageProcessor
 
-    vae = load_vae(model_dir, dtype=DECODE_DTYPE, device=device)
+    vae = load_vae(model_dir, dtype=DECODE_DTYPE, device=device, vae_file=vae_file)
     processor = VaeImageProcessor(vae_scale_factor=16)
     for rec in todo:
         torch.cuda.reset_peak_memory_stats()
@@ -485,6 +489,7 @@ def run_generate(req: GenerateRequest) -> Path:
     if req.cns and req.sampler != "er_sde":
         raise SystemExit("cns recolors ER-SDE noise: needs --sampler er_sde")
     model_dir = resolve_model_dir(req.model_dir)
+    vae_file = require(vae_path(req.vae))
     out_dir = resolve_under_home(req.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     torch.cuda.init()
@@ -527,7 +532,7 @@ def run_generate(req: GenerateRequest) -> Path:
         if pending:
             _denoise_pending(req, model_dir, out_dir, pending, device)
 
-    _decode_all(model_dir, out_dir, records, device)
+    _decode_all(model_dir, out_dir, records, device, vae_file)
     manifest = write_manifest(out_dir, req, records)
     print(f"manifest -> {manifest}", flush=True)
     return out_dir

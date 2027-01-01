@@ -24,6 +24,7 @@ from library.moss.training.data import (
 from library.moss.training.ema import ema_decay
 from library.moss.training.losses import edit_region, tone_projection
 from library.moss.training.muon import BatchedMuon
+from library.moss.weights import dit_path, file_id
 
 PRELOAD_LIMIT_GB = 16  # above this the samples are read from disk each step
 
@@ -500,6 +501,9 @@ def run_metadata(
         "caption_variant_rate": req.caption_variant_rate if n_variant_samples else 0.0,
         "reference_latents": n_refs,
     }
+    if (dit := dit_path(req)) is not None:
+        meta["base_file"] = dit.name
+        meta["base_file_id"] = file_id(dit)
     if req.grad_accum > 1:
         meta["grad_accum"] = req.grad_accum
     meta["optimizer"] = optimizer

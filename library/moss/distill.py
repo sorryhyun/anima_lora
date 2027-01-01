@@ -47,12 +47,14 @@ def cache_teachers(req) -> dict:
     from library.moss.loader import empty_cache, load_tokenizer
     from library.moss.prompt_tail import TAILS
     from library.moss.training.data import sample_captions, samples_from_cache
+    from library.moss.weights import te_source
 
     cache_dir = resolve_under_home(req.cache)
     samples = samples_from_cache(cache_dir)
     if not samples:
         raise SystemExit(f"no cached pairs under {cache_dir}")
-    encoder = encoder_id(req.text_encoder) + " + vision tower bf16"
+    source = te_source(req.text_encoder, req.te_file)
+    encoder = encoder_id(source.precision, source.path) + " + vision tower bf16"
     todo = []
     for s in samples:
         with safe_open(str(s.te_path), "pt") as f:
@@ -76,8 +78,8 @@ def cache_teachers(req) -> dict:
         tok,
         device,
         req.model_dir,
-        precision=req.text_encoder,
-        fp8_path=req.te_file or None,
+        precision=source.precision,
+        te_file=source.path,
     )
     t_load = time.time() - t0
     t0 = time.time()

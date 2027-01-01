@@ -127,7 +127,7 @@ def test_fingerprint_and_prompt_cache_key_by_tail(tmp_path, monkeypatch):
 
     calls = []
 
-    def encode(_m, texts, precision, token_split, prompt_tail):
+    def encode(_m, texts, precision, token_split, prompt_tail, **_kw):
         calls.append(prompt_tail)
         return {t: torch.zeros(1, 2) for t in texts}
 

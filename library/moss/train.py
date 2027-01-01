@@ -109,6 +109,7 @@ from library.moss.training.memory import (  # noqa: F401
     set_activation_memory_budget,
     step_reserve_gb,
 )
+from library.moss.weights import dit_path
 from library.runtime.progress import ProgressSink, command_job_path, run_scope
 
 
@@ -153,7 +154,7 @@ def _ensure_teachers(req: TrainRequest, cache_dir: Path) -> None:
     from library.moss.distill import cache_teachers
     from library.moss.requests import DistillCacheRequest
 
-    encoder = cache_text_encoder(cache_dir)
+    encoder, te_file = cache_text_encoder(cache_dir)
     # keep the tail of the teacher files already there (DistillCacheRequest default: off)
     vis = next(cache_dir.glob(f"*{VIS_SUFFIX}"), None)
     tail = header_metadata(vis).get("prompt_tail", "off") if vis else "off"
@@ -165,6 +166,7 @@ def _ensure_teachers(req: TrainRequest, cache_dir: Path) -> None:
         DistillCacheRequest(
             cache=str(cache_dir),
             text_encoder=encoder,
+            te_file=te_file,
             tail=tail,
             model_dir=req.model_dir,
         )
@@ -440,7 +442,10 @@ def train(
             device=device,
         )
 
-    transformer = load_transformer(req.model_dir, req.model)
+    dit = dit_path(req)
+    if dit is not None:
+        print(f"dit from {dit}", flush=True)
+    transformer = load_transformer(req.model_dir, req.model, dit=dit)
     transformer.requires_grad_(False)
     if req.stream == "fp32":
         stream_fp32_(transformer)

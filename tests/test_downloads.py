@@ -61,6 +61,7 @@ def test_every_visible_row_belongs_to_a_listed_pack():
         "moss-dit-int8",
         "moss-te-int8",
         "moss-te-fp8",
+        "moss-te-bf16",
     ]
     assert not (set(DL.HIDDEN_PACKS) & pack_ids)
 
@@ -116,6 +117,9 @@ def test_moss_rows_land_where_library_moss_looks():
     for part in ("text_encoder", "vae", "tokenizer", "scheduler"):
         assert rows[f"moss_base_{part}"].dest == base / part
         assert f"moss_sft_{part}" not in rows
+    # the default text_encoder=int8 never reads the 16.8 GB bf16 TE
+    assert "moss_base_text_encoder" not in DL.GROUPS["moss-base"]
+    assert DL.GROUPS["moss-te-bf16"] == ("moss_base_text_encoder",)
     assert not set(DL.GROUPS["moss-base"]) & set(DL.DEFAULT_SET)
     assert not set(DL.GROUPS["moss-sft"]) & set(DL.DEFAULT_SET)
 

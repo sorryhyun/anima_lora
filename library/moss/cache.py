@@ -116,6 +116,7 @@ from library.moss.scan import (
 )
 from library.moss.prompt_tail import with_prompt_tail
 from library.moss.token_split import effective_split, with_token_split
+from library.moss.weights import TESource, require, stamp_suffix, te_source, vae_path
 
 # fp16 against fp32 over 48 images at 1024²: the latent is off by 0.13 % (8-bit rounding noise on the
 # pixels moves it 8 %), 105 ms an image for 225; the encoder's activations stay under 310.
@@ -130,9 +131,10 @@ ENCODER_ID = (
 )
 
 
-def encoder_id(precision: str = "bf16") -> str:
-    """The ``encoder`` stamp of a TE cache file; bf16 keeps the original string."""
-    return ENCODER_ID if precision == "bf16" else f"{ENCODER_ID}, {precision} weights"
+def encoder_id(precision: str = "bf16", te_file: Path | None = None) -> str:
+    """The ``encoder`` stamp of a TE cache file; bf16 keeps the original string, and a
+    single file adds its id (read back by ``weights.te_of_stamp``)."""
+    return ENCODER_ID + stamp_suffix(TESource(precision, te_file))
 
 
 def _te_current(
@@ -190,6 +192,7 @@ def cache_text(
     precision="bf16",
     token_split="off",
     prompt_tail="off",
+    te_file: Path | None = None,
 ) -> dict:
     from library.moss.loader import (
         empty_cache,
@@ -199,7 +202,7 @@ def cache_text(
         prompt_ids,
     )
 
-    encoder = encoder_id(precision)
+    encoder = encoder_id(precision, te_file)
     todo = [
         p
         for p in pairs
@@ -228,7 +231,7 @@ def cache_text(
         for text in (p.caption, p.plain or p.caption, *p.variants)
     )
     tok, te = load_text_encoder(
-        model_dir, device, longest, tok=tok, precision=precision
+        model_dir, device, longest, tok=tok, precision=precision, te_file=te_file
     )
     t_load = time.time() - t0
     torch.cuda.reset_peak_memory_stats()
@@ -254,6 +257,9 @@ def cache_text(
             "encoder": encoder,
             "source": str(p.image),
         }
+        meta.pop("encoder_file", None)
+        if te_file is not None:
+            meta["encoder_file"] = str(te_file)
         if (split := effective_split(token_split, p.caption)) != "off":
             meta["token_split"] = split
         if prompt_tail != "off":
@@ -309,7 +315,15 @@ def cache_text(
 
 
 def cache_latents(
-    pairs, out_dir, model_dir, device, resolution, vae_dtype, overwrite, save_crops
+    pairs,
+    out_dir,
+    model_dir,
+    device,
+    resolution,
+    vae_dtype,
+    overwrite,
+    save_crops,
+    vae_file: Path | None = None,
 ) -> dict:
     from library.moss.loader import empty_cache, load_vae
     from library.moss.model import encode
@@ -328,7 +342,7 @@ def cache_latents(
         return {"encoded": 0}
     dtype = VAE_DTYPES[vae_dtype]
     t0 = time.time()
-    vae = load_vae(model_dir, dtype=dtype, device=device)
+    vae = load_vae(model_dir, dtype=dtype, device=device, vae_file=vae_file)
     t_load = time.time() - t0
     crops = out_dir / "crops"
     if save_crops:
@@ -408,6 +422,7 @@ def cache_refs(
     overwrite,
     ref_scale_alt=0,
     ref_aspect="target",
+    vae_file: Path | None = None,
 ) -> dict:
     """``{stem}.moss_ref`` per pair: the condition fitted to the target's cached
     size, then to :func:`ref_size` at :func:`pair_ref_scale`. Current while newer
@@ -437,7 +452,7 @@ def cache_refs(
         print("refs: all cached", flush=True)
         return {"encoded": 0}
     dtype = VAE_DTYPES[vae_dtype]
-    vae = load_vae(model_dir, dtype=dtype, device=device)
+    vae = load_vae(model_dir, dtype=dtype, device=device, vae_file=vae_file)
     t0 = time.time()
 
     def load(job):
@@ -530,6 +545,11 @@ def run_cache(req) -> Path:
     if fixed:
         pairs = [replace(p, caption=req.fixed_caption.strip()) for p in pairs]
     print(f"{len(pairs)} pairs from {src}, model {model_dir}", flush=True)
+    te = te_source(req.text_encoder, req.te_file) if not req.skip_text else None
+    vae_file = require(vae_path(req.vae)) if not req.skip_latents else None
+    for what, path in (("text encoder", te and te.path), ("vae", vae_file)):
+        if path:
+            print(f"{what} from {path}", flush=True)
     device = torch.device("cuda")
     report = {"src": str(src), "resolution": req.resolution}
     if not req.skip_text:
@@ -541,9 +561,10 @@ def run_cache(req) -> Path:
             req.max_text_tokens,
             req.overwrite,
             req.caption_format,
-            req.text_encoder,
+            te.precision,
             req.token_split,
             req.prompt_tail,
+            te.path,
         )
     if not req.skip_latents:
         report["latents"] = cache_latents(
@@ -555,6 +576,7 @@ def run_cache(req) -> Path:
             req.vae_dtype,
             req.overwrite,
             req.save_crops,
+            vae_file,
         )
     if refs is not None and not req.skip_latents:
         report["refs"] = cache_refs(
@@ -569,6 +591,7 @@ def run_cache(req) -> Path:
             req.overwrite,
             req.ref_scale_alt,
             req.ref_aspect,
+            vae_file,
         )
     if getattr(req, "distill_teacher", False):
         from library.moss.distill import cache_teachers
@@ -578,6 +601,7 @@ def run_cache(req) -> Path:
             DistillCacheRequest(
                 cache=str(out_dir),
                 text_encoder=req.text_encoder,
+                te_file=req.te_file,
                 model_dir=req.model_dir,
             )
         )

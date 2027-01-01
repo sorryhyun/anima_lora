@@ -43,7 +43,8 @@
 
 | 包 | 内容 | 大小 |
 |---|---|---|
-| `moss-base` | DiT、文本编码器、VAE、分词器 | 约 27 GB |
+| `moss-base` | DiT、VAE、分词器 | 约 10 GB |
+| `moss-te-int8`、`moss-dit-int8` | 默认的文本编码器与 int8 DiT，首次使用时自动下载 | 约 9 GB、约 5 GB |
 | `moss-sft`（可选） | 仅 SFT 的 DiT，文本编码器和 VAE 复用 Base 的 | 约 10 GB |
 
 在 GUI 的「下载模型」窗口中下载，或运行：
@@ -54,6 +55,8 @@ make download-model ARGS=moss-sft
 ```
 
 权重保存在 `models/moss_image/MOSS-Image-Base/` 和 `models/moss_image/MOSS-Image-SFT/`。若要放在其他位置，可在 `.env` 中设置 `ANIMA_MOSS_MODEL_DIR`，或在面板的 **高级** 中设置 模型文件夹（`model_dir`，即包含两个 `MOSS-Image-*` 文件夹的目录）。文件夹就位之前，面板会显示「找不到模型：…」。
+
+如果已有 ComfyUI 用的权重，可以直接使用：在 **高级** 中把 `dit`、`te_file`、`vae` 指向这些文件（或在 `.env` 中设置 `ANIMA_MOSS_DIT`、`ANIMA_MOSS_TE`、`ANIMA_MOSS_VAE`），就不需要下载 `moss-base` 和 `moss-te-int8`。预处理和测试要使用同一个 `te_file`。支持的文件见 [MOSS README](../moss/README.md#weights-from-comfyui)。
 
 默认的标注格式（`layout_json`，§3.1）还需要 danbooru 标签 CSV。`make download-models` 已经包含它；单独下载用 `make download-model ARGS=danbooru_tags`。
 

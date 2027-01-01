@@ -6,7 +6,8 @@ UI: dict[str, str] = {
     "window_title": "MOSS-Image LoRA",
     "model_missing": "Model not found: {path}\nRun `make download-model ARGS=moss-base` "
     "(ARGS=moss-sft for the SFT DiT), set Advanced → model_dir, or set "
-    "ANIMA_MOSS_MODEL_DIR in .env.",
+    "ANIMA_MOSS_MODEL_DIR in .env. Files ComfyUI already has go in Advanced → "
+    "dit / te_file / vae.",
     "scan_stale": "{stale} captions changed since their text cache — the next "
     "preprocessing run re-encodes them.",
     "scan_dupes": "{n} images share a file name with one in another subfolder — "

@@ -6,7 +6,8 @@ UI: dict[str, str] = {
     "window_title": "MOSS-Image LoRA（alpha）",
     "model_missing": "找不到模型：{path}\n请运行 `make download-model ARGS=moss-base`"
     "（SFT 模型另需 ARGS=moss-sft），或在「高级 → model_dir」中设置，"
-    "或在 .env 中设置 ANIMA_MOSS_MODEL_DIR。",
+    "或在 .env 中设置 ANIMA_MOSS_MODEL_DIR。已有 ComfyUI 的文件时，"
+    "可在「高级 → dit / te_file / vae」中指定。",
     "scan_stale": "{stale} 条标注在文本缓存之后被修改——下次预处理会自动重新编码。",
     "scan_dupes": "有 {n} 张图片与其他子文件夹中的图片同名——"
     "它们的缓存文件名会加上文件夹前缀。",

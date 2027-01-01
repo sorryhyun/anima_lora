@@ -6,7 +6,8 @@ UI: dict[str, str] = {
     "window_title": "MOSS-Image LoRA（alpha）",
     "model_missing": "モデルが見つかりません: {path}\n`make download-model ARGS=moss-base`"
     " を実行する（SFT DiT は ARGS=moss-sft）か、詳細 → model_dir を指定するか、"
-    ".env に ANIMA_MOSS_MODEL_DIR を設定してください。",
+    ".env に ANIMA_MOSS_MODEL_DIR を設定してください。ComfyUI 用のファイルがあれば、"
+    "詳細 → dit / te_file / vae で指定できます。",
     "scan_stale": "{stale} 件のキャプションがテキストキャッシュ以降に変更されています — "
     "次の前処理で再エンコードされます。",
     "scan_dupes": "{n} 枚の画像が別のサブフォルダの画像と同じファイル名です — "

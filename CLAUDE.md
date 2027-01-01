@@ -25,7 +25,7 @@ name. **Check which line a file belongs to before applying an invariant** — An
 ```bash
 make sync                             # uv sync with the detected torch stack; Python 3.13, repo editable
 hf auth login
-make download-model ARGS=moss-base    # MOSS DiT + Qwen3.5-9B TE + FLUX.2 VAE + tokenizer (~27 GB)
+make download-model ARGS=moss-base    # MOSS DiT + FLUX.2 VAE + tokenizer (~10 GB); the int8 TE and DiT (~15 GB) come on first use
 make download-models                  # Anima first-run set (DiT, Qwen3-0.6B TE, VAE, PE, CJK vocab pack, tagger)
 ```
 
