@@ -68,7 +68,9 @@ Sections `[default]`, `[low_vram]` (also Windows 8GB), `[graft]`, `[half]`, `[qu
 Read by `train.py` (`lora`), each holding rank + routing knobs +
 opinionated LR/epochs/output_name. The default `lora.toml` is plain LoRA
 (weight-SVD `down_init`), with REPA off and T-LoRA commented out; Hydra routing is opt-in
-via the three-axis surface (`lora-routing` skill).
+via the three-axis surface (`lora-routing` skill). `lpl_loss.toml` (`make lora METHOD=lpl_loss`) is that
+recipe with the decoder-feature loss; a change to `lora.toml`'s keys goes in both
+(`tests/test_decoder_loss.py`).
 
 `turbo.toml` uses a bespoke sectioned schema read only by `library/anima/turbo/`;
 don't `print-config METHOD=turbo`.

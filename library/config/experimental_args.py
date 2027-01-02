@@ -331,6 +331,20 @@ def _add_palette_loss_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_decoder_loss_arguments(parser: argparse.ArgumentParser) -> None:
+    """Decoder-feature loss
+    (`library/training/decoder_loss.py`, `docs/anima/experimental/decoder_loss.md`)."""
+    group = parser.add_argument_group("experimental: decoder_loss")
+    group.add_argument(
+        "--decoder_loss_weight",
+        type=float,
+        default=0.0,
+        help="[EXPERIMENTAL] Weight of a loss on the VAE decoder's features of the predicted "
+        "picture at sigma <= 0.5; 0.0 = off, 1.0 is the tested value. --vae has to be the VAE that "
+        "made the latent cache. docs/anima/experimental/decoder_loss.md.",
+    )
+
+
 def _add_functional_loss_arguments(parser: argparse.ArgumentParser) -> None:
     """Functional MSE against inverted embeddings
     (`library/training/forward/inversion_forward.py`)."""
@@ -372,4 +386,5 @@ def add_experimental_arguments(parser: argparse.ArgumentParser) -> None:
     _add_vr_loss_arguments(parser)
     _add_mem_reweight_arguments(parser)
     _add_palette_loss_arguments(parser)
+    _add_decoder_loss_arguments(parser)
     _add_functional_loss_arguments(parser)

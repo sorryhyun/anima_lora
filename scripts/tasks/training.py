@@ -54,13 +54,14 @@ def cmd_lora(extra):
     """Train a LoRA from configs/methods/lora.toml, on the GPU queue.
 
       make lora PRESET=low_vram          a section of configs/presets.toml
+      make lora METHOD=lpl_loss          another file of configs/methods/
       make lora ARGS="--network_dim 32 --max_train_epochs 64"
 
     Flags in ARGS win over the config. The variants (tlora, hydralora, …) are
     toggle blocks in that file. ``--queue`` detaches, ``--inline`` stays in this
     terminal.
     """
-    train("lora", extra)
+    train(os.environ.get("METHOD") or "lora", extra)
 
 
 def cmd_turbo(extra):

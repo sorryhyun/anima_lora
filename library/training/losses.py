@@ -387,6 +387,16 @@ def _repa_loss(ctx: LossContext) -> torch.Tensor:
     return weight * repa.float()
 
 
+def _decoder_loss(ctx: LossContext) -> torch.Tensor:
+    """The error in the VAE decoder's features, from ``DecoderLossAdapter`` (training steps at
+    sigma <= 0.5); ``network._decoder_loss_weight`` is its weight."""
+    weight = float(getattr(ctx.network, "_decoder_loss_weight", 0.0) or 0.0)
+    term = ctx.aux.get("decoder_loss") if ctx.is_train else None
+    if weight <= 0.0 or term is None:
+        return ctx.model_pred.new_zeros(())
+    return weight * term.float()
+
+
 def _multiscale_loss(ctx: LossContext) -> torch.Tensor:
     """Additional MSE term at 2x-downsampled resolution; the composer blends
     it via `(scalar + ms*ms_w) / (1 + ms_w)`. Returns the raw MSE."""
@@ -421,6 +431,7 @@ LOSS_REGISTRY: dict[str, LossFn] = {
     "functional": _functional_loss,
     "multiscale": _multiscale_loss,
     "repa": _repa_loss,
+    "decoder_loss": _decoder_loss,
     "adapter_terms": _adapter_terms_loss,
 }
 
@@ -439,6 +450,8 @@ _LIVENESS_PROBES: dict[str, Callable[[dict], bool]] = {
     "flow_matching_vr": lambda aux: (aux.get("vr") or {}).get("z") is not None,
     "functional": lambda aux: aux.get("func_loss") is not None,
     "repa": lambda aux: aux.get("repa") is not None,
+    # Partial by construction: on the steps at sigma <= 0.5.
+    "decoder_loss": lambda aux: aux.get("decoder_loss") is not None,
     # Partial by construction where the adapter's term applies to some steps.
     "adapter_terms": lambda aux: bool(aux.get("adapter_terms")),
 }
@@ -531,6 +544,7 @@ _STAGE_SCALAR_BROADCAST = (
     "hydra_balance",
     "functional",
     "repa",
+    "decoder_loss",
     "adapter_terms",
 )
 _STAGE_SCALAR_POST = ("multiscale",)
@@ -634,6 +648,8 @@ def build_loss_composer(
         active.append("multiscale")
     if float(getattr(network, "_repa_weight", 0.0) or 0.0) > 0.0:
         active.append("repa")
+    if float(getattr(network, "_decoder_loss_weight", 0.0) or 0.0) > 0.0:
+        active.append("decoder_loss")
     if getattr(network, "_adapter_terms_on", False):
         active.append("adapter_terms")
 

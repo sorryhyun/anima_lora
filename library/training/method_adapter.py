@@ -173,6 +173,10 @@ def resolve_adapters(args, network) -> list[MethodAdapter]:
         from library.training.repa import REPAMethodAdapter
 
         adapters.append(REPAMethodAdapter())
+    if float(getattr(args, "decoder_loss_weight", 0.0) or 0.0) > 0.0:
+        from library.training.decoder_loss import DecoderLossAdapter
+
+        adapters.append(DecoderLossAdapter())
     for spec in getattr(network, "_ext_adapters", ()) or ():
         adapters.append(_load_external(spec)())
     return adapters

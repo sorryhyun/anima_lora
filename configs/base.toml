@@ -69,6 +69,11 @@ block_dtype = "fp16"
 # docs/anima/experimental/vae_calibrated_loss.md.
 # palette_loss_weight = 0.3
 # palette_loss_schedule = "cosine"
+# Decoder-feature loss: the predicted picture and the training image compared in the VAE decoder's
+# features at sigma <= 0.5. Finer cloth and hair, a longer training; off by default (0.0). `vae` above
+# has to be the file that made the latent cache; on a 16 GB card set activation_memory_budget = 0.45
+# with it. docs/anima/experimental/decoder_loss.md.
+# decoder_loss_weight = 1.0
 log_every_n_steps=2
 dataloader_pin_memory = true
 persistent_data_loader_workers= true

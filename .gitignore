@@ -19,6 +19,8 @@ output/
 !networks/calibration/act_scales_base_4step.safetensors
 # The first four principal directions of the latents' 2 x 2 patches (--palette_loss_weight).
 !networks/calibration/latent_dirs.safetensors
+# The std of the VAE decoder's feature channels (--decoder_loss_weight).
+!networks/calibration/decoder_feat_std.safetensors
 # MOSS-Image's (calibration/moss_channel_stats.py, private), same role.
 !library/moss/calibration/channel_stats.safetensors
 !library/moss/calibration/channel_mean.safetensors

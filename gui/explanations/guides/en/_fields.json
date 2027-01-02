@@ -68,6 +68,7 @@
   "torch_compile": "Enable torch.compile for the forward pass. Faster training after initial compilation. Compiles each DiT block at native shapes — one graph per token-count bucket family, no static padding.",
   "cache_llm_adapter_outputs": "Cache the LLM adapter layer outputs to disk. Avoids recomputing text encoder projections each epoch.",
   "masked_loss": "Apply loss only to non-masked regions (e.g., exclude text bubbles). Requires mask files in post_image_dataset/masks/ (or legacy masks/merged/) — run `make mask` to generate them.",
+  "decoder_loss_weight": "Decoder-feature loss (experimental): also compares the predicted picture with the training image in the VAE decoder's features, at low noise. Cloth and hair come out finer; training takes longer and pictures may come out darker. 0: off. 1: the tested strength. `vae` has to be the file that made the latent cache.",
   "mixed_precision": "Mixed precision mode. bf16: recommended for modern GPUs. fp16: for older GPUs without bf16 support.",
   "vae_chunk_size": "VAE decoding chunk size. Larger = faster but more VRAM. 64 is a good balance.",
   "vae_disable_cache": "Disable VAE's internal KV cache. Reduces VRAM during VAE encoding/decoding.",

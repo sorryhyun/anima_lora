@@ -68,6 +68,7 @@
   "torch_compile": "为前向传播启用torch.compile。初始编译后训练速度加快。以原生形状编译每个DiT块 — 每个令牌数桶系列一张计算图，无静态填充。",
   "cache_llm_adapter_outputs": "将LLM适配器层输出缓存到磁盘。避免每轮重新计算文本编码器投影。",
   "masked_loss": "仅在未被遮罩的区域（如排除文字气泡）应用损失。需要post_image_dataset/masks/（或旧版masks/merged/）中的遮罩文件 — 运行`make mask`生成。",
+  "decoder_loss_weight": "解码器特征损失（实验性）：在低噪声步骤中，还会用VAE解码器的特征比较预测图像与训练图像。布料和头发会更细腻，但训练时间变长，画面可能偏暗。0：关闭。1：经过测试的强度。`vae`必须是生成潜变量缓存时所用的文件。",
   "mixed_precision": "混合精度模式。bf16：推荐用于现代GPU。fp16：适用于不支持bf16的旧款GPU。",
   "vae_chunk_size": "VAE解码块大小。越大越快但显存占用越多。64是较好的平衡点。",
   "vae_disable_cache": "禁用VAE的内部KV缓存。在VAE编码/解码时减少显存。",
